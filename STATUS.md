@@ -21,7 +21,7 @@
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | System Scope (`REQ-SYS-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 4 | 0 | 0 | 4 |
 | Simulation Engine (`REQ-SIM-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 11 | 0 | 0 | 11 |
-| Netlist & Subcircuits (`REQ-NET-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 6 | 0 | 0 | 6 |
+| Netlist & Subcircuits (`REQ-NET-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 7 | 0 | 0 | 7 |
 | Schematic Editing (`REQ-EDIT-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 8 | 0 | 0 | 8 |
 | Rendering (`REQ-REND-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 5 | 0 | 0 | 5 |
 | UI Chrome (`REQ-UI-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 4 | 0 | 0 | 4 |
@@ -31,7 +31,7 @@
 | Worker & IPC (`IPC-*`) | [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) | 7 | 0 | 0 | 7 |
 | Built-In Components (`COMP-*`) | [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) | 10 | 0 | 0 | 10 |
 | Engineering & Style (`STYLE-*`) | [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) | 16 | 2 | 9 | 5 |
-| **Total** | **All Specs** | **85** | **3** | **11** | **71** |
+| **Total** | **All Specs** | **86** | **3** | **11** | **72** |
 
 ---
 
@@ -69,6 +69,7 @@
 | `[ ]` | **REQ-NET-004** | Custom Subcircuit (IC) Packaging | Phase 2, 3 | — |
 | `[ ]` | **REQ-NET-005** | Recursive Subcircuit Flattening | Phase 3 | — |
 | `[ ]` | **REQ-NET-006** | Subcircuit Cycle Rejection | Phase 3 | — |
+| `[ ]` | **REQ-NET-007** | Subcircuit Input & Output Port Markers | Phase 3 | — |
 
 ### 1.4 Schematic Editing & Wiring (`REQ-EDIT-*`)
 | Status | ID | Title | Target Phase | Implementation & Test Evidence |

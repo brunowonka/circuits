@@ -1,0 +1,402 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 880" width="1280" height="880" role="img" aria-labelledby="title desc">
+  <title id="title">04 — Component Visual Catalog &amp; Grid Footprint Sheet Low-Fi Wireframe</title>
+  <desc id="desc">Grid-scaled visual specification wireframe sheet (1u = 28px) covering COMP-001 through COMP-010, custom subcircuit ICs, common component labels, and 4-way rotation behavior.</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F8F9FA; }
+      .card { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .panel-subtle { fill: #F1F3F5; stroke: #CED4DA; stroke-width: 1; }
+      .grid-box { fill: url(#grid28); stroke: #DEE2E6; stroke-width: 1; }
+      .footprint-guide { fill: none; stroke: #ADB5BD; stroke-width: 1; stroke-dasharray: 3 3; }
+      .actuator-zone { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.4; stroke-dasharray: 3 2; }
+      .actuator-idle { fill: #F1F3F5; stroke: #6C757D; stroke-width: 1.25; stroke-dasharray: 3 2; }
+      .halo-ring { fill: #DBEAFE; fill-opacity: 0.5; stroke: #2563EB; stroke-width: 1.25; stroke-dasharray: 4 3; }
+      .gate-body { fill: #FFFFFF; stroke: #212529; stroke-width: 2; stroke-linejoin: round; }
+      .pin-stub { stroke: #212529; stroke-width: 2; stroke-linecap: round; }
+      .pin-dot { fill: #FFFFFF; stroke: #212529; stroke-width: 1.5; }
+      .txt-title { font: 700 14px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; letter-spacing: 0.04em; }
+      .txt-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-sm { font: 500 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-accent { font: 600 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+
+    <!-- Explicit 28px Schematic Grid Unit Pattern -->
+    <pattern id="grid28" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#E9ECEF" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="880" class="bg-canvas" />
+
+  <!-- Sheet Header -->
+  <text x="20" y="28" class="txt-title">ROW 1 — Combinational Logic Gates (COMP-001..006 | Scale: 1 Grid Unit = 28px)</text>
+  <g transform="translate(596, 23)">
+    <circle cx="0" cy="0" r="10" class="callout-circle" />
+    <text x="0" y="0" class="callout-num">1</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 1: 6 LOGIC GATE CELLS (y=42, h=236, w=196 each, gap=12)             -->
+  <!-- ======================================================================= -->
+
+  <!-- COMP-001: gate_not (2x2u = 56x56) -->
+  <g transform="translate(20, 42)">
+    <rect x="0" y="0" width="196" height="236" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-001 • gate_not</text>
+    <text x="12" y="38" class="txt-muted">Footprint: 2 x 2u | 1 in, 1 out</text>
+    <rect x="12" y="48" width="172" height="126" class="grid-box" />
+    <g transform="translate(68, 83)">
+      <rect x="0" y="0" width="56" height="56" class="footprint-guide" />
+      <line x1="-14" y1="28" x2="4" y2="28" class="pin-stub" />
+      <circle cx="-14" cy="28" r="3" class="pin-dot" />
+      <polygon points="4,6 44,28 4,50" class="gate-body" />
+      <circle cx="49" cy="28" r="4.5" class="gate-body" />
+      <line x1="54" y1="28" x2="70" y2="28" class="pin-stub" />
+      <circle cx="70" cy="28" r="3" class="pin-dot" />
+      <text x="-18" y="22" text-anchor="end" class="txt-mono-sm">in</text>
+      <text x="74" y="22" class="txt-mono-sm">out</text>
+    </g>
+    <text x="12" y="196" class="txt-mono-sm">out = !in (1 tick delay)</text>
+    <text x="12" y="214" class="txt-muted">Power-on: schedules 0-&gt;1</text>
+  </g>
+
+  <!-- COMP-002: gate_and (3x2u = 84x56) -->
+  <g transform="translate(228, 42)">
+    <rect x="0" y="0" width="196" height="236" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-002 • gate_and</text>
+    <text x="12" y="38" class="txt-muted">Footprint: 3 x 2u | 2 in, 1 out</text>
+    <rect x="12" y="48" width="172" height="126" class="grid-box" />
+    <g transform="translate(56, 83)">
+      <rect x="0" y="0" width="84" height="56" class="footprint-guide" />
+      <line x1="-14" y1="14" x2="6" y2="14" class="pin-stub" />
+      <line x1="-14" y1="42" x2="6" y2="42" class="pin-stub" />
+      <circle cx="-14" cy="14" r="3" class="pin-dot" />
+      <circle cx="-14" cy="42" r="3" class="pin-dot" />
+      <path d="M 6,4 L 50,4 A 24,24 0 0 1 50,52 L 6,52 Z" class="gate-body" />
+      <line x1="74" y1="28" x2="98" y2="28" class="pin-stub" />
+      <circle cx="98" cy="28" r="3" class="pin-dot" />
+      <text x="-18" y="17" text-anchor="end" class="txt-mono-sm">a</text>
+      <text x="-18" y="45" text-anchor="end" class="txt-mono-sm">b</text>
+    </g>
+    <text x="12" y="196" class="txt-mono-sm">out = a &amp; b (1 tick)</text>
+    <text x="12" y="214" class="txt-muted">IEEE flat-West D-body</text>
+  </g>
+
+  <!-- COMP-003: gate_nand (3x2u = 84x56) -->
+  <g transform="translate(436, 42)">
+    <rect x="0" y="0" width="196" height="236" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-003 • gate_nand</text>
+    <text x="12" y="38" class="txt-muted">Footprint: 3 x 2u | 2 in, 1 out</text>
+    <rect x="12" y="48" width="172" height="126" class="grid-box" />
+    <g transform="translate(56, 83)">
+      <rect x="0" y="0" width="84" height="56" class="footprint-guide" />
+      <line x1="-14" y1="14" x2="6" y2="14" class="pin-stub" />
+      <line x1="-14" y1="42" x2="6" y2="42" class="pin-stub" />
+      <circle cx="-14" cy="14" r="3" class="pin-dot" />
+      <circle cx="-14" cy="42" r="3" class="pin-dot" />
+      <path d="M 6,4 L 44,4 A 24,24 0 0 1 44,52 L 6,52 Z" class="gate-body" />
+      <circle cx="73" cy="28" r="4.5" class="gate-body" />
+      <line x1="78" y1="28" x2="98" y2="28" class="pin-stub" />
+      <circle cx="98" cy="28" r="3" class="pin-dot" />
+    </g>
+    <text x="12" y="196" class="txt-mono-sm">out = !(a &amp; b) (1 tick)</text>
+    <text x="12" y="214" class="txt-muted">Supports SR latch loops</text>
+  </g>
+
+  <!-- COMP-004: gate_or (3x2u = 84x56) -->
+  <g transform="translate(644, 42)">
+    <rect x="0" y="0" width="196" height="236" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-004 • gate_or</text>
+    <text x="12" y="38" class="txt-muted">Footprint: 3 x 2u | 2 in, 1 out</text>
+    <rect x="12" y="48" width="172" height="126" class="grid-box" />
+    <g transform="translate(56, 83)">
+      <rect x="0" y="0" width="84" height="56" class="footprint-guide" />
+      <line x1="-14" y1="14" x2="12" y2="14" class="pin-stub" />
+      <line x1="-14" y1="42" x2="12" y2="42" class="pin-stub" />
+      <circle cx="-14" cy="14" r="3" class="pin-dot" />
+      <circle cx="-14" cy="42" r="3" class="pin-dot" />
+      <path d="M 6,4 Q 22,28 6,52 Q 48,52 76,28 Q 48,4 6,4 Z" class="gate-body" />
+      <line x1="76" y1="28" x2="98" y2="28" class="pin-stub" />
+      <circle cx="98" cy="28" r="3" class="pin-dot" />
+    </g>
+    <text x="12" y="196" class="txt-mono-sm">out = a | b (1 tick)</text>
+    <text x="12" y="214" class="txt-muted">IEEE concave shield</text>
+  </g>
+
+  <!-- COMP-005: gate_nor (3x2u = 84x56) -->
+  <g transform="translate(852, 42)">
+    <rect x="0" y="0" width="196" height="236" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-005 • gate_nor</text>
+    <text x="12" y="38" class="txt-muted">Footprint: 3 x 2u | 2 in, 1 out</text>
+    <rect x="12" y="48" width="172" height="126" class="grid-box" />
+    <g transform="translate(56, 83)">
+      <rect x="0" y="0" width="84" height="56" class="footprint-guide" />
+      <line x1="-14" y1="14" x2="12" y2="14" class="pin-stub" />
+      <line x1="-14" y1="42" x2="12" y2="42" class="pin-stub" />
+      <circle cx="-14" cy="14" r="3" class="pin-dot" />
+      <circle cx="-14" cy="42" r="3" class="pin-dot" />
+      <path d="M 6,4 Q 22,28 6,52 Q 44,52 68,28 Q 44,4 6,4 Z" class="gate-body" />
+      <circle cx="73" cy="28" r="4.5" class="gate-body" />
+      <line x1="78" y1="28" x2="98" y2="28" class="pin-stub" />
+      <circle cx="98" cy="28" r="3" class="pin-dot" />
+    </g>
+    <text x="12" y="196" class="txt-mono-sm">out = !(a | b) (1 tick)</text>
+    <text x="12" y="214" class="txt-muted">Supports NOR latches</text>
+  </g>
+
+  <!-- COMP-006: gate_xor (3x2u = 84x56) -->
+  <g transform="translate(1060, 42)">
+    <rect x="0" y="0" width="200" height="236" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-006 • gate_xor</text>
+    <text x="12" y="38" class="txt-muted">Footprint: 3 x 2u | 2 in, 1 out</text>
+    <rect x="12" y="48" width="176" height="126" class="grid-box" />
+    <g transform="translate(56, 83)">
+      <rect x="0" y="0" width="84" height="56" class="footprint-guide" />
+      <line x1="-14" y1="14" x2="6" y2="14" class="pin-stub" />
+      <line x1="-14" y1="42" x2="6" y2="42" class="pin-stub" />
+      <circle cx="-14" cy="14" r="3" class="pin-dot" />
+      <circle cx="-14" cy="42" r="3" class="pin-dot" />
+      <path d="M 2,4 Q 18,28 2,52" fill="none" stroke="#212529" stroke-width="2" stroke-linecap="round" />
+      <path d="M 10,4 Q 26,28 10,52 Q 50,52 76,28 Q 50,4 10,4 Z" class="gate-body" />
+      <line x1="76" y1="28" x2="98" y2="28" class="pin-stub" />
+      <circle cx="98" cy="28" r="3" class="pin-dot" />
+    </g>
+    <text x="12" y="196" class="txt-mono-sm">out = a ^ b (1 tick)</text>
+    <text x="12" y="214" class="txt-muted">Dual concave West arc</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 2: INTERACTIVE INPUTS & CLOCK SOURCE (y=318, h=246)                 -->
+  <!-- ======================================================================= -->
+  <text x="20" y="306" class="txt-title">ROW 2 — Interactive Inputs &amp; Engine-Scheduled Clock Source (COMP-007..009)</text>
+
+  <!-- COMP-007: io_button -->
+  <g transform="translate(20, 318)">
+    <rect x="0" y="0" width="400" height="246" rx="6" class="card" />
+    <text x="14" y="24" class="txt-mono">COMP-007 • io_button (Momentary Push-Button, 2 x 2u)</text>
+    <g transform="translate(378, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">2</text>
+    </g>
+    <rect x="14" y="38" width="372" height="140" class="grid-box" />
+
+    <!-- Released (0) -->
+    <g transform="translate(70, 74)">
+      <rect x="0" y="0" width="56" height="56" rx="5" class="gate-body" />
+      <circle cx="28" cy="28" r="17" class="actuator-idle" />
+      <circle cx="28" cy="28" r="10" fill="#FFFFFF" stroke="#6C757D" stroke-width="1.5" />
+      <line x1="56" y1="28" x2="70" y2="28" class="pin-stub" />
+      <circle cx="70" cy="28" r="3" class="pin-dot" />
+      <text x="28" y="76" text-anchor="middle" class="txt-mono-sm">Released (0)</text>
+    </g>
+
+    <!-- Pressed (1) -->
+    <g transform="translate(242, 74)">
+      <rect x="0" y="0" width="56" height="56" rx="5" class="gate-body" />
+      <circle cx="28" cy="28" r="17" class="actuator-zone" />
+      <circle cx="28" cy="28" r="11" fill="#2563EB" />
+      <line x1="56" y1="28" x2="70" y2="28" class="pin-stub" />
+      <circle cx="70" cy="28" r="3" class="pin-dot" />
+      <text x="28" y="76" text-anchor="middle" class="txt-accent">Held Down (1)</text>
+    </g>
+
+    <text x="14" y="198" class="txt-muted">• pointerdown in dashed plunger -&gt; Atomics queue (1)</text>
+    <text x="14" y="214" class="txt-muted">• pointerup / pointercancel / window blur -&gt; (0)</text>
+    <text x="14" y="230" class="txt-mono-sm">Configurable Properties: None (common label only)</text>
+  </g>
+
+  <!-- COMP-008: io_switch -->
+  <g transform="translate(440, 318)">
+    <rect x="0" y="0" width="400" height="246" rx="6" class="card" />
+    <text x="14" y="24" class="txt-mono">COMP-008 • io_switch (Toggle Switch, 2 x 2u)</text>
+    <g transform="translate(378, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">3</text>
+    </g>
+    <rect x="14" y="38" width="372" height="140" class="grid-box" />
+
+    <!-- Off (0) -->
+    <g transform="translate(70, 74)">
+      <rect x="0" y="0" width="56" height="56" rx="5" class="gate-body" />
+      <rect x="8" y="16" width="40" height="24" rx="12" class="actuator-idle" />
+      <circle cx="20" cy="28" r="8" fill="#6C757D" />
+      <text x="36" y="32" text-anchor="middle" class="txt-mono-sm">0</text>
+      <line x1="56" y1="28" x2="70" y2="28" class="pin-stub" />
+      <circle cx="70" cy="28" r="3" class="pin-dot" />
+      <text x="28" y="76" text-anchor="middle" class="txt-mono-sm">Off / West (0)</text>
+    </g>
+
+    <!-- On (1) -->
+    <g transform="translate(242, 74)">
+      <rect x="0" y="0" width="56" height="56" rx="5" class="gate-body" />
+      <rect x="8" y="16" width="40" height="24" rx="12" class="actuator-zone" />
+      <circle cx="36" cy="28" r="8" fill="#2563EB" />
+      <text x="19" y="32" text-anchor="middle" class="txt-accent">1</text>
+      <line x1="56" y1="28" x2="70" y2="28" class="pin-stub" />
+      <circle cx="70" cy="28" r="3" class="pin-dot" />
+      <text x="28" y="76" text-anchor="middle" class="txt-accent">On / East (1)</text>
+    </g>
+
+    <text x="14" y="198" class="txt-muted">• Click inner rocker flips 0&lt;-&gt;1; persists across live edits</text>
+    <text x="14" y="214" class="txt-muted">• Simulation Reset restores defaultState</text>
+    <text x="14" y="230" class="txt-mono-sm">Property: defaultState: 0 | 1 (default 0)</text>
+  </g>
+
+  <!-- COMP-009: io_clock -->
+  <g transform="translate(860, 318)">
+    <rect x="0" y="0" width="400" height="246" rx="6" class="card" />
+    <text x="14" y="24" class="txt-mono">COMP-009 • io_clock (Clock Source, 2 x 2u)</text>
+    <g transform="translate(378, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">4</text>
+    </g>
+    <rect x="14" y="38" width="372" height="140" class="grid-box" />
+
+    <!-- Low phase -->
+    <g transform="translate(70, 74)">
+      <rect x="0" y="0" width="56" height="56" rx="5" class="gate-body" />
+      <polyline points="10,30 17,30 17,14 28,14 28,30 39,30 39,14 46,14" fill="none" stroke="#6C757D" stroke-width="2" />
+      <text x="28" y="47" text-anchor="middle" class="txt-mono-sm">10t</text>
+      <line x1="56" y1="28" x2="70" y2="28" class="pin-stub" />
+      <circle cx="70" cy="28" r="3" class="pin-dot" />
+      <text x="28" y="76" text-anchor="middle" class="txt-mono-sm">Phase Low (0)</text>
+    </g>
+
+    <!-- High phase -->
+    <g transform="translate(242, 74)">
+      <rect x="0" y="0" width="56" height="56" rx="5" class="gate-body" />
+      <polyline points="10,30 17,30 17,14 28,14 28,30 39,30 39,14 46,14" fill="none" stroke="#2563EB" stroke-width="2.5" />
+      <text x="28" y="47" text-anchor="middle" class="txt-accent">10t</text>
+      <line x1="56" y1="28" x2="70" y2="28" class="pin-stub" />
+      <circle cx="70" cy="28" r="3" class="pin-dot" />
+      <text x="28" y="76" text-anchor="middle" class="txt-accent">Phase High (1)</text>
+    </g>
+
+    <text x="14" y="198" class="txt-muted">• Engine-scheduled: toggles every halfPeriodTicks</text>
+    <text x="14" y="214" class="txt-muted">• Starts at 0 on Tick 0 / Reset; supports Step Clock Edge</text>
+    <text x="14" y="230" class="txt-mono-sm">Property: halfPeriodTicks: int &gt;= 1 (default 10)</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 3: LED INDICATOR, CUSTOM IC & LABEL/ROTATION RULES (y=604, h=256)   -->
+  <!-- ======================================================================= -->
+  <text x="20" y="592" class="txt-title">ROW 3 — LED Indicator (COMP-010), Custom Subcircuit IC &amp; Rotation / Label Conventions</text>
+
+  <!-- COMP-010: io_led -->
+  <g transform="translate(20, 604)">
+    <rect x="0" y="0" width="400" height="256" rx="6" class="card" />
+    <text x="14" y="24" class="txt-mono">COMP-010 • io_led (Single-Color LED, 2 x 2u)</text>
+    <g transform="translate(378, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">5</text>
+    </g>
+    <rect x="14" y="38" width="372" height="144" class="grid-box" />
+
+    <!-- Unlit (0) -->
+    <g transform="translate(84, 78)">
+      <line x1="-14" y1="28" x2="4" y2="28" class="pin-stub" />
+      <circle cx="-14" cy="28" r="3" class="pin-dot" />
+      <rect x="4" y="4" width="48" height="48" rx="10" class="gate-body" />
+      <circle cx="28" cy="28" r="15" fill="#E9ECEF" stroke="#6C757D" stroke-width="2" />
+      <text x="28" y="72" text-anchor="middle" class="txt-mono-sm">in = 0 (Unlit)</text>
+    </g>
+
+    <!-- Lit (1) with Additive Halo -->
+    <g transform="translate(252, 78)">
+      <circle cx="28" cy="28" r="36" class="halo-ring" />
+      <line x1="-14" y1="28" x2="4" y2="28" class="pin-stub" />
+      <circle cx="-14" cy="28" r="3" class="pin-dot" />
+      <rect x="4" y="4" width="48" height="48" rx="10" class="gate-body" />
+      <circle cx="28" cy="28" r="15" fill="#DBEAFE" stroke="#2563EB" stroke-width="2" />
+      <circle cx="23" cy="23" r="4" fill="#FFFFFF" />
+      <text x="28" y="72" text-anchor="middle" class="txt-accent">in = 1 (Lit + Halo)</text>
+    </g>
+
+    <text x="14" y="202" class="txt-muted">• 3 PixiJS layers: Bezel + Diffused Lens + Additive Halo</text>
+    <text x="14" y="218" class="txt-mono-sm">Property: color: 'red' | 'green' | 'yellow' | 'blue'</text>
+    <text x="14" y="236" class="txt-muted">Lit hex: #FF2E4C / #22FF66 / #FFD426 / #2EA8FF</text>
+  </g>
+
+  <!-- Custom Subcircuit IC Block -->
+  <g transform="translate(440, 604)">
+    <rect x="0" y="0" width="400" height="256" rx="6" class="card" />
+    <text x="14" y="24" class="txt-mono">REQ-NET-004 • Packaged Custom Subcircuit IC</text>
+    <g transform="translate(378, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">6</text>
+    </g>
+    <rect x="14" y="38" width="372" height="144" class="grid-box" />
+
+    <g transform="translate(144, 58)">
+      <rect x="0" y="0" width="112" height="96" rx="5" class="gate-body" />
+      <path d="M 46,0 A 10,10 0 0 0 66,0" fill="#F1F3F5" stroke="#212529" stroke-width="1.5" />
+      <line x1="-14" y1="24" x2="0" y2="24" class="pin-stub" />
+      <circle cx="-14" cy="24" r="3" class="pin-dot" />
+      <text x="8" y="28" class="txt-mono-sm">S</text>
+      <line x1="-14" y1="72" x2="0" y2="72" class="pin-stub" />
+      <circle cx="-14" cy="72" r="3" class="pin-dot" />
+      <text x="8" y="76" class="txt-mono-sm">R</text>
+
+      <line x1="112" y1="24" x2="126" y2="24" class="pin-stub" />
+      <circle cx="126" cy="24" r="3" class="pin-dot" />
+      <text x="104" y="28" text-anchor="end" class="txt-mono-sm">Q</text>
+      <line x1="112" y1="72" x2="126" y2="72" class="pin-stub" />
+      <circle cx="126" cy="72" r="3" class="pin-dot" />
+      <text x="104" y="76" text-anchor="end" class="txt-mono-sm">!Q</text>
+
+      <text x="56" y="52" text-anchor="middle" class="txt-mono-sm">SR_LATCH</text>
+    </g>
+
+    <text x="14" y="202" class="txt-muted">• Dynamic height = max(2u, max(inCount, outCount) + 1u)</text>
+    <text x="14" y="218" class="txt-muted">• Flattens recursively to primitives before sim upload</text>
+    <text x="14" y="236" class="txt-mono-sm">Stable path-interned ComponentIds preserve state</text>
+  </g>
+
+  <!-- Rotation & Label Placement Conventions -->
+  <g transform="translate(860, 604)">
+    <rect x="0" y="0" width="400" height="256" rx="6" class="card" />
+    <text x="14" y="24" class="txt-mono">REQ-COMP-004 &amp; REQ-EDIT-003 • Labels &amp; Rotation</text>
+    <g transform="translate(378, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">7</text>
+    </g>
+    <rect x="14" y="38" width="372" height="144" class="grid-box" />
+
+    <!-- 0 deg -->
+    <g transform="translate(46, 86)">
+      <text x="20" y="-8" text-anchor="middle" class="txt-mono-sm">U1 (0°)</text>
+      <polygon points="4,4 34,20 4,36" class="gate-body" />
+      <circle cx="38" cy="20" r="3.5" class="gate-body" />
+    </g>
+
+    <!-- 90 deg -->
+    <g transform="translate(142, 86)">
+      <text x="20" y="-8" text-anchor="middle" class="txt-mono-sm">U1 (90°)</text>
+      <polygon points="36,4 20,34 4,4" class="gate-body" />
+      <circle cx="20" cy="38" r="3.5" class="gate-body" />
+    </g>
+
+    <!-- 180 deg -->
+    <g transform="translate(232, 86)">
+      <text x="20" y="-8" text-anchor="middle" class="txt-mono-sm">U1 (180°)</text>
+      <polygon points="38,4 8,20 38,36" class="gate-body" />
+      <circle cx="4" cy="20" r="3.5" class="gate-body" />
+    </g>
+
+    <!-- 270 deg -->
+    <g transform="translate(318, 86)">
+      <text x="20" y="-8" text-anchor="middle" class="txt-mono-sm">U1 (270°)</text>
+      <polygon points="4,38 20,8 36,38" class="gate-body" />
+      <circle cx="20" cy="4" r="3.5" class="gate-body" />
+    </g>
+
+    <text x="14" y="202" class="txt-muted">• Body &amp; pin stubs rotate 0° / 90° / 180° / 270° on grid</text>
+    <text x="14" y="218" class="txt-muted">• Component label always stays horizontal (upright) and</text>
+    <text x="14" y="236" class="txt-muted">  offsets clear of North/South pin stubs for readability.</text>
+  </g>
+</svg>

@@ -1,7 +1,7 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](file:///home/agy/projects/circuits/STATUS.md) — Live requirement implementation checklist (`85` tracked items)
+- [STATUS.md](file:///home/agy/projects/circuits/STATUS.md) — Live requirement implementation checklist (`86` tracked items)
 - [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) | [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md) | [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) | [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md)
 
 ---
@@ -97,7 +97,7 @@ We build **outside-in from a rock-solid boundary contract**:
 1. **Headless Schematic & Compiler Core (`web/src/core/`)**:
    - **Schematic Graph & Undo/Redo (`REQ-EDIT-003`, `REQ-EDIT-008`)**: Immutable/command-driven mutations (`PlaceComponent`, `MoveItems`, `RotateItems`, `AddWire`, `DeleteItems`, `UpdateProperty`) with bounded Undo/Redo stack.
    - **Manhattan Router, T-Junctions & Rubber-Banding (`REQ-EDIT-004` – `006`)**: Grid-snapped orthogonal segment builder, collinear segment normalization, T-junction detection (`degree >= 3`), and orthogonal dogleg stretching when dragging connected components.
-   - **Netlist Compiler & Subcircuit Flattener (`REQ-NET-001` – `006`)**: Union-find net extraction into `0..N-1` `NodeId`s, multi-driver contention check (`REQ-NET-002`), cycle-checked recursive custom IC flattening with monotonic 53-bit instance-path `ComponentId` interning (`REQ-NET-005`, `REQ-NET-006`).
+   - **Netlist Compiler & Subcircuit Flattener (`REQ-NET-001` – `007`)**: Union-find net extraction into `0..N-1` `NodeId`s, multi-driver contention check (`REQ-NET-002`), zero-simulation schematic `Input`/`Output` port marker resolution (`REQ-NET-007`), and cycle-checked recursive custom IC flattening with monotonic 53-bit instance-path `ComponentId` interning (`REQ-NET-005`, `REQ-NET-006`).
 2. **PixiJS v8 WebGL2 Renderer & Viewport Interaction (`web/src/renderer/`)**:
    - **Camera & Grid (`REQ-EDIT-001`, `REQ-REND-005`)**: Cursor-centered zoom, middle-drag / space-drag pan, dynamic dot/line schematic grid, and viewport culling.
    - **Cached Component & Wire Visuals (`ARCH-005`, `REQ-REND-001` – `003`)**: Build white/tintable IEEE gate vectors (`COMP-001` – `006`), tactile button/switch visuals (`COMP-007` – `008`), clock block (`COMP-009`), domed LED + additive glow sprite (`COMP-010`), wires, junction dots, and labels once on edit; update `.tint` from `SharedArrayBuffer` `node_states` every animation frame.
@@ -105,7 +105,7 @@ We build **outside-in from a rock-solid boundary contract**:
 
 #### Targeted Requirements
 - `REQ-EDIT-001` – `REQ-EDIT-008`
-- `REQ-NET-001` – `REQ-NET-006`
+- `REQ-NET-001` – `REQ-NET-007`
 - `REQ-REND-001` – `REQ-REND-003`, `REQ-REND-005`
 - `ARCH-004`, `ARCH-005`
 - Render/UX portion of `COMP-001` – `COMP-010`
@@ -139,5 +139,5 @@ We build **outside-in from a rock-solid boundary contract**:
 - `STYLE-RS-001` – `008`, `STYLE-TEST-001`, `STYLE-TEST-002`
 
 #### Exit Criteria
-- All `85` baseline items (excluding future screen texture `REQ-REND-004` until a screen component is added to `COMPONENTS.md`) are `[x]` verified in [STATUS.md](file:///home/agy/projects/circuits/STATUS.md).
+- All `86` baseline items (excluding future screen texture `REQ-REND-004` until a screen component is added to `COMPONENTS.md`) are `[x]` verified in [STATUS.md](file:///home/agy/projects/circuits/STATUS.md).
 - `./scripts/check.sh` passes 100% of Rust unit + `proptest` tests, Clippy/rustfmt gates, Biome/TypeScript/Svelte checks, and Vitest suites.

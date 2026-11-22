@@ -1,0 +1,454 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800" role="img" aria-labelledby="title desc">
+  <title id="title">01 — Application Workspace Shell Low-Fi Wireframe</title>
+  <desc id="desc">Low-fidelity wireframe of the browser digital circuit simulator workspace: top transport and telemetry bar, left searchable parts palette, central grid schematic canvas, right property inspector, and bottom status bar.</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F8F9FA; }
+      .panel { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .panel-subtle { fill: #F1F3F5; stroke: #CED4DA; stroke-width: 1; }
+      .ctrl { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-white { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-primary { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.5; }
+      .ctrl-danger { fill: #FEE2E2; stroke: #DC2626; stroke-width: 1.25; }
+      .divider { stroke: #DEE2E6; stroke-width: 1; }
+      .dashed-sel { fill: none; stroke: #2563EB; stroke-width: 1.5; stroke-dasharray: 4 3; }
+      .actuator-zone { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.25; stroke-dasharray: 3 2; }
+      .actuator-idle { fill: #F1F3F5; stroke: #6C757D; stroke-width: 1.25; stroke-dasharray: 3 2; }
+      .wire-low { fill: none; stroke: #6C757D; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-high { fill: none; stroke: #2563EB; stroke-width: 3.25; stroke-linecap: round; stroke-linejoin: round; }
+      .gate-body { fill: #FFFFFF; stroke: #212529; stroke-width: 2; stroke-linejoin: round; }
+      .pin-stub { stroke: #212529; stroke-width: 2; stroke-linecap: round; }
+      .pin-dot { fill: #FFFFFF; stroke: #212529; stroke-width: 1.5; }
+      .junction-high { fill: #2563EB; }
+      .halo-ring { fill: #DBEAFE; fill-opacity: 0.45; stroke: #2563EB; stroke-width: 1.25; stroke-dasharray: 4 3; }
+      .txt-brand { font: 700 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-h2 { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #495057; letter-spacing: 0.05em; }
+      .txt-body { font: 500 12px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-sm { font: 500 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-accent { font: 600 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .txt-danger { font: 600 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #B91C1C; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+
+    <pattern id="grid24" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.15" fill="#CED4DA" />
+    </pattern>
+  </defs>
+
+  <!-- Canvas Backdrop -->
+  <rect x="0" y="0" width="1280" height="800" class="bg-canvas" />
+
+  <!-- ======================================================================= -->
+  <!-- CENTRAL SCHEMATIC VIEWPORT (x=248, y=52, w=744, h=720)                  -->
+  <!-- ======================================================================= -->
+  <g id="schematic-viewport">
+    <rect x="248" y="52" width="744" height="720" fill="url(#grid24)" />
+
+    <!-- Floating Tool Mode Pill (Top-Left of Canvas) -->
+    <rect x="264" y="66" width="332" height="32" rx="6" class="panel" />
+    <rect x="268" y="70" width="76" height="24" rx="4" class="ctrl-primary" />
+    <text x="306" y="86" text-anchor="middle" class="txt-accent">Select (V)</text>
+    <rect x="348" y="70" width="68" height="24" rx="4" class="ctrl" />
+    <text x="382" y="86" text-anchor="middle" class="txt-sm">Wire (W)</text>
+    <rect x="420" y="70" width="74" height="24" rx="4" class="ctrl" />
+    <text x="457" y="86" text-anchor="middle" class="txt-sm">Pan (Spc)</text>
+    <line x1="502" y1="72" x2="502" y2="92" class="divider" />
+    <text x="548" y="86" text-anchor="middle" class="txt-mono-sm">Rot: R (0°)</text>
+
+    <!-- Callout 7 -->
+    <g transform="translate(610, 82)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">7</text>
+    </g>
+
+    <!-- ======================== SAMPLE LIVE CIRCUIT ======================== -->
+    <!-- Wires first so component bodies sit cleanly on top -->
+    <!-- Net #1 (HIGH): CLK_SYS.out (444,264) -> T-junction (504,264) -> U1.a (540,276) & branch up -->
+    <polyline points="444,264 504,264 504,276 540,276" class="wire-high" />
+    <polyline points="504,264 504,204 708,204" class="wire-high" />
+    <circle cx="504" cy="264" r="4.5" class="junction-high" />
+    <text x="610" y="196" class="txt-mono-sm" fill="#1D4ED8">clk_bus (State: 1)</text>
+
+    <!-- Net #2 (HIGH): SW_EN.out (444,384) -> dogleg (504,384 -> 504,300 -> 540,300) into U1.b -->
+    <polyline points="444,384 504,384 504,300 540,300" class="wire-high" />
+
+    <!-- Net #3 (HIGH): U1.out (636,288) -> LED_ACT.in (732,288) -->
+    <polyline points="636,288 732,288" class="wire-high" />
+
+    <!-- Net #4 (LOW): BTN_RST.out (444,504) -> U2.in (564,504) -->
+    <polyline points="444,504 564,504" class="wire-low" />
+
+    <!-- Net #5 (LOW): U2.out (636,504) -> LED_IDLE.in (732,504) -->
+    <polyline points="636,504 732,504" class="wire-low" />
+
+    <!-- Component 1: CLK_SYS (io_clock, 2x2u = 48x48 at 384,240) -->
+    <g transform="translate(384, 240)">
+      <text x="24" y="-8" text-anchor="middle" class="txt-mono">CLK_SYS</text>
+      <rect x="0" y="0" width="48" height="48" rx="4" class="gate-body" />
+      <polyline points="8,26 14,26 14,12 24,12 24,26 34,26 34,12 40,12" fill="none" stroke="#2563EB" stroke-width="2" />
+      <text x="24" y="41" text-anchor="middle" class="txt-mono-sm">10t</text>
+      <line x1="48" y1="24" x2="60" y2="24" class="pin-stub" />
+      <circle cx="60" cy="24" r="3" class="pin-dot" />
+    </g>
+
+    <!-- Component 2: SW_EN (io_switch, 2x2u = 48x48 at 384,360 — SELECTED) -->
+    <g transform="translate(384, 360)">
+      <text x="24" y="-10" text-anchor="middle" class="txt-mono" fill="#1D4ED8">SW_EN</text>
+      <!-- Selection Bounding Frame -->
+      <rect x="-6" y="-6" width="60" height="60" rx="4" class="dashed-sel" />
+      <rect x="-9" y="-9" width="6" height="6" fill="#2563EB" />
+      <rect x="51" y="-9" width="6" height="6" fill="#2563EB" />
+      <rect x="-9" y="51" width="6" height="6" fill="#2563EB" />
+      <rect x="51" y="51" width="6" height="6" fill="#2563EB" />
+      <!-- Outer Body Frame -->
+      <rect x="0" y="0" width="48" height="48" rx="4" class="gate-body" />
+      <!-- Inner Live Actuator Hit-Zone (State = 1 East) -->
+      <rect x="7" y="13" width="34" height="22" rx="11" class="actuator-zone" />
+      <circle cx="30" cy="24" r="7" fill="#2563EB" />
+      <text x="15" y="28" text-anchor="middle" class="txt-mono-sm" fill="#1D4ED8">1</text>
+      <line x1="48" y1="24" x2="60" y2="24" class="pin-stub" />
+      <circle cx="60" cy="24" r="3" class="pin-dot" />
+    </g>
+
+    <!-- Component 3: BTN_RST (io_button, 2x2u = 48x48 at 384,480 — State 0) -->
+    <g transform="translate(384, 480)">
+      <text x="24" y="-8" text-anchor="middle" class="txt-mono">BTN_RST</text>
+      <rect x="0" y="0" width="48" height="48" rx="4" class="gate-body" />
+      <circle cx="24" cy="24" r="13" class="actuator-idle" />
+      <circle cx="24" cy="24" r="7" fill="#FFFFFF" stroke="#6C757D" stroke-width="1.5" />
+      <line x1="48" y1="24" x2="60" y2="24" class="pin-stub" />
+      <circle cx="60" cy="24" r="3" class="pin-dot" />
+    </g>
+
+    <!-- Component 4: U1 (gate_and, 3x2u = 72x48 at 552,264) -->
+    <g transform="translate(552, 264)">
+      <text x="36" y="-8" text-anchor="middle" class="txt-mono">U1_GATE</text>
+      <line x1="-12" y1="12" x2="6" y2="12" class="pin-stub" />
+      <line x1="-12" y1="36" x2="6" y2="36" class="pin-stub" />
+      <circle cx="-12" cy="12" r="3" class="pin-dot" />
+      <circle cx="-12" cy="36" r="3" class="pin-dot" />
+      <path d="M 6,2 L 40,2 A 22,22 0 0 1 40,46 L 6,46 Z" class="gate-body" />
+      <text x="26" y="28" text-anchor="middle" class="txt-mono-sm">AND</text>
+      <line x1="62" y1="24" x2="84" y2="24" class="pin-stub" />
+      <circle cx="84" cy="24" r="3" class="pin-dot" />
+    </g>
+
+    <!-- Component 5: U2 (gate_not, 2x2u = 48x48 at 576,480) -->
+    <g transform="translate(576, 480)">
+      <text x="24" y="-8" text-anchor="middle" class="txt-mono">U2_INV</text>
+      <line x1="-12" y1="24" x2="4" y2="24" class="pin-stub" />
+      <circle cx="-12" cy="24" r="3" class="pin-dot" />
+      <polygon points="4,6 38,24 4,42" class="gate-body" />
+      <circle cx="43" cy="24" r="4.5" class="gate-body" />
+      <line x1="48" y1="24" x2="60" y2="24" class="pin-stub" />
+      <circle cx="60" cy="24" r="3" class="pin-dot" />
+    </g>
+
+    <!-- Component 6: LED_ACT (io_led, 2x2u = 48x48 at 744,264 — LIT = 1) -->
+    <g transform="translate(744, 264)">
+      <circle cx="24" cy="24" r="32" class="halo-ring" />
+      <text x="24" y="-12" text-anchor="middle" class="txt-mono">LED_ACT</text>
+      <line x1="-12" y1="24" x2="4" y2="24" class="pin-stub" />
+      <circle cx="-12" cy="24" r="3" class="pin-dot" />
+      <rect x="4" y="4" width="40" height="40" rx="8" class="gate-body" />
+      <circle cx="24" cy="24" r="13" fill="#DBEAFE" stroke="#2563EB" stroke-width="2" />
+      <circle cx="20" cy="20" r="3.5" fill="#FFFFFF" />
+      <text x="24" y="58" text-anchor="middle" class="txt-mono-sm" fill="#1D4ED8">ON (glow)</text>
+    </g>
+
+    <!-- Component 7: LED_IDLE (io_led, 2x2u = 48x48 at 744,480 — UNLIT = 0) -->
+    <g transform="translate(744, 480)">
+      <text x="24" y="-8" text-anchor="middle" class="txt-mono">LED_IDLE</text>
+      <line x1="-12" y1="24" x2="4" y2="24" class="pin-stub" />
+      <circle cx="-12" cy="24" r="3" class="pin-dot" />
+      <rect x="4" y="4" width="40" height="40" rx="8" class="gate-body" />
+      <circle cx="24" cy="24" r="13" fill="#E9ECEF" stroke="#6C757D" stroke-width="2" />
+      <text x="24" y="58" text-anchor="middle" class="txt-mono-sm">OFF (0)</text>
+    </g>
+
+    <!-- Canvas Callouts 8 & 9 -->
+    <g transform="translate(520, 244)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">8</text>
+    </g>
+    <g transform="translate(360, 384)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">9</text>
+    </g>
+
+    <!-- Floating Viewport Camera & Grid HUD (Bottom-Right of Canvas) -->
+    <rect x="688" y="724" width="288" height="34" rx="6" class="panel" />
+    <rect x="694" y="730" width="64" height="22" rx="4" class="ctrl-primary" />
+    <text x="726" y="745" text-anchor="middle" class="txt-accent">Grid: ON</text>
+    <rect x="762" y="730" width="68" height="22" rx="4" class="ctrl-primary" />
+    <text x="796" y="745" text-anchor="middle" class="txt-accent">Snap: 1u</text>
+    <rect x="836" y="730" width="92" height="22" rx="4" class="ctrl" />
+    <text x="882" y="745" text-anchor="middle" class="txt-mono-sm">-  100%  +</text>
+    <rect x="932" y="730" width="38" height="22" rx="4" class="ctrl" />
+    <text x="951" y="745" text-anchor="middle" class="txt-sm">Fit</text>
+
+    <!-- Callout 10 -->
+    <g transform="translate(672, 741)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">10</text>
+    </g>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- TOP TRANSPORT, PROJECT & TELEMETRY BAR (x=0, y=0, w=1280, h=52)         -->
+  <!-- ======================================================================= -->
+  <g id="top-bar">
+    <rect x="0" y="0" width="1280" height="52" class="panel" />
+
+    <!-- Brand + Project Switcher -->
+    <rect x="12" y="10" width="88" height="32" rx="5" class="panel-subtle" />
+    <text x="56" y="30" text-anchor="middle" class="txt-brand">CIRCUITS</text>
+
+    <rect x="108" y="10" width="152" height="32" rx="5" class="ctrl-white" />
+    <text x="118" y="30" class="txt-body">▾ 4-Bit ALU Core *</text>
+
+    <rect x="266" y="10" width="52" height="32" rx="5" class="ctrl" />
+    <text x="292" y="30" text-anchor="middle" class="txt-sm">Save</text>
+
+    <!-- Callout 1 -->
+    <g transform="translate(332, 26)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">1</text>
+    </g>
+
+    <line x1="350" y1="10" x2="350" y2="42" class="divider" />
+
+    <!-- Undo / Redo -->
+    <rect x="360" y="10" width="44" height="32" rx="5" class="ctrl" />
+    <text x="382" y="30" text-anchor="middle" class="txt-sm">↶</text>
+    <rect x="408" y="10" width="44" height="32" rx="5" class="ctrl" />
+    <text x="430" y="30" text-anchor="middle" class="txt-sm">↷</text>
+
+    <!-- Callout 2 -->
+    <g transform="translate(466, 26)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">2</text>
+    </g>
+
+    <line x1="484" y1="10" x2="484" y2="42" class="divider" />
+
+    <!-- Simulation Transport Controls -->
+    <rect x="494" y="10" width="76" height="32" rx="5" class="ctrl-primary" />
+    <text x="532" y="30" text-anchor="middle" class="txt-accent">⏸ Pause</text>
+
+    <rect x="574" y="10" width="68" height="32" rx="5" class="ctrl" />
+    <text x="608" y="30" text-anchor="middle" class="txt-sm">+1 Tick</text>
+
+    <rect x="646" y="10" width="76" height="32" rx="5" class="ctrl" />
+    <text x="684" y="30" text-anchor="middle" class="txt-sm">⎍ Edge</text>
+
+    <rect x="726" y="10" width="56" height="32" rx="5" class="ctrl" />
+    <text x="754" y="30" text-anchor="middle" class="txt-sm">Reset</text>
+
+    <!-- Target Speed Control -->
+    <rect x="790" y="10" width="166" height="32" rx="5" class="panel-subtle" />
+    <text x="800" y="29" class="txt-muted">Target:</text>
+    <line x1="844" y1="26" x2="904" y2="26" stroke="#ADB5BD" stroke-width="3" stroke-linecap="round" />
+    <circle cx="892" cy="26" r="5" fill="#2563EB" />
+    <text x="912" y="29" class="txt-mono-sm">MHz</text>
+
+    <!-- Callout 3 -->
+    <g transform="translate(970, 26)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">3</text>
+    </g>
+
+    <!-- Live Worker Telemetry Readout -->
+    <rect x="990" y="10" width="278" height="32" rx="5" class="panel-subtle" />
+    <circle cx="1005" cy="26" r="4.5" fill="#2563EB" />
+    <text x="1016" y="30" class="txt-mono">RUN | 2.40 MHz | T:14,820,412</text>
+
+    <!-- Callout 4 -->
+    <g transform="translate(1256, 12)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">4</text>
+    </g>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- LEFT SEARCHABLE PARTS PALETTE (x=0, y=52, w=248, h=720)                 -->
+  <!-- ======================================================================= -->
+  <g id="left-palette">
+    <rect x="0" y="52" width="248" height="720" class="panel" />
+
+    <!-- Search Input -->
+    <rect x="12" y="64" width="224" height="32" rx="5" class="ctrl-white" />
+    <text x="22" y="84" class="txt-muted">Search parts (e.g. nand, clock)...</text>
+    <g transform="translate(226, 64)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">5</text>
+    </g>
+
+    <!-- Category 1: Logic Gates -->
+    <text x="14" y="118" class="txt-h2">▾ LOGIC GATES (6)</text>
+    <g transform="translate(12, 126)">
+      <rect x="0" y="0" width="108" height="32" rx="4" class="panel-subtle" />
+      <text x="54" y="20" text-anchor="middle" class="txt-sm">NOT</text>
+
+      <rect x="116" y="0" width="108" height="32" rx="4" class="panel-subtle" />
+      <text x="170" y="20" text-anchor="middle" class="txt-sm">AND</text>
+
+      <rect x="0" y="38" width="108" height="32" rx="4" class="ctrl-primary" />
+      <text x="54" y="58" text-anchor="middle" class="txt-accent">NAND</text>
+
+      <rect x="116" y="38" width="108" height="32" rx="4" class="panel-subtle" />
+      <text x="170" y="58" text-anchor="middle" class="txt-sm">OR</text>
+
+      <rect x="0" y="76" width="108" height="32" rx="4" class="panel-subtle" />
+      <text x="54" y="96" text-anchor="middle" class="txt-sm">NOR</text>
+
+      <rect x="116" y="76" width="108" height="32" rx="4" class="panel-subtle" />
+      <text x="170" y="96" text-anchor="middle" class="txt-sm">XOR</text>
+    </g>
+
+    <line x1="12" y1="248" x2="236" y2="248" class="divider" />
+
+    <!-- Category 2: Inputs & Sources -->
+    <text x="14" y="268" class="txt-h2">▾ INPUTS &amp; SOURCES (3)</text>
+    <g transform="translate(12, 276)">
+      <rect x="0" y="0" width="224" height="30" rx="4" class="panel-subtle" />
+      <text x="10" y="19" class="txt-sm">[●] Momentary Push-Button</text>
+
+      <rect x="0" y="36" width="224" height="30" rx="4" class="panel-subtle" />
+      <text x="10" y="55" class="txt-sm">[0/1] Toggle Switch</text>
+
+      <rect x="0" y="72" width="224" height="30" rx="4" class="panel-subtle" />
+      <text x="10" y="91" class="txt-sm">[⎍] Clock Source</text>
+    </g>
+
+    <line x1="12" y1="392" x2="236" y2="392" class="divider" />
+
+    <!-- Category 3: Indicators & Displays -->
+    <text x="14" y="412" class="txt-h2">▾ INDICATORS &amp; DISPLAYS (1)</text>
+    <g transform="translate(12, 420)">
+      <rect x="0" y="0" width="224" height="30" rx="4" class="panel-subtle" />
+      <text x="10" y="19" class="txt-sm">(◉) Single-Color LED</text>
+    </g>
+
+    <line x1="12" y1="464" x2="236" y2="464" class="divider" />
+
+    <!-- Category 4: Custom ICs -->
+    <text x="14" y="484" class="txt-h2">▾ CUSTOM ICs (2)</text>
+    <g transform="translate(12, 492)">
+      <rect x="0" y="0" width="224" height="30" rx="4" class="panel-subtle" />
+      <text x="10" y="19" class="txt-mono-sm">SR_LATCH</text>
+
+      <rect x="0" y="36" width="224" height="30" rx="4" class="panel-subtle" />
+      <text x="10" y="55" class="txt-mono-sm">HALF_ADDER</text>
+
+      <rect x="0" y="78" width="224" height="32" rx="5" class="ctrl" />
+      <text x="112" y="98" text-anchor="middle" class="txt-body">+ Package Current as IC...</text>
+    </g>
+
+    <!-- Callout 6 -->
+    <g transform="translate(226, 580)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">6</text>
+    </g>
+
+    <!-- Palette Footer Hint -->
+    <text x="14" y="754" class="txt-muted">Click part to place; Esc to cancel</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- RIGHT PROPERTY INSPECTOR (x=992, y=52, w=288, h=720)                    -->
+  <!-- ======================================================================= -->
+  <g id="right-inspector">
+    <rect x="992" y="52" width="288" height="720" class="panel" />
+
+    <text x="1008" y="78" class="txt-h2">PROPERTY INSPECTOR</text>
+    <rect x="1192" y="64" width="72" height="20" rx="4" class="panel-subtle" />
+    <text x="1228" y="78" text-anchor="middle" class="txt-mono-sm">io_switch</text>
+
+    <!-- Callout 11 -->
+    <g transform="translate(1174, 74)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">11</text>
+    </g>
+
+    <line x1="1004" y1="92" x2="1268" y2="92" class="divider" />
+
+    <!-- Identity & Common Label -->
+    <text x="1008" y="114" class="txt-h2">IDENTITY &amp; TRANSFORM</text>
+    <text x="1008" y="136" class="txt-muted">Component ID</text>
+    <text x="1264" y="136" text-anchor="end" class="txt-mono-sm">#14 (Toggle Switch)</text>
+
+    <text x="1008" y="162" class="txt-sm">Label (REQ-COMP-004)</text>
+    <rect x="1008" y="170" width="256" height="30" rx="4" class="ctrl-white" />
+    <text x="1018" y="189" class="txt-mono">SW_EN</text>
+
+    <text x="1008" y="222" class="txt-sm">Rotation (R)</text>
+    <g transform="translate(1008, 230)">
+      <rect x="0" y="0" width="60" height="28" rx="4" class="ctrl-primary" />
+      <text x="30" y="18" text-anchor="middle" class="txt-accent">0°</text>
+      <rect x="65" y="0" width="60" height="28" rx="4" class="ctrl" />
+      <text x="95" y="18" text-anchor="middle" class="txt-sm">90°</text>
+      <rect x="130" y="0" width="60" height="28" rx="4" class="ctrl" />
+      <text x="160" y="18" text-anchor="middle" class="txt-sm">180°</text>
+      <rect x="195" y="0" width="61" height="28" rx="4" class="ctrl" />
+      <text x="225" y="18" text-anchor="middle" class="txt-sm">270°</text>
+    </g>
+    <text x="1008" y="276" class="txt-muted">Grid Pos: (16, 15) • Footprint: 2 x 2u</text>
+
+    <line x1="1004" y1="292" x2="1268" y2="292" class="divider" />
+
+    <!-- Component-Specific Properties -->
+    <text x="1008" y="314" class="txt-h2">COMPONENT PARAMETERS</text>
+    <text x="1008" y="338" class="txt-sm">defaultState (Power-On / Reset)</text>
+    <g transform="translate(1008, 346)">
+      <rect x="0" y="0" width="124" height="30" rx="4" class="ctrl" />
+      <text x="62" y="19" text-anchor="middle" class="txt-sm">0 (Low)</text>
+      <rect x="132" y="0" width="124" height="30" rx="4" class="ctrl-primary" />
+      <text x="194" y="19" text-anchor="middle" class="txt-accent">● 1 (High)</text>
+    </g>
+    <text x="1008" y="394" class="txt-muted">Restored to 1 when Reset is clicked.</text>
+
+    <line x1="1004" y1="412" x2="1268" y2="412" class="divider" />
+
+    <!-- Live Pin & Signal Readout -->
+    <text x="1008" y="434" class="txt-h2">LIVE PINS &amp; NETS (1-BIT)</text>
+    <rect x="1008" y="446" width="256" height="44" rx="4" class="panel-subtle" />
+    <text x="1018" y="465" class="txt-mono">out (East, idx 0)</text>
+    <text x="1018" y="481" class="txt-muted">Compiled Node: NodeId(2)</text>
+    <rect x="1190" y="456" width="64" height="22" rx="4" class="ctrl-primary" />
+    <text x="1222" y="471" text-anchor="middle" class="txt-accent">HIGH (1)</text>
+
+    <line x1="1004" y1="508" x2="1268" y2="508" class="divider" />
+
+    <!-- Interaction Hint Box -->
+    <rect x="1008" y="524" width="256" height="62" rx="4" class="panel-subtle" />
+    <text x="1018" y="542" class="txt-sm">Hybrid Hit-Testing (REQ-EDIT-007)</text>
+    <text x="1018" y="559" class="txt-muted">• Inner pill: Toggle live output (0/1)</text>
+    <text x="1018" y="574" class="txt-muted">• Outer frame: Select / drag part</text>
+
+    <!-- Actions Footer -->
+    <rect x="1008" y="724" width="124" height="32" rx="5" class="ctrl" />
+    <text x="1070" y="744" text-anchor="middle" class="txt-sm">Duplicate (⌘D)</text>
+    <rect x="1140" y="724" width="124" height="32" rx="5" class="ctrl-danger" />
+    <text x="1202" y="744" text-anchor="middle" class="txt-danger">Delete (⌫)</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- BOTTOM STATUS & DIAGNOSTICS STRIP (x=0, y=772, w=1280, h=28)            -->
+  <!-- ======================================================================= -->
+  <g id="bottom-status">
+    <rect x="0" y="772" width="1280" height="28" class="panel" />
+    <text x="14" y="790" class="txt-mono-sm">Cursor: (16, 15)  |  Nets: 5  |  Primitives: 7  |  Netlist Gen #8: Valid (0 Shorts)</text>
+    <text x="1266" y="790" text-anchor="end" class="txt-mono-sm">Storage: IndexedDB (Saved)  |  SAB Isolated: OK</text>
+
+    <!-- Callout 12 -->
+    <g transform="translate(888, 786)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">12</text>
+    </g>
+  </g>
+</svg>

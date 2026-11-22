@@ -1,0 +1,317 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 860" width="1280" height="860" role="img" aria-labelledby="title desc">
+  <title id="title">02 — Inspector Modes &amp; Interactive Canvas States Low-Fi Wireframe</title>
+  <desc id="desc">Six-panel wireframe sheet showing contextual Property Inspector states (empty selection, clock/LED parameters, multi-selection) and interactive canvas states (Manhattan wiring and ghost preview, rubber-banding and hybrid actuator hit-zones, multi-driver contention banner).</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F8F9FA; }
+      .card { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .panel-subtle { fill: #F1F3F5; stroke: #CED4DA; stroke-width: 1; }
+      .ctrl { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-white { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-primary { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.5; }
+      .ctrl-danger { fill: #FEE2E2; stroke: #DC2626; stroke-width: 1.5; }
+      .divider { stroke: #DEE2E6; stroke-width: 1; }
+      .ghost { fill: #DBEAFE; fill-opacity: 0.35; stroke: #2563EB; stroke-width: 1.5; stroke-dasharray: 5 3; }
+      .actuator-zone { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.5; stroke-dasharray: 3 2; }
+      .wire-low { fill: none; stroke: #6C757D; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-high { fill: none; stroke: #2563EB; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+      .wire-preview { fill: none; stroke: #2563EB; stroke-width: 2.25; stroke-dasharray: 5 3; }
+      .wire-error { fill: none; stroke: #DC2626; stroke-width: 3.25; stroke-dasharray: 6 3; stroke-linecap: round; }
+      .gate-body { fill: #FFFFFF; stroke: #212529; stroke-width: 2; stroke-linejoin: round; }
+      .pin-stub { stroke: #212529; stroke-width: 2; stroke-linecap: round; }
+      .txt-title { font: 700 14px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #495057; letter-spacing: 0.05em; }
+      .txt-body { font: 500 12px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-sm { font: 500 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-accent { font: 600 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .txt-danger { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #B91C1C; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+
+    <pattern id="grid20" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#CED4DA" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="860" class="bg-canvas" />
+
+  <!-- Row 1 Section Header -->
+  <text x="20" y="28" class="txt-title">ROW A — Contextual Property Inspector States (REQ-UI-003, REQ-COMP-004)</text>
+
+  <!-- ======================================================================= -->
+  <!-- CARD 1: EMPTY SELECTION (CIRCUIT SUMMARY & PREFERENCES)                 -->
+  <!-- ======================================================================= -->
+  <g transform="translate(20, 42)">
+    <rect x="0" y="0" width="400" height="372" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">A1. NO SELECTION — SCHEMATIC SUMMARY</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">1</text>
+    </g>
+    <line x1="12" y1="38" x2="388" y2="38" class="divider" />
+
+    <text x="16" y="60" class="txt-sm">Project Title</text>
+    <rect x="16" y="68" width="368" height="28" rx="4" class="ctrl-white" />
+    <text x="26" y="86" class="txt-body">4-Bit ALU Core</text>
+
+    <text x="16" y="118" class="txt-h2">COMPILED NETLIST TELEMETRY</text>
+    <rect x="16" y="128" width="178" height="52" rx="4" class="panel-subtle" />
+    <text x="26" y="146" class="txt-muted">Flattened Primitives</text>
+    <text x="26" y="168" class="txt-mono">42 parts (2 Custom ICs)</text>
+
+    <rect x="206" y="128" width="178" height="52" rx="4" class="panel-subtle" />
+    <text x="216" y="146" class="txt-muted">1-Bit Electrical Nets</text>
+    <text x="216" y="168" class="txt-mono">31 nodes (0..30)</text>
+
+    <text x="16" y="204" class="txt-h2">DESIGNATED SUBCIRCUIT PORTS</text>
+    <rect x="16" y="214" width="368" height="44" rx="4" class="panel-subtle" />
+    <text x="26" y="232" class="txt-mono-sm">Inputs (West):  A0, A1, B0, B1, CIN</text>
+    <text x="26" y="248" class="txt-mono-sm">Outputs (East): S0, S1, COUT</text>
+
+    <text x="16" y="282" class="txt-h2">STORAGE PREFERENCE (REQ-STOR-001 / 002)</text>
+    <rect x="16" y="292" width="180" height="28" rx="4" class="ctrl-primary" />
+    <text x="106" y="310" text-anchor="middle" class="txt-accent">● IndexedDB</text>
+    <rect x="204" y="292" width="180" height="28" rx="4" class="ctrl" />
+    <text x="294" y="310" text-anchor="middle" class="txt-sm">○ localStorage (~5MB)</text>
+
+    <text x="16" y="346" class="txt-muted">Tip: Click any component or wire to inspect properties.</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- CARD 2: COMPONENT-SPECIFIC INSPECTOR VARIANTS (CLOCK & LED)             -->
+  <!-- ======================================================================= -->
+  <g transform="translate(440, 42)">
+    <rect x="0" y="0" width="400" height="372" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">A2. COMPONENT-SPECIFIC FIELDS (CLOCK &amp; LED)</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">2</text>
+    </g>
+    <line x1="12" y1="38" x2="388" y2="38" class="divider" />
+
+    <!-- Clock Variant Subbox -->
+    <rect x="16" y="50" width="368" height="144" rx="5" class="panel-subtle" />
+    <text x="28" y="70" class="txt-h2">WHEN SELECTED: io_clock (COMP-009)</text>
+    <text x="28" y="92" class="txt-sm">halfPeriodTicks (integer &gt;= 1)</text>
+    <rect x="28" y="100" width="140" height="28" rx="4" class="ctrl-white" />
+    <text x="40" y="118" class="txt-mono">10</text>
+    <text x="132" y="118" class="txt-muted">ticks</text>
+    <rect x="176" y="100" width="44" height="28" rx="4" class="ctrl" />
+    <text x="198" y="118" text-anchor="middle" class="txt-sm">1t</text>
+    <rect x="226" y="100" width="44" height="28" rx="4" class="ctrl-primary" />
+    <text x="248" y="118" text-anchor="middle" class="txt-accent">10t</text>
+    <rect x="276" y="100" width="52" height="28" rx="4" class="ctrl" />
+    <text x="302" y="118" text-anchor="middle" class="txt-sm">100t</text>
+    <text x="28" y="148" class="txt-mono-sm">Full Cycle: 20 gate ticks (50% duty)</text>
+    <text x="28" y="166" class="txt-muted">Effective ~120.0 kHz at current 2.40 MHz tick rate</text>
+    <text x="28" y="182" class="txt-muted">Engine-scheduled; supports O(1) idle jump.</text>
+
+    <!-- LED Variant Subbox -->
+    <rect x="16" y="208" width="368" height="148" rx="5" class="panel-subtle" />
+    <text x="28" y="228" class="txt-h2">WHEN SELECTED: io_led (COMP-010)</text>
+    <text x="28" y="250" class="txt-sm">Lens Color Theme Token</text>
+    <g transform="translate(28, 260)">
+      <rect x="0" y="0" width="80" height="30" rx="4" class="ctrl-primary" />
+      <text x="40" y="19" text-anchor="middle" class="txt-accent">● Red</text>
+
+      <rect x="88" y="0" width="80" height="30" rx="4" class="ctrl-white" />
+      <text x="128" y="19" text-anchor="middle" class="txt-sm">○ Green</text>
+
+      <rect x="176" y="0" width="84" height="30" rx="4" class="ctrl-white" />
+      <text x="218" y="19" text-anchor="middle" class="txt-sm">○ Yellow</text>
+
+      <rect x="268" y="0" width="76" height="30" rx="4" class="ctrl-white" />
+      <text x="306" y="19" text-anchor="middle" class="txt-sm">○ Blue</text>
+    </g>
+    <text x="28" y="314" class="txt-mono-sm">Lit: #FF2E4C  |  Unlit: #3D1018  |  Blend: add</text>
+    <text x="28" y="334" class="txt-muted">Observational sink reading SAB node_states[in].</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- CARD 3: MULTI-SELECTION INSPECTOR                                       -->
+  <!-- ======================================================================= -->
+  <g transform="translate(860, 42)">
+    <rect x="0" y="0" width="400" height="372" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">A3. MARQUEE MULTI-SELECTION (5 ITEMS)</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">3</text>
+    </g>
+    <line x1="12" y1="38" x2="388" y2="38" class="divider" />
+
+    <rect x="16" y="52" width="368" height="68" rx="4" class="panel-subtle" />
+    <text x="28" y="74" class="txt-body">Selection Breakdown</text>
+    <text x="28" y="94" class="txt-mono-sm">• 3 Components (2 x gate_nand, 1 x io_led)</text>
+    <text x="28" y="110" class="txt-mono-sm">• 2 Orthogonal Wire Nets (8 segments)</text>
+
+    <text x="16" y="146" class="txt-h2">BATCH TRANSFORM &amp; CLIPBOARD</text>
+    <rect x="16" y="158" width="178" height="32" rx="4" class="ctrl" />
+    <text x="105" y="178" text-anchor="middle" class="txt-sm">Rotate Selection +90° (R)</text>
+    <rect x="206" y="158" width="178" height="32" rx="4" class="ctrl" />
+    <text x="295" y="178" text-anchor="middle" class="txt-sm">Copy / Duplicate (⌘D)</text>
+
+    <rect x="16" y="200" width="368" height="32" rx="4" class="ctrl" />
+    <text x="200" y="220" text-anchor="middle" class="txt-sm">Snap Group to Grid &amp; Rubber-Band Attached Nets</text>
+
+    <line x1="12" y1="252" x2="388" y2="252" class="divider" />
+    <text x="16" y="276" class="txt-muted">Individual labels and parameters are hidden while</text>
+    <text x="16" y="292" class="txt-muted">multiple heterogeneous items are selected.</text>
+
+    <rect x="16" y="324" width="368" height="32" rx="5" class="ctrl-danger" />
+    <text x="200" y="344" text-anchor="middle" class="txt-danger">Delete Selected 5 Items (⌫)</text>
+  </g>
+
+  <!-- Row 2 Section Header -->
+  <text x="20" y="446" class="txt-title">ROW B — Interactive Canvas Gestures, Hit-Zones &amp; Contention Diagnostics</text>
+
+  <!-- ======================================================================= -->
+  <!-- CARD 4: GHOST PLACEMENT & MANHATTAN ROUTING WITH T-JUNCTION             -->
+  <!-- ======================================================================= -->
+  <g transform="translate(20, 460)">
+    <rect x="0" y="0" width="400" height="380" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">B1. GHOST PLACEMENT &amp; MANHATTAN WIRING</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">4</text>
+    </g>
+    <line x1="12" y1="38" x2="388" y2="38" class="divider" />
+
+    <rect x="16" y="48" width="368" height="272" fill="url(#grid20)" stroke="#DEE2E6" />
+
+    <!-- Ghost Placement Preview (Top half) -->
+    <text x="28" y="68" class="txt-mono-sm" fill="#1D4ED8">1. Ghost Part Placement (grid-snapped):</text>
+    <g transform="translate(140, 82)">
+      <path d="M 6,2 Q 20,22 6,42 Q 38,42 58,22 Q 38,2 6,2 Z" class="ghost" />
+      <line x1="-10" y1="12" x2="10" y2="12" class="wire-preview" />
+      <line x1="-10" y1="32" x2="10" y2="32" class="wire-preview" />
+      <line x1="58" y1="22" x2="72" y2="22" class="wire-preview" />
+      <text x="82" y="26" class="txt-mono-sm" fill="#1D4ED8">Click = Place | R = Rotate</text>
+    </g>
+
+    <!-- Manhattan Routing with Waypoint & T-Junction Merge (Bottom half) -->
+    <text x="28" y="162" class="txt-mono-sm" fill="#1D4ED8">2. Orthogonal Wire Tool + Waypoint + T-Merge:</text>
+    <!-- Existing horizontal wire -->
+    <line x1="40" y1="270" x2="350" y2="270" class="wire-low" />
+    <text x="44" y="288" class="txt-muted">Existing Net #3</text>
+
+    <!-- Source gate pin -->
+    <rect x="40" y="182" width="44" height="36" rx="4" class="gate-body" />
+    <text x="62" y="204" text-anchor="middle" class="txt-mono-sm">NOT</text>
+    <line x1="84" y1="200" x2="96" y2="200" class="pin-stub" />
+
+    <!-- Orthogonal preview wire with user bend waypoint -->
+    <polyline points="96,200 180,200 180,270" class="wire-preview" />
+    <!-- Waypoint diamond -->
+    <polygon points="180,194 186,200 180,206 174,200" fill="#2563EB" />
+    <text x="192" y="204" class="txt-mono-sm" fill="#1D4ED8">Click = Bend Waypoint</text>
+
+    <!-- T-Junction merge target ring -->
+    <circle cx="180" cy="270" r="7" fill="none" stroke="#2563EB" stroke-width="2" />
+    <circle cx="180" cy="270" r="3.5" fill="#2563EB" />
+    <text x="194" y="264" class="txt-mono-sm" fill="#1D4ED8">T-Junction Merge (deg=3)</text>
+
+    <text x="16" y="342" class="txt-muted">REQ-EDIT-004 / 005: Strictly horizontal/vertical segments;</text>
+    <text x="16" y="358" class="txt-muted">terminating on an existing segment merges nets + adds dot.</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- CARD 5: RUBBER-BANDING DRAG & HYBRID ACTUATOR HIT-TESTING               -->
+  <!-- ======================================================================= -->
+  <g transform="translate(440, 460)">
+    <rect x="0" y="0" width="400" height="380" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">B2. RUBBER-BANDING &amp; HYBRID HIT-ZONES</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">5</text>
+    </g>
+    <line x1="12" y1="38" x2="388" y2="38" class="divider" />
+
+    <!-- Top Sub-diagram: Rubber-banding dogleg -->
+    <rect x="16" y="48" width="368" height="128" fill="url(#grid20)" stroke="#DEE2E6" />
+    <text x="26" y="66" class="txt-mono-sm">Rubber-Banding Connected Wires (REQ-EDIT-006):</text>
+    <!-- Prior ghost position -->
+    <rect x="190" y="76" width="56" height="36" rx="4" class="ghost" />
+    <polyline points="80,94 190,94" stroke="#ADB5BD" stroke-width="1.5" stroke-dasharray="3 3" fill="none" />
+    <!-- Dragged new position with stretched dogleg -->
+    <polyline points="80,94 140,94 140,136 240,136" class="wire-high" />
+    <rect x="240" y="118" width="56" height="36" rx="4" class="gate-body" />
+    <text x="268" y="140" text-anchor="middle" class="txt-mono-sm">AND</text>
+    <text x="306" y="140" class="txt-mono-sm" fill="#1D4ED8">Drag Δ(+50,+42)</text>
+
+    <!-- Bottom Sub-diagram: Zoomed Hybrid Hit-Zone Anatomy -->
+    <rect x="16" y="188" width="368" height="176" rx="4" class="panel-subtle" />
+    <text x="26" y="208" class="txt-h2">HYBRID HIT-TESTING ANATOMY (REQ-EDIT-007)</text>
+
+    <!-- Zoomed Button -->
+    <g transform="translate(42, 226)">
+      <rect x="0" y="0" width="84" height="84" rx="6" class="gate-body" />
+      <circle cx="42" cy="42" r="24" class="actuator-zone" />
+      <text x="42" y="45" text-anchor="middle" class="txt-accent">POKE</text>
+      <text x="42" y="14" text-anchor="middle" class="txt-mono-sm">DRAG FRAME</text>
+      <text x="42" y="102" text-anchor="middle" class="txt-mono-sm">io_button</text>
+    </g>
+
+    <!-- Zoomed Switch -->
+    <g transform="translate(154, 226)">
+      <rect x="0" y="0" width="84" height="84" rx="6" class="gate-body" />
+      <rect x="12" y="26" width="60" height="34" rx="17" class="actuator-zone" />
+      <text x="42" y="47" text-anchor="middle" class="txt-accent">TOGGLE</text>
+      <text x="42" y="14" text-anchor="middle" class="txt-mono-sm">DRAG FRAME</text>
+      <text x="42" y="102" text-anchor="middle" class="txt-mono-sm">io_switch</text>
+    </g>
+
+    <!-- Legend -->
+    <text x="252" y="246" class="txt-sm">Outer Solid Ring:</text>
+    <text x="252" y="261" class="txt-muted">Select, drag, rotate</text>
+    <text x="252" y="286" class="txt-accent">Inner Dashed Zone:</text>
+    <text x="252" y="301" class="txt-muted">Writes to Atomics</text>
+    <text x="252" y="315" class="txt-muted">input queue; stops</text>
+    <text x="252" y="329" class="txt-muted">canvas drag.</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- CARD 6: MULTI-DRIVER CONTENTION & DIAGNOSTIC BANNER                     -->
+  <!-- ======================================================================= -->
+  <g transform="translate(860, 460)">
+    <rect x="0" y="0" width="400" height="380" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">B3. MULTI-DRIVER CONTENTION (REQ-NET-002)</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">6</text>
+    </g>
+    <line x1="12" y1="38" x2="388" y2="38" class="divider" />
+
+    <rect x="16" y="48" width="368" height="272" fill="url(#grid20)" stroke="#DEE2E6" />
+
+    <!-- Top Non-Modal Canvas Error Banner -->
+    <rect x="24" y="56" width="352" height="48" rx="5" class="ctrl-danger" />
+    <text x="36" y="75" class="txt-danger">! Multi-Driver Short on Net #4 (Compilation Blocked)</text>
+    <text x="36" y="93" class="txt-sm">2 outputs connected: U1.out and U3.out. Remove 1 wire.</text>
+
+    <!-- Two gates driving the same shorted net -->
+    <g transform="translate(52, 132)">
+      <rect x="0" y="0" width="60" height="40" rx="4" class="gate-body" />
+      <text x="30" y="24" text-anchor="middle" class="txt-mono-sm">U1 (AND)</text>
+    </g>
+    <g transform="translate(52, 224)">
+      <rect x="0" y="0" width="60" height="40" rx="4" class="gate-body" />
+      <text x="30" y="24" text-anchor="middle" class="txt-mono-sm">U3 (OR)</text>
+    </g>
+
+    <!-- Contention Net in Dashed Red -->
+    <polyline points="112,152 200,152 200,244 112,244" class="wire-error" />
+    <line x1="200" y1="198" x2="310" y2="198" class="wire-error" />
+    <circle cx="200" cy="198" r="5" fill="#DC2626" />
+
+    <!-- Conflict Callout Badge on Wire -->
+    <rect x="212" y="166" width="136" height="24" rx="4" class="ctrl-danger" />
+    <text x="280" y="182" text-anchor="middle" class="txt-danger">! 2 Drivers on Net #4</text>
+
+    <text x="16" y="342" class="txt-muted">Compiler blocks upload of invalid netlist while keeping</text>
+    <text x="16" y="358" class="txt-muted">editor interactive so user can Undo or delete the short.</text>
+  </g>
+</svg>

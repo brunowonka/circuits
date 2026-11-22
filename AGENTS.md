@@ -19,8 +19,9 @@ Do not load every specification upfront; read only the documents relevant to you
 | Task or Topic | Document to Read |
 | :--- | :--- |
 | Active phase, roadmap & next actionable slice | [PLAN.md](PLAN.md) |
-| Live requirement checklist & test evidence (`85` IDs) | [STATUS.md](STATUS.md) |
+| Live requirement checklist & test evidence (`86` IDs) | [STATUS.md](STATUS.md) |
 | Build, test, lint & dev server commands | [DEVELOPMENT.md](DEVELOPMENT.md) |
+| UI/UX low-fidelity wireframes, modal flows & component spec sheets | [docs/wireframes/README.md](docs/wireframes/README.md) |
 | Stack, module boundaries & threading invariants (`ARCH-*`, `IPC-*`) | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Main Thread ↔ Worker `postMessage`, netlist JSON & `SharedArrayBuffer` byte spec | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) |
 | Product & functional requirements (`REQ-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) |

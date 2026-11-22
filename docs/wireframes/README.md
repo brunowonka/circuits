@@ -1,0 +1,91 @@
+# Low-Fidelity UI Wireframes (`docs/wireframes/`)
+
+This directory contains the low-fidelity SVG and Markdown wireframe suite for **Circuits** (Browser Digital Circuit Simulator), authored and validated according to the [designer](../../.agents/skills/designer/SKILL.md) workspace skill.
+
+**Normative Baselines**:
+- [REQUIREMENTS.md](../../REQUIREMENTS.md) — Functional UI, editing, rendering, subcircuit, and storage requirements
+- [COMPONENTS.md](../../COMPONENTS.md) — Built-in component visual footprints, pinouts, and properties
+- [ARCHITECTURE.md](../../ARCHITECTURE.md) — Svelte 5 chrome + PixiJS v8 WebGL2 canvas + Worker `SharedArrayBuffer` IPC
+
+---
+
+## 1. Wireframe Index
+
+| Spec Document | Artboard SVG | Viewport | Primary Scope |
+| :--- | :--- | :---: | :--- |
+| [01-workspace-shell.md](./01-workspace-shell.md) | [01-workspace-shell.svg](./assets/01-workspace-shell.svg) | `1280 x 800` | Application shell: Top Transport & Telemetry Bar, Left Searchable Parts Palette, Central Grid Viewport, Right Property Inspector, Bottom Status Strip. |
+| [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md) | [02-inspector-and-canvas-states.svg](./assets/02-inspector-and-canvas-states.svg) | `1280 x 860` | Contextual Inspector modes (empty, `io_clock`/`io_led`, multi-select), ghost placement, Manhattan routing & T-junctions, rubber-banding, hybrid hit-zones, and multi-driver contention banner. |
+| [03-modals-and-persistence.md](./03-modals-and-persistence.md) | [03-modals-and-persistence.svg](./assets/03-modals-and-persistence.svg) | `1280 x 900` | Project Manager & `.json` import/export modal, Package Subcircuit as Custom IC modal, and `localStorage` ~5MB `QuotaExceededError` recovery dialog. |
+| [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) | [04-component-catalog-sheet.svg](./assets/04-component-catalog-sheet.svg) | `1280 x 880` | `1u = 28px` grid-accurate visual footprints for `COMP-001`–`COMP-010`, Custom IC blocks, common `label` placement, and 4-way rotation rules. |
+
+---
+
+## 2. Screen & Modal Navigation Map
+
+```mermaid
+flowchart LR
+    Shell["01. Workspace Shell<br/>(Palette + PixiJS Canvas + Inspector)"]
+
+    Shell -- "Click Project Switcher (Top-Left)" --> ProjModal["03A. Project Manager Modal<br/>(IndexedDB / localStorage / .json)"]
+    Shell -- "Click '+ Package Current as IC'" --> ICModal["03B. Package Custom IC Modal<br/>(Port Detection & Cycle Check)"]
+    Shell -- "Save hits ~5MB localStorage limit" --> QuotaModal["03C. Quota Exceeded Dialog<br/>(Switch to IndexedDB or Export .json)"]
+    ProjModal -- "Save/Import hits ~5MB limit" --> QuotaModal
+
+    Shell -- "Canvas Selection Changes" --> InspStates["02A. Contextual Inspector<br/>(None / Single Part / Multi-Select)"]
+    Shell -- "Place, Wire, Drag, or Short Net" --> CanvasStates["02B. Canvas Tool & Error States<br/>(Ghost, Waypoint, Hit-Zone, Contention)"]
+```
+
+---
+
+## 3. Global Viewport & Panel Sizing Budget
+
+Designed for modern desktop viewports (`>= 1024px` wide; canonical baseline `1280 x 800`, scaling fluidly to `1920 x 1080+`):
+
+| Region | Layer | Dimensions | Resize / Overflow Behavior |
+| :--- | :--- | :--- | :--- |
+| **Top Transport & Project Bar** | Svelte 5 | `100% width x 52px height` | Fixed top bar; project title truncates with ellipsis before compressing transport controls. |
+| **Left Searchable Parts Palette** | Svelte 5 | `248px width x calc(100vh - 80px)` | Fixed width (collapsible via toggle); independent vertical scroll across part categories. |
+| **Central Schematic Viewport** | PixiJS v8 + HUD | `flex: 1` (`744px` @ `1280` width) | WebGL2 `<canvas>` fills all remaining horizontal/vertical space; floating tool/zoom HUD overlays sit at `16px` inset. |
+| **Right Property Inspector** | Svelte 5 | `288px width x calc(100vh - 80px)` | Fixed width; switches contextually between Circuit Summary (`0` selected), Component Inspector (`1` selected), and Batch Actions (`2+` selected). |
+| **Bottom Diagnostics Strip** | Svelte 5 | `100% width x 28px height` | Fixed footer displaying live grid coordinates, compiled node/primitive counts, netlist health, and storage status. |
+
+---
+
+## 4. Global Keyboard Shortcuts
+
+| Shortcut | Action | Requirement |
+| :--- | :--- | :--- |
+| `Space` (hold + drag) / Middle-Drag | Pan schematic camera | `REQ-EDIT-001` |
+| `Scroll Wheel` / `Cmd/Ctrl + +/-` | Cursor-centered zoom (`25%` – `400%`) | `REQ-EDIT-001` |
+| `V` / `W` | Switch between Select tool (`V`) and Orthogonal Wire tool (`W`) | `REQ-EDIT-003`, `REQ-EDIT-004` |
+| `R` / `Shift+R` | Rotate selected component(s) or active ghost placement `+90°` / `-90°` | `REQ-EDIT-003` |
+| `Delete` / `Backspace` | Delete selected components and wire segments | `REQ-EDIT-003` |
+| `Cmd/Ctrl + Z` / `Cmd/Ctrl + Shift + Z` | Undo / Redo schematic command | `REQ-EDIT-008` |
+| `Cmd/Ctrl + D` | Duplicate selected components and internal wires | `REQ-EDIT-003` |
+| `Cmd/Ctrl + S` | Save active project to configured storage backend | `REQ-UI-004`, `REQ-STOR-001` |
+| `Escape` | Cancel active part placement, wire routing, or close open modal | `REQ-EDIT-003` |
+
+---
+
+## 5. Requirement-to-Wireframe Traceability Matrix
+
+| Requirement IDs | Summary | Covered In |
+| :--- | :--- | :--- |
+| `REQ-UI-001` | Searchable categorized parts palette (primitives + custom ICs) | [01-workspace-shell.md](./01-workspace-shell.md) |
+| `REQ-UI-002`, `REQ-SIM-009`, `REQ-SIM-010`, `IPC-007` | Transport controls (`Run`, `Pause`, `+1 Tick`, `Step Edge`, `Reset`), speed control (`1 Hz`–`MHz`), live telemetry | [01-workspace-shell.md](./01-workspace-shell.md) |
+| `REQ-UI-003`, `REQ-COMP-004` | Contextual Property Inspector & common component `label` | [01-workspace-shell.md](./01-workspace-shell.md), [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md) |
+| `REQ-UI-004`, `REQ-STOR-001`–`004` | Project Manager, dual `IndexedDB`/`localStorage`, `.json` bundles, ~5MB `QuotaExceededError` recovery | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md) |
+| `REQ-EDIT-001`–`008` | Infinite grid pan/zoom, live editing, rotate/marquee, Manhattan routing, T-junctions, rubber-banding, hybrid hit-zones, Undo/Redo | [01-workspace-shell.md](./01-workspace-shell.md), [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md) |
+| `REQ-NET-002`, `REQ-NET-004`, `REQ-NET-006`, `REQ-NET-007` | Multi-driver contention block, Custom IC packaging, port markers, circular subcircuit rejection | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) |
+| `REQ-REND-001`–`003`, `ARCH-005` | Cached geometry tinting, `0`/`1` wire state contrast, additive LED halo glow | [01-workspace-shell.md](./01-workspace-shell.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) |
+| `COMP-001`–`COMP-010` | Normative built-in logic gates, button, switch, clock source, and single-color LED | [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) |
+
+---
+
+## 6. Validation
+
+Run the automated wireframe validator whenever any `.md` or `.svg` file in this directory changes:
+
+```bash
+python3 .agents/skills/designer/scripts/validate-wireframes.py
+```
