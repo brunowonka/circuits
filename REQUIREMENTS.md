@@ -1,0 +1,111 @@
+# Software Requirements Specification (SRS): Browser Digital Circuit Simulator
+
+**Document Status**: Active Baseline  
+**Companion Specifications**:
+- [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — Technology stack, system data-flow, repository layout, and Worker/`SharedArrayBuffer` IPC (`ARCH-*`, `IPC-*`)
+- [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) — Built-in component visuals, `typeId`s, pinouts, behaviors, and properties (`COMP-*`)
+- [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) — Rust & TypeScript coding conventions, semantic typing, lints, and testing gates (`STYLE-*`)
+
+**Requirement Conventions**: Keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are to be interpreted as normative requirements per RFC 2119. Every atomic requirement carries a permanent, unique identifier (`REQ-<DOMAIN>-<NNN>`) for implementation and verification tracking.
+
+---
+
+## 1. System Scope & Baseline Compliance (`SYS`)
+
+| ID | Title | Specification |
+| :--- | :--- | :--- |
+| **REQ-SYS-001** | **Browser-Native Operation** | The simulator **MUST** run entirely client-side in modern desktop web browsers with no remote server required for editing, simulation, or project persistence. |
+| **REQ-SYS-002** | **Architecture Compliance** | The system implementation **MUST** conform to the technology stack, thread isolation, and `SharedArrayBuffer` IPC design specified in [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md). |
+| **REQ-SYS-003** | **Component Catalog Compliance** | All built-in components **MUST** conform to the specifications in [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md). |
+| **REQ-SYS-004** | **Engineering & Style Compliance** | All source code, module boundaries, lints, and automated test suites **MUST** conform to [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md). |
+
+---
+
+## 2. Simulation Engine & Timing Semantics (`SIM`)
+
+| ID | Title | Specification |
+| :--- | :--- | :--- |
+| **REQ-SIM-001** | **2-State Binary Logic** | Every electrical node in the simulation engine **MUST** hold a strictly binary state: `0` (Low) or `1` (High). |
+| **REQ-SIM-002** | **Undriven Node Default** | Any node or component input pin with no driving output connected **MUST** default to logic `0`. |
+| **REQ-SIM-003** | **1-Bit Engine Primitives** | All nodes in the simulation engine **MUST** represent 1-bit signals (`0` or `1`). |
+| **REQ-SIM-004** | **Unified Gate-Delay Tick** | Simulation time **MUST** advance in discrete integer ticks where `1 tick` equals `1 primitive gate propagation delay`. |
+| **REQ-SIM-005** | **Event-Driven Propagation** | The engine **MUST** use an event-driven scheduling queue: only components connected to nodes whose state actually transitioned (`0→1` or `1→0`) on tick `T` **MUST** be queued for evaluation on tick `T + 1`. |
+| **REQ-SIM-006** | **Asynchronous Feedback Support** | Cross-coupled gate latches (e.g., `NAND`/`NOR` SR latches) and asynchronous feedback loops (e.g., `NOT` ring oscillators) **MUST** simulate naturally via unit-delay ticks without halting or throwing combinational-loop errors. |
+| **REQ-SIM-007** | **Engine-Owned Clock Scheduling** | Clock source components **MUST** be scheduled natively inside the simulation engine using configurable tick periods (`P` ticks per half-period) rather than external UI timers. |
+| **REQ-SIM-008** | **Idle Clock Fast-Forwarding** | When the gate event queue becomes empty before the next scheduled clock edge, the engine **SHOULD** advance the tick counter directly to the next scheduled clock transition in $O(1)$ time. |
+| **REQ-SIM-009** | **Multi-Speed Continuous Execution** | Continuous simulation **MUST** support target tick rates scaling from `1 Hz` visual gate-ripple inspection up to `MHz+` speeds suitable for scanning dot matrices and pixel displays. |
+| **REQ-SIM-010** | **Transport & Stepping Modes** | The simulator **MUST** support five execution actions: **Run**, **Pause**, **Step 1 Gate Tick** (advance 1 tick), **Step Next Clock Edge** (advance until the next clock transition), and **Reset** (restore all sequential/peripheral state and nodes to initial power-on state). |
+| **REQ-SIM-011** | **Live Hot-Reload State Continuity** | When the circuit topology is edited while running or paused, the engine **MUST** preserve the internal state (latches, flip-flops, clock phases, RAM/VRAM) of all components whose stable `ComponentId` and `typeId` remain unchanged across the edit. |
+
+---
+
+## 3. Netlist Compilation & Hierarchical Subcircuits (`NET`)
+
+| ID | Title | Specification |
+| :--- | :--- | :--- |
+| **REQ-NET-001** | **Dense Node Compilation** | Connected schematic wire segments and pins **MUST** compile into contiguous `0..N-1` integer `NodeId`s for simulation and state indexing. |
+| **REQ-NET-002** | **Multi-Driver Contention Prevention** | Connecting two or more driving output pins onto the same electrical net **MUST** be prevented or visually flagged and blocked before simulation compilation. |
+| **REQ-NET-003** | **Bus-Extensible Pin & Wire Schema** | Component pin and wire schemas **MUST** carry an explicit `bitWidth` field (v1 value `1`) so future $N$-bit bus wires and splitters can flatten down to 1-bit simulation nodes without breaking saved schemas. |
+| **REQ-NET-004** | **Custom Subcircuit (IC) Packaging** | Users **MUST** be able to package a saved circuit containing designated `Input` and `Output` port markers into a reusable custom IC part in the parts library. |
+| **REQ-NET-005** | **Recursive Subcircuit Flattening** | Custom subcircuit instances **MUST** be recursively flattened into primitive components and 1-bit nodes prior to simulation upload, generating deterministic hierarchical `ComponentId`s so nested stateful parts preserve state during live edits (**REQ-SIM-011**). |
+| **REQ-NET-006** | **Subcircuit Cycle Rejection** | The editor **MUST** detect and reject circular subcircuit dependencies (direct or transitive). |
+
+---
+
+## 4. Schematic Editing & Wiring (`EDIT`)
+
+| ID | Title | Specification |
+| :--- | :--- | :--- |
+| **REQ-EDIT-001** | **Infinite Grid Viewport** | The schematic canvas **MUST** provide smooth cursor-centered zoom and pan over a uniform grid-snapped coordinate space. |
+| **REQ-EDIT-002** | **Live Editing While Running** | Users **MUST** be able to place, move, rotate, wire, edit properties, and delete components while the simulation is actively running, automatically hot-reloading the updated netlist. |
+| **REQ-EDIT-003** | **Component Manipulation** | Users **MUST** be able to place parts from the palette, single-select, marquee box-select, drag-move, rotate (`0°`, `90°`, `180°`, `270°`), copy/paste/duplicate, and delete components and wires. |
+| **REQ-EDIT-004** | **Manhattan Orthogonal Wiring** | Wires **MUST** route strictly horizontally and vertically along grid lines, supporting user-placed intermediate bend waypoints. |
+| **REQ-EDIT-005** | **T-Junctions & Net Merging** | Terminating or starting a wire on an existing wire segment **MUST** merge both into one electrical net and display a visible junction dot wherever 3 or more orthogonal segments meet. |
+| **REQ-EDIT-006** | **Rubber-Banding Connected Wires** | Dragging placed components that have wires attached **MUST** keep attached wire endpoints bound to their pins and automatically adjust orthogonal dogleg segments to maintain connections. |
+| **REQ-EDIT-007** | **Hybrid Actuator vs. Frame Hit-Testing** | Clicking/pressing the **inner actuator** of an interactive part (switch, push-button) **MUST** actuate its live simulation state without moving the part, whereas clicking/dragging its **outer body frame** (or marquee-selecting) **MUST** select/move the component. |
+| **REQ-EDIT-008** | **Undo / Redo History** | All schematic mutations (placement, movement, rotation, wiring, deletion, property edits) **MUST** be undoable and redoable via a bounded command history (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`). |
+
+---
+
+## 5. Visual Feedback & Display Peripherals (`REND`)
+
+| ID | Title | Specification |
+| :--- | :--- | :--- |
+| **REQ-REND-001** | **60fps Cached-Geometry Rendering** | The schematic canvas **MUST** maintain interactive pan/zoom and live signal visualization without rebuilding static vector paths on each simulation frame (per **ARCH-005**). |
+| **REQ-REND-002** | **Live Wire & Pin State Coloring** | Wires and pins **MUST** visually distinguish logic `0` (dim/low color) and logic `1` (bright/high color) in real time. |
+| **REQ-REND-003** | **Hardware Illumination & Glow** | Illuminated indicators (single-color LEDs, RGB LEDs, 7-segment bars, dot-matrix pixels) **SHOULD** render soft light emission using additive GPU blending and dynamic RGB tinting. |
+| **REQ-REND-004** | **Crisp Pixel-Screen Scaling** | Framebuffer-backed pixel screens **MUST** render with crisp nearest-neighbor pixel edges across all viewport zoom levels. |
+| **REQ-REND-005** | **Off-Screen Viewport Culling** | Off-screen components and wires outside the active camera viewport **SHOULD** be skipped during per-frame visual state updates on large schematics. |
+
+---
+
+## 6. Application UI Chrome (`UI`)
+
+| ID | Title | Specification |
+| :--- | :--- | :--- |
+| **REQ-UI-001** | **Searchable Parts Palette** | The UI **MUST** provide a categorized, searchable parts palette listing all built-in primitives ([COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md)) and user-packaged custom ICs. |
+| **REQ-UI-002** | **Simulation Transport & Telemetry Bar** | The UI **MUST** provide controls for Run/Pause, Step 1 Gate Tick, Step Next Clock Edge, Reset, target simulation speed control, and a live achieved tick-rate (Hz/kHz/MHz) and tick-count readout. |
+| **REQ-UI-003** | **Property Inspector** | Selecting a component **MUST** display an inspector panel allowing live viewing and editing of its `label` (**REQ-COMP-004**) and any component-specific properties defined in [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md). |
+| **REQ-UI-004** | **Project Manager** | The UI **MUST** provide a project switcher/dialog to create, open, save, rename, duplicate, delete, export, and import circuit projects. |
+
+---
+
+## 7. Persistence & Portability (`STOR`)
+
+| ID | Title | Specification |
+| :--- | :--- | :--- |
+| **REQ-STOR-001** | **Dual Browser Project Storage (`IndexedDB` & `localStorage`)** | Users **MUST** be able to save and load projects and custom subcircuit definitions using either browser `IndexedDB` or `localStorage`. |
+| **REQ-STOR-002** | **UI Preferences Persistence** | User interface preferences (grid visibility, snap toggle, default storage backend, panel states, theme) **MAY** be persisted in `localStorage`. |
+| **REQ-STOR-003** | **Self-Contained JSON Export & Import** | Exporting a project **MUST** produce a standalone `.json` file bundling the root schematic along with all transitive custom subcircuit definitions it uses, and importing a `.json` bundle **MUST** restore both into the selected local storage backend. |
+| **REQ-STOR-004** | **Graceful `localStorage` Quota Handling** | When saving a project to `localStorage` exceeds the browser's ~5MB storage quota (`QuotaExceededError`), the application **MUST** fail gracefully without crashing or corrupting previously saved entries, and **MUST** display a clear error message offering to save to `IndexedDB` or export as a `.json` file instead. |
+
+---
+
+## 8. Component Library Rules (`COMP`)
+
+| ID | Title | Specification |
+| :--- | :--- | :--- |
+| **REQ-COMP-001** | **Normative Component Catalog** | Every built-in component **MUST** implement the `typeId`, visual style, pinout, tick-level signal behavior, and configurable properties specified in [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md). |
+| **REQ-COMP-002** | **Shared `typeId` Identity** | Each component's `typeId` **MUST** serve as its canonical identifier across UI catalog entries, saved project JSON, and simulation netlists. |
+| **REQ-COMP-003** | **Backward-Compatible Catalog Growth** | Adding new `COMP-NNN` definitions to [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) **MUST NOT** break compatibility with saved projects using existing `typeId`s. |
+| **REQ-COMP-004** | **Common Component Properties** | Every component instance **MUST** support a common `label: string` property (default `""`) rendered adjacent to the component on the canvas and editable in the Property Inspector (**REQ-UI-003**), without repeating `label` in per-component schemas. |
