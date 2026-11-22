@@ -16,7 +16,7 @@
 ### 1.2 Semantic Typing & Parse-Don't-Validate
 - **`STYLE-RS-003` — Ubiquitous Semantic Newtypes**: Bare primitive integers and booleans (`u32`, `u64`, `usize`, `u8`, `bool`) **MUST NOT** cross module or public API boundaries when representing domain concepts. Use explicit semantic types:
   - `NodeId(u32)` — dense validated node index
-  - `ComponentId(u64)` — stable component identity across live hot-reloads
+  - `ComponentId(u64)` — stable monotonic component identity (`1 ..= (1 << 53) - 1`, JS-safe integer; `0` reserved as empty sentinel) across live hot-reloads
   - `PinIndex(u8)` — component-local pin slot
   - `Tick(u64)` — absolute simulation timestamp
   - `HalfPeriodTicks(NonZeroU64)` — non-zero clock half-period (making zero-period clocks unrepresentable)
@@ -34,7 +34,7 @@
 ## 2. TypeScript & Svelte Guidelines (`web/`)
 
 - **`STYLE-TS-001` — Strict Compiler Configuration**: `tsconfig.json` **MUST** enable `strict: true`, `noUncheckedIndexedAccess: true`, `exactOptionalPropertyTypes: true`, and `noImplicitOverride: true`.
-- **`STYLE-TS-002` — Branded Domain Identifiers**: `web/src/core/` **MUST** use branded TypeScript types (`NodeId`, `ComponentId`, `WireId`, `SubcircuitId`, `GridX`, `GridY`) mirroring Rust's semantic newtypes to prevent accidental ID mix-ups at compile time.
+- **`STYLE-TS-002` — Branded Domain Identifiers**: `web/src/core/` **MUST** use branded TypeScript types (`NodeId`, `ComponentId`, `WireId`, `SubcircuitId`, `GridX`, `GridY`) mirroring Rust's semantic newtypes to prevent accidental ID mix-ups at compile time (`ComponentId` is a branded `number` allocated monotonically in `1 .. Number.MAX_SAFE_INTEGER` so it serializes losslessly as a plain JSON number into Rust's `ComponentId(u64)`).
 - **`STYLE-TS-003` — Pure Headless `core/` Boundary**: Files under `web/src/core/` **MUST NOT** import `svelte`, `pixi.js`, `window`, or `document` APIs. Rendering (`web/src/renderer/`), Worker IPC (`web/src/worker/`), storage (`web/src/storage/`), and UI (`web/src/ui/`) depend inward on `core/`, never the reverse.
 - **`STYLE-TS-004` — Unified Formatting & Linting**: TypeScript and Svelte code **MUST** pass `biome check` (`@biomejs/biome`), `svelte-check`, and `tsc --noEmit` with zero errors or warnings.
 

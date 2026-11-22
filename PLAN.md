@@ -2,14 +2,15 @@
 
 **Companion Documents**:
 - [STATUS.md](file:///home/agy/projects/circuits/STATUS.md) — Live requirement implementation checklist (`85` tracked items)
-- [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) | [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) | [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md)
+- [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) | [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md) | [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) | [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md)
 
 ---
 
 ## Current Focus
 
 - **Active Phase**: **Phase 1 — UI ↔ Rust Simulation Communication Spec & Workspace Skeleton**
-- **Next Actionable Step**: Draft the formal IPC & Netlist wire protocol specification (`IPC_PROTOCOL.md`), then scaffold the workspace (`Cargo.toml`, `crates/`, `web/`, `./scripts/`) with typed `SharedArrayBuffer` / Worker contracts and a lightweight mock simulation worker so UI and Renderer work in Phases 2 & 3 can run against the live contract immediately.
+- **Completed in Active Phase**: Formal UI ↔ Worker IPC & Netlist wire specification finalized in [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md) (`schemaVersion: 1` flattened JSON netlist, 64B-aligned `SharedArrayBuffer` layout, release-safe `Atomics` SPSC input ring buffer, and Phase 1 mock worker contract).
+- **Next Actionable Step**: Scaffold the repository workspace (`Cargo.toml`, `crates/sim-core`, `crates/sim-wasm`, `web/`, `./scripts/`), configure Vite COOP/COEP headers (`ARCH-006`), and implement the typed `SharedArrayBuffer` arena, `Atomics` SPSC queue, and deterministic mock simulation worker (`web/src/worker/`) verified by `./scripts/check.sh` and `Vitest` (Phase 1 Steps 2 & 3).
 
 ---
 
@@ -32,12 +33,12 @@ We build **outside-in from a rock-solid boundary contract**:
 **Objective**: Define every byte and message crossing between the Main Thread, Web Worker, and Rust/Wasm, and stand up the repository skeleton with working toolchains and verification scripts.
 
 #### How to Tackle It
-1. **Write `IPC_PROTOCOL.md`** specifying:
-   - **Flattened JSON Netlist Schema**: Schema version, `nodeCount`, component entries (`id: ComponentId`, `typeId`, `inputs: NodeId[]`, `outputs: NodeId[]`, typed `params` for `defaultState`, `halfPeriodTicks`, etc.).
+1. **Write [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md)** *(Completed)* specifying:
+   - **Flattened JSON Netlist Schema**: `schemaVersion: 1`, `netlistGeneration`, `nodeCount`, component entries (`id: ComponentId` as monotonic 53-bit safe integer, `typeId`, bus-extensible `inputs` / `outputs: NetlistPinBinding[]`, typed `params` for `defaultState`, `halfPeriodTicks`, etc.).
    - **Worker Control `postMessage` Protocol** (Main → Worker & Worker → Main): `InitArena`, `LoadNetlist`, `Run`, `Pause`, `StepTick`, `StepClockEdge`, `Reset`, `SetTargetHz`, plus error/ready acks.
    - **`SharedArrayBuffer` Arena Memory Layout**:
-     - Fixed-aligned `Int32Array` / `BigUint64Array` telemetry & synchronization header (status flags, current tick counter, achieved Hz, arena generation/capacity).
-     - Fixed-capacity `Atomics` SPSC ring buffer for interactive input events (`(ComponentId, value: 0 | 1)`).
+     - Fixed-aligned `Int32Array` / `Uint32Array` / `BigUint64Array` telemetry & synchronization header (status flags, current tick counter, achieved/target millihertz, arena generation/capacity).
+     - Fixed-capacity `Atomics` SPSC ring buffer for interactive input events (`(ComponentId, InputKind, LogicLevel)` with release-safe overflow coalescing).
      - `Uint8Array` `node_states` region (`0..maxNodes`).
      - Extensible peripheral VRAM region table (`offset`, `byteLength`, dirty generation counter) for future matrices/screens.
 2. **Verify/Provision Local Toolchains & Scaffold Repo**:
@@ -94,7 +95,7 @@ We build **outside-in from a rock-solid boundary contract**:
 1. **Headless Schematic & Compiler Core (`web/src/core/`)**:
    - **Schematic Graph & Undo/Redo (`REQ-EDIT-003`, `REQ-EDIT-008`)**: Immutable/command-driven mutations (`PlaceComponent`, `MoveItems`, `RotateItems`, `AddWire`, `DeleteItems`, `UpdateProperty`) with bounded Undo/Redo stack.
    - **Manhattan Router, T-Junctions & Rubber-Banding (`REQ-EDIT-004` – `006`)**: Grid-snapped orthogonal segment builder, collinear segment normalization, T-junction detection (`degree >= 3`), and orthogonal dogleg stretching when dragging connected components.
-   - **Netlist Compiler & Subcircuit Flattener (`REQ-NET-001` – `006`)**: Union-find net extraction into `0..N-1` `NodeId`s, multi-driver contention check (`REQ-NET-002`), cycle-checked recursive custom IC flattening with deterministic hierarchical `ComponentId` hashing (`REQ-NET-005`, `REQ-NET-006`).
+   - **Netlist Compiler & Subcircuit Flattener (`REQ-NET-001` – `006`)**: Union-find net extraction into `0..N-1` `NodeId`s, multi-driver contention check (`REQ-NET-002`), cycle-checked recursive custom IC flattening with monotonic 53-bit instance-path `ComponentId` interning (`REQ-NET-005`, `REQ-NET-006`).
 2. **PixiJS v8 WebGL2 Renderer & Viewport Interaction (`web/src/renderer/`)**:
    - **Camera & Grid (`REQ-EDIT-001`, `REQ-REND-005`)**: Cursor-centered zoom, middle-drag / space-drag pan, dynamic dot/line schematic grid, and viewport culling.
    - **Cached Component & Wire Visuals (`ARCH-005`, `REQ-REND-001` – `003`)**: Build white/tintable IEEE gate vectors (`COMP-001` – `006`), tactile button/switch visuals (`COMP-007` – `008`), clock block (`COMP-009`), domed LED + additive glow sprite (`COMP-010`), wires, junction dots, and labels once on edit; update `.tint` from `SharedArrayBuffer` `node_states` every animation frame.

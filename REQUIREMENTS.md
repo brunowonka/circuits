@@ -47,7 +47,7 @@
 | **REQ-NET-002** | **Multi-Driver Contention Prevention** | Connecting two or more driving output pins onto the same electrical net **MUST** be prevented or visually flagged and blocked before simulation compilation. |
 | **REQ-NET-003** | **Bus-Extensible Pin & Wire Schema** | Component pin and wire schemas **MUST** carry an explicit `bitWidth` field (v1 value `1`) so future $N$-bit bus wires and splitters can flatten down to 1-bit simulation nodes without breaking saved schemas. |
 | **REQ-NET-004** | **Custom Subcircuit (IC) Packaging** | Users **MUST** be able to package a saved circuit containing designated `Input` and `Output` port markers into a reusable custom IC part in the parts library. |
-| **REQ-NET-005** | **Recursive Subcircuit Flattening** | Custom subcircuit instances **MUST** be recursively flattened into primitive components and 1-bit nodes prior to simulation upload, generating deterministic hierarchical `ComponentId`s so nested stateful parts preserve state during live edits (**REQ-SIM-011**). |
+| **REQ-NET-005** | **Recursive Subcircuit Flattening** | Custom subcircuit instances **MUST** be recursively flattened into primitive components and 1-bit nodes prior to simulation upload, assigning stable path-interned monotonic `ComponentId`s (`1 .. Number.MAX_SAFE_INTEGER`) so nested stateful parts preserve state during live edits and Undo/Redo (**REQ-SIM-011**). |
 | **REQ-NET-006** | **Subcircuit Cycle Rejection** | The editor **MUST** detect and reject circular subcircuit dependencies (direct or transitive). |
 
 ---

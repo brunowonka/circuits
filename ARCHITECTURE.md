@@ -2,6 +2,7 @@
 
 **Companion Documents**:
 - [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Normative product & functional requirements
+- [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md) — Normative UI ↔ Simulation Worker wire schema, `SharedArrayBuffer` byte layout & `Atomics` SPSC protocol
 - [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) — Built-in component specifications
 - [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) — Coding standards, semantic typing, lints & testing gates
 
@@ -84,6 +85,7 @@ circuits/
 ├── STATUS.md                  # 1-to-1 requirement implementation & test tracker
 ├── REQUIREMENTS.md            # Normative functional & product requirements
 ├── ARCHITECTURE.md            # System architecture, threading & IPC specification
+├── IPC_PROTOCOL.md            # Normative UI ↔ Worker netlist, SAB byte layout & Atomics spec
 ├── COMPONENTS.md              # Normative built-in component catalog
 └── CODE_STYLE.md              # Coding style, semantic typing, lints & testing standards
 ```
@@ -104,6 +106,8 @@ circuits/
 ---
 
 ## 5. Worker Execution & Zero-Copy IPC Design (`IPC`)
+
+*(Normative byte-level offsets, control message unions, and `Atomics` memory-ordering sequences are specified in [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md).)*
 
 | ID | Title | Specification |
 | :--- | :--- | :--- |

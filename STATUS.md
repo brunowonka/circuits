@@ -4,6 +4,7 @@
 - [PLAN.md](file:///home/agy/projects/circuits/PLAN.md) — Active roadmap, milestones, and next steps
 - [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Functional requirements (`REQ-*`)
 - [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — Architecture & IPC specifications (`ARCH-*`, `IPC-*`)
+- [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md) — Normative UI ↔ Simulation Worker wire & `SharedArrayBuffer` protocol
 - [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) — Built-in component specifications (`COMP-*`)
 - [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) — Coding style, lint & test standards (`STYLE-*`)
 

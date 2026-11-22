@@ -37,7 +37,7 @@ Automated linters cannot catch leaky domain modeling, subtle race conditions, or
 
 #### A. Rust Semantic Typing & Invariant Proof (`crates/sim-core`, `crates/sim-wasm`)
 1. **No Bare Primitives Across Boundaries (`STYLE-RS-003`)**: Flag any struct field or function signature using raw `u32`, `u64`, `usize`, `u8`, or `bool` to represent `NodeId`, `ComponentId`, `PinIndex`, `Tick`, `HalfPeriodTicks`, or `LogicLevel`.
-2. **Parse, Don't Validate (`STYLE-RS-004`)**: Verify `ValidatedNetlist` proves every `NodeId < node_count`, pin arity per `ComponentKind`, and `NonZeroU64` clock period at construction time. Flag runtime simulation loops that silently clamp, skip, or ignore invalid indices.
+2. **Parse, Don't Validate (`STYLE-RS-004`)**: Verify `ValidatedNetlist` proves every `ComponentId` is in `1 ..= (1 << 53) - 1`, `NodeId < node_count`, pin arity per `ComponentKind`, and `NonZeroU64` clock period at construction time. Flag runtime simulation loops that silently clamp, skip, or ignore invalid indices.
 3. **Exhaustive Matching (`STYLE-RS-005`)**: Flag wildcard `_ =>` match arms on `ComponentKind` or `LogicLevel` that could silently swallow newly added variants.
 4. **Lint Bypass Audit (`STYLE-RS-006`, `STYLE-RS-007`)**: Flag any `#[allow(clippy::unwrap_used)]`, `#[allow(clippy::expect_used)]`, or `unreachable!()` / `panic!()` in non-test library code.
 5. **Visual Leakage (`ARCH-003`)**: Confirm Rust types contain zero UI/layout data (coordinates, rotations, colors, labels, wire bends, or subcircuit hierarchy).
@@ -51,7 +51,7 @@ Automated linters cannot catch leaky domain modeling, subtle race conditions, or
 1. **Power-On Inverting Gates (`COMP-001`, `COMP-003`, `COMP-005`)**: Verify `NOT`, `NAND`, and `NOR` gates with initial `0` inputs schedule output transitions properly on netlist load/reset instead of remaining stuck at `0`.
 2. **Event Deduplication (`REQ-SIM-005`)**: Confirm a component whose multiple inputs flip on the same tick `T` is evaluated cleanly once for tick `T + 1` without duplicate output glitches.
 3. **Idle Clock Jump Accuracy (`REQ-SIM-008`)**: Verify fast-forwarding when the gate queue is empty never overshoots the earliest scheduled clock edge or requested `advance_ticks(N)` budget.
-4. **Hot-Reload State Migration (`REQ-SIM-011`, `REQ-NET-005`)**: Verify state is migrated strictly by `(ComponentId, ComponentKind)` (so replacing a switch or clock with a different `typeId` at the same ID resets cleanly, while untouched nested subcircuit instances keep their deterministic path IDs and state).
+4. **Hot-Reload State Migration (`REQ-SIM-011`, `REQ-NET-005`)**: Verify state is migrated strictly by `(ComponentId, ComponentKind)` (so replacing a switch or clock with a different `typeId` at the same ID resets cleanly, while untouched nested subcircuit instances keep their path-interned monotonic `ComponentId`s and state across edits and Undo/Redo).
 5. **Editor Graph Integrity (`REQ-NET-002`, `REQ-NET-006`, `REQ-EDIT-008`)**: Check multi-driver net rejection, transitive subcircuit cycle detection, and exact Undo/Redo state restoration (no orphaned wire junctions or stale IDs after undo).
 
 #### D. PixiJS v8 Rendering & Headless Isolation (`web/src/renderer/`, `web/src/core/`)
