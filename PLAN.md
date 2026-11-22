@@ -9,8 +9,10 @@
 ## Current Focus
 
 - **Active Phase**: **Phase 1 — UI ↔ Rust Simulation Communication Spec & Workspace Skeleton**
-- **Completed in Active Phase**: Formal UI ↔ Worker IPC & Netlist wire specification finalized in [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md) (`schemaVersion: 1` flattened JSON netlist, 64B-aligned `SharedArrayBuffer` layout, release-safe `Atomics` SPSC input ring buffer, and Phase 1 mock worker contract).
-- **Next Actionable Step**: Scaffold the repository workspace (`Cargo.toml`, `crates/sim-core`, `crates/sim-wasm`, `web/`, `./scripts/`), configure Vite COOP/COEP headers (`ARCH-006`), and implement the typed `SharedArrayBuffer` arena, `Atomics` SPSC queue, and deterministic mock simulation worker (`web/src/worker/`) verified by `./scripts/check.sh` and `Vitest` (Phase 1 Steps 2 & 3).
+- **Completed in Active Phase**:
+  1. Formal UI ↔ Worker IPC & Netlist wire specification finalized in [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md) (`schemaVersion: 1` flattened JSON netlist, 64B-aligned `SharedArrayBuffer` layout, release-safe `Atomics` SPSC input ring buffer, and Phase 1 mock worker contract).
+  2. Repository workspace scaffolded ([Cargo.toml](file:///home/agy/projects/circuits/Cargo.toml), `crates/sim-core`, `crates/sim-wasm`, `web/`, `./scripts/`), local toolchains verified (`rustc 1.100.0`, `cargo`, `clippy`, `rustfmt`, `wasm32-unknown-unknown`, `wasm-bindgen`, `wasm-pack`, `zig cc`, `node v22.23.5`, `npm`, `python3`), Vite + temporary static server ([scripts/serve-static.py](file:///home/agy/projects/circuits/scripts/serve-static.py)) configured with COOP/COEP headers (`ARCH-006`), and `./scripts/build-wasm.sh` + `./scripts/check.sh` + `audit-codebase.sh` verified green (`0` warnings/errors).
+- **Next Actionable Step**: Implement Phase 1 Step 3 — `web/src/core/` `FlattenedNetlist` schema types (`REQ-NET-003`) and `web/src/worker/` 64B-aligned `SharedArrayBuffer` arena allocator, `Atomics` SPSC input ring buffer + overflow coalescer, telemetry reader/writer, and deterministic mock simulation worker verified by `Vitest` (`IPC-001`–`IPC-007`, `STYLE-TEST-003`).
 
 ---
 

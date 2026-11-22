@@ -27,11 +27,11 @@
 | UI Chrome (`REQ-UI-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 4 | 0 | 0 | 4 |
 | Persistence (`REQ-STOR-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 4 | 0 | 0 | 4 |
 | Component Rules (`REQ-COMP-*`) | [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) | 4 | 0 | 0 | 4 |
-| Architecture (`ARCH-*`) | [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) | 6 | 0 | 0 | 6 |
+| Architecture (`ARCH-*`) | [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) | 6 | 1 | 2 | 3 |
 | Worker & IPC (`IPC-*`) | [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) | 7 | 0 | 0 | 7 |
 | Built-In Components (`COMP-*`) | [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) | 10 | 0 | 0 | 10 |
-| Engineering & Style (`STYLE-*`) | [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) | 16 | 0 | 0 | 16 |
-| **Total** | **All Specs** | **85** | **0** | **0** | **85** |
+| Engineering & Style (`STYLE-*`) | [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) | 16 | 2 | 9 | 5 |
+| **Total** | **All Specs** | **85** | **3** | **11** | **71** |
 
 ---
 
@@ -123,11 +123,11 @@
 | Status | ID | Title | Target Phase | Implementation & Test Evidence |
 | :---: | :--- | :--- | :---: | :--- |
 | `[ ]` | **ARCH-001** | Client-Only Execution | Phase 1–4 | — |
-| `[ ]` | **ARCH-002** | Stable Rust Compilation | Phase 1, 4 | — |
+| `[~]` | **ARCH-002** | Stable Rust Compilation | Phase 1, 4 | `scripts/build-wasm.sh` builds `sim-core` + `sim-wasm` on stable `rustc 1.100.0` (`wasm32-unknown-unknown`) |
 | `[ ]` | **ARCH-003** | Visual vs. Simulation Separation | Phase 1, 3, 4 | — |
-| `[ ]` | **ARCH-004** | Headless Frontend Core | Phase 1, 3 | — |
+| `[~]` | **ARCH-004** | Headless Frontend Core | Phase 1, 3 | `web/src/core/ids.ts` verified headless (`audit-codebase.sh` & `vitest` PASS) |
 | `[ ]` | **ARCH-005** | Geometry Caching & GPU Tinting | Phase 3 | — |
-| `[ ]` | **ARCH-006** | Cross-Origin Isolation | Phase 1 | — |
+| `[x]` | **ARCH-006** | Cross-Origin Isolation | Phase 1 | `web/vite.config.ts` (`server` + `preview`) & `scripts/serve-static.py` COOP/COEP headers verified (`audit-codebase.sh` + `curl -I`) |
 
 ### 2.2 Worker & SharedArrayBuffer IPC (`IPC-*`)
 | Status | ID | Title | Target Phase | Implementation & Test Evidence |
@@ -165,19 +165,19 @@
 
 | Status | ID | Title | Target Phase | Implementation & Test Evidence |
 | :---: | :--- | :--- | :---: | :--- |
-| `[ ]` | **STYLE-RS-001** | Zero Runtime Dependencies in `sim-core` | Phase 1, 4 | — |
-| `[ ]` | **STYLE-RS-002** | Minimal FFI Dependencies in `sim-wasm` | Phase 1, 4 | — |
-| `[ ]` | **STYLE-RS-003** | Ubiquitous Semantic Newtypes | Phase 1, 4 | — |
+| `[~]` | **STYLE-RS-001** | Zero Runtime Dependencies in `sim-core` | Phase 1, 4 | `crates/sim-core/Cargo.toml` (`0` runtime deps; `audit-codebase.sh` PASS) |
+| `[~]` | **STYLE-RS-002** | Minimal FFI Dependencies in `sim-wasm` | Phase 1, 4 | `crates/sim-wasm/Cargo.toml` restricted to `sim-core`, `wasm-bindgen`, `serde`, `serde_json` (`audit-codebase.sh` PASS) |
+| `[~]` | **STYLE-RS-003** | Ubiquitous Semantic Newtypes | Phase 1, 4 | `crates/sim-core/src/lib.rs`; `cargo test` PASS (`tests::logic_level_inverts_exhaustively`) |
 | `[ ]` | **STYLE-RS-004** | Parse, Don't Validate (`ValidatedNetlist`) | Phase 4 | — |
 | `[ ]` | **STYLE-RS-005** | Exhaustive Pattern Matching | Phase 4 | — |
-| `[ ]` | **STYLE-RS-006** | No Unsafe in Core (`forbid(unsafe_code)`) | Phase 1, 4 | — |
-| `[ ]` | **STYLE-RS-007** | Panic-Free Library Code (`deny(unwrap/expect)`) | Phase 1, 4 | — |
-| `[ ]` | **STYLE-RS-008** | Rust Formatting & Clippy Cleanliness | Phase 1, 4 | — |
-| `[ ]` | **STYLE-TS-001** | Strict TypeScript Compiler Configuration | Phase 1 | — |
-| `[ ]` | **STYLE-TS-002** | Branded Domain Identifiers | Phase 1, 3 | — |
-| `[ ]` | **STYLE-TS-003** | Pure Headless `core/` Boundary | Phase 1, 3 | — |
-| `[ ]` | **STYLE-TS-004** | Unified TS/Svelte Formatting & Linting | Phase 1–3 | — |
+| `[~]` | **STYLE-RS-006** | No Unsafe in Core (`forbid(unsafe_code)`) | Phase 1, 4 | `#![forbid(unsafe_code)]` in `crates/sim-core/src/lib.rs` & workspace lints (`audit-codebase.sh` PASS) |
+| `[~]` | **STYLE-RS-007** | Panic-Free Library Code (`deny(unwrap/expect)`) | Phase 1, 4 | `unwrap_used` / `expect_used = "deny"` in `Cargo.toml` (`cargo clippy` & `audit-codebase.sh` PASS) |
+| `[~]` | **STYLE-RS-008** | Rust Formatting & Clippy Cleanliness | Phase 1, 4 | `cargo fmt --check` & `cargo clippy --workspace --all-targets -- -D warnings` PASS (`scripts/check.sh`) |
+| `[x]` | **STYLE-TS-001** | Strict TypeScript Compiler Configuration | Phase 1 | `web/tsconfig.json`; `tsc --noEmit`, `svelte-check`, and `audit-codebase.sh` PASS |
+| `[~]` | **STYLE-TS-002** | Branded Domain Identifiers | Phase 1, 3 | `web/src/core/ids.ts` & `web/src/core/ids.test.ts` (`vitest` PASS) |
+| `[~]` | **STYLE-TS-003** | Pure Headless `core/` Boundary | Phase 1, 3 | `web/src/core/` zero non-headless imports (`audit-codebase.sh` PASS) |
+| `[~]` | **STYLE-TS-004** | Unified TS/Svelte Formatting & Linting | Phase 1–3 | `web/biome.json`; `biome check`, `svelte-check`, `tsc --noEmit` PASS (`scripts/check.sh`) |
 | `[ ]` | **STYLE-TEST-001** | Rust Unit & Timing Suites | Phase 4 | — |
 | `[ ]` | **STYLE-TEST-002** | Rust Property-Based Invariants (`proptest`) | Phase 4 | — |
 | `[ ]` | **STYLE-TEST-003** | Frontend Headless Suites (`Vitest`) | Phase 1–3 | — |
-| `[ ]` | **STYLE-TEST-004** | Portable Shell Scripts (`./scripts/`) | Phase 1 | — |
+| `[x]` | **STYLE-TEST-004** | Portable Shell Scripts (`./scripts/`) | Phase 1 | `scripts/{build-wasm.sh,dev.sh,check.sh,serve-static.py}`; `./scripts/check.sh` & `audit-codebase.sh` PASS |

@@ -1,0 +1,13 @@
+# Rust / Cargo
+/target/
+
+# Node / Frontend
+/web/node_modules/
+/web/dist/
+/web/.svelte-kit/
+/web/src/wasm-pkg/
+*.tsbuildinfo
+
+# OS / Editor
+.DS_Store
+Thumbs.db

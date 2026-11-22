@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Circuits — Static Host &amp; COOP/COEP Check</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #0d1117;
+        color: #e6edf3;
+      }
+      main {
+        max-width: 42rem;
+        padding: 1.75rem 2rem;
+        border: 1px solid #30363d;
+        border-radius: 8px;
+        background: #161b22;
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.25rem;
+      }
+      p {
+        margin: 0.5rem 0;
+        color: #8b949e;
+        line-height: 1.5;
+      }
+      .badge {
+        display: inline-block;
+        margin-top: 0.75rem;
+        padding: 0.35rem 0.65rem;
+        border-radius: 4px;
+        font-weight: 600;
+      }
+      .pass {
+        background: rgba(46, 160, 67, 0.2);
+        color: #3fb950;
+        border: 1px solid rgba(63, 185, 80, 0.4);
+      }
+      .fail {
+        background: rgba(248, 81, 73, 0.2);
+        color: #f85149;
+        border: 1px solid rgba(248, 81, 73, 0.4);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Circuits — Temporary Static Server</h1>
+      <p>
+        Serving static assets with Cross-Origin Isolation headers (<code>ARCH-006</code>) required
+        for zero-copy <code>SharedArrayBuffer</code> + <code>Atomics</code> simulation IPC.
+      </p>
+      <div id="status" class="badge">Checking Cross-Origin Isolation...</div>
+      <p id="details"></p>
+    </main>
+    <script type="module">
+      const statusEl = document.getElementById('status');
+      const detailsEl = document.getElementById('details');
+      const isolated = globalThis.crossOriginIsolated === true;
+      const secure = globalThis.isSecureContext === true;
+      const hasSab = typeof SharedArrayBuffer === 'function';
+
+      if (isolated && hasSab) {
+        const sab = new SharedArrayBuffer(64);
+        const view = new Int32Array(sab);
+        Atomics.store(view, 0, 1);
+        const readBack = Atomics.load(view, 0);
+        statusEl.textContent = 'PASS: crossOriginIsolated === true & SharedArrayBuffer Ready';
+        statusEl.classList.add('pass');
+        detailsEl.textContent = `Allocated 64-byte SharedArrayBuffer and verified Atomics round-trip (value=${readBack}).`;
+      } else if (!secure) {
+        statusEl.textContent = 'BLOCKED: Insecure Context (plain HTTP on non-localhost)';
+        statusEl.classList.add('fail');
+        detailsEl.textContent =
+          'COOP/COEP headers were sent, but browsers ignore them over plain HTTP on remote hosts. Open via http://localhost:8080/ over an SSH tunnel or HTTPS.';
+      } else {
+        statusEl.textContent = 'FAIL: Cross-Origin Isolation Missing';
+        statusEl.classList.add('fail');
+        detailsEl.textContent = `isSecureContext=${String(secure)}, crossOriginIsolated=${String(isolated)}, SharedArrayBuffer=${typeof SharedArrayBuffer}`;
+      }
+    </script>
+  </body>
+</html>
