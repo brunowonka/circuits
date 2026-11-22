@@ -1,0 +1,119 @@
+:root {
+	/* Surfaces (Dark Hardware CAD Theme) */
+	--bg-canvas: #0d1117;
+	--bg-panel: #161b22;
+	--bg-panel-subtle: #1c2128;
+	--bg-ctrl: #21262d;
+	--bg-ctrl-hover: #30363d;
+	--bg-input: #0d1117;
+	--bg-backdrop: rgba(1, 4, 9, 0.72);
+
+	/* Borders & Dividers */
+	--border-default: #30363d;
+	--border-subtle: #21262d;
+	--border-strong: #484f58;
+
+	/* Ink / Typography */
+	--text-primary: #e6edf3;
+	--text-secondary: #b1bac4;
+	--text-muted: #8b949e;
+
+	/* Functional Accents (Blue) */
+	--accent-primary: #2563eb;
+	--accent-bright: #3b82f6;
+	--accent-tint: rgba(37, 99, 235, 0.18);
+	--accent-tint-strong: rgba(59, 130, 246, 0.28);
+	--accent-border: #3b82f6;
+	--accent-text: #93c5fd;
+
+	/* Semantic Status: Error (Red), Warning (Amber), Success (Green) */
+	--danger-base: #dc2626;
+	--danger-bright: #f85149;
+	--danger-tint: rgba(220, 38, 38, 0.16);
+	--danger-border: #dc2626;
+	--danger-text: #fca5a5;
+
+	--warning-base: #d97706;
+	--warning-bright: #f59e0b;
+	--warning-tint: rgba(217, 119, 6, 0.16);
+	--warning-border: #d97706;
+	--warning-text: #fcd34d;
+
+	--success-base: #16a34a;
+	--success-bright: #22c55e;
+	--success-tint: rgba(34, 197, 94, 0.14);
+	--success-border: #22c55e;
+	--success-text: #86efac;
+
+	/* Digital Logic Signal States */
+	--signal-low: #6e7681;
+	--signal-low-bg: #21262d;
+	--signal-high: #3b82f6;
+	--signal-high-glow: rgba(59, 130, 246, 0.35);
+
+	/* COMP-010 Normative LED Hex Tokens */
+	--led-red-lit: #ff2e4c;
+	--led-red-unlit: #3d1018;
+	--led-green-lit: #22ff66;
+	--led-green-unlit: #0e3b1d;
+	--led-yellow-lit: #ffd426;
+	--led-yellow-unlit: #3d330d;
+	--led-blue-lit: #2ea8ff;
+	--led-blue-unlit: #0e2a40;
+
+	/* Typography */
+	--font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+		"Segoe UI", Roboto, sans-serif;
+	--font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+		"Liberation Mono", monospace;
+
+	/* Wireframe 5-Region Layout Geometry */
+	--topbar-height: 52px;
+	--palette-width: 248px;
+	--palette-collapsed-width: 36px;
+	--inspector-width: 288px;
+	--statusbar-height: 28px;
+	--hud-inset: 16px;
+	--grid-unit-px: 24px;
+	--radius-sm: 4px;
+	--radius-md: 6px;
+	--radius-lg: 8px;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+	width: 100vw;
+	height: 100vh;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+	background-color: var(--bg-canvas);
+	color: var(--text-primary);
+	font-family: var(--font-sans);
+	font-size: 13px;
+	line-height: 1.4;
+	-webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+	outline: 2px solid var(--accent-bright);
+	outline-offset: 1px;
+}

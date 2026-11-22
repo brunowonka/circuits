@@ -1,0 +1,516 @@
+import type {
+  ComponentDescriptor,
+  ComponentId,
+  ComponentParams,
+  ComponentPropsPatch,
+  ComponentTypeId,
+  CustomIcRegistry,
+  ExtractedPort,
+  FlattenedNetlist,
+  GridX,
+  GridY,
+  LogicLevel,
+  NodeId,
+  PlacedComponent,
+  ProjectDocument,
+  RotationDeg,
+  SchematicCommand,
+  WireId,
+  WireSegment,
+} from '../../core';
+import type {
+  ProjectSummary,
+  QuotaExceededStorageError,
+  StorageBackend,
+  UIPreferences,
+} from '../../storage';
+import type {
+  SimStatus,
+  SimulationBridgeError,
+  SimulationClientErrorInfo,
+  SimulationClientMode,
+  TelemetrySnapshot,
+} from '../../worker';
+import {
+  type ExportDownloadPayload,
+  type InspectorMode,
+  type LedVisualState,
+  type ModalKind,
+  type PackageValidationUiState,
+  type PendingDeleteTarget,
+  type PendingUnsavedAction,
+  type ShortcutHandleResult,
+  type ShortcutKeyEvent,
+  type ToolMode,
+  type WorkspaceLogic,
+  type WorkspaceLogicOptions,
+  createWorkspaceLogic,
+} from './workspaceLogic';
+
+export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
+  const logic: WorkspaceLogic = createWorkspaceLogic(options);
+  let revision = $state(0);
+
+  const unsubscribe = logic.subscribe(() => {
+    revision += 1;
+  });
+
+  return {
+    get revision(): number {
+      return revision;
+    },
+    get logic(): WorkspaceLogic {
+      return logic;
+    },
+
+    // Lifecycle
+    init(): Promise<void> {
+      return logic.init();
+    },
+    dispose(): void {
+      unsubscribe();
+      logic.dispose();
+    },
+    waitForWorkerSync(): Promise<void> {
+      return logic.waitForWorkerSync();
+    },
+    pollTelemetryNow(): void {
+      logic.pollTelemetryNow();
+    },
+
+    // Reactive getters
+    get project(): ProjectDocument {
+      void revision;
+      return logic.activeProject;
+    },
+    get activeProject(): ProjectDocument {
+      void revision;
+      return logic.activeProject;
+    },
+    get activeBackend(): StorageBackend {
+      void revision;
+      return logic.activeBackend;
+    },
+    get lastSavedAt(): string | null {
+      void revision;
+      return logic.lastSavedAt;
+    },
+    get isDirty(): boolean {
+      void revision;
+      return logic.isDirty;
+    },
+    get canUndo(): boolean {
+      void revision;
+      return logic.canUndo;
+    },
+    get canRedo(): boolean {
+      void revision;
+      return logic.canRedo;
+    },
+    get preferences(): UIPreferences {
+      void revision;
+      return logic.preferences;
+    },
+    get toolMode(): ToolMode {
+      void revision;
+      return logic.toolMode;
+    },
+    get effectiveToolMode(): ToolMode {
+      void revision;
+      return logic.effectiveToolMode;
+    },
+    get isSpacePanning(): boolean {
+      void revision;
+      return logic.isSpacePanning;
+    },
+    get ghostRotation(): RotationDeg {
+      void revision;
+      return logic.ghostRotation;
+    },
+    get armedComponentTypeId(): ComponentTypeId | null {
+      void revision;
+      return logic.armedComponentTypeId;
+    },
+    get paletteSearchQuery(): string {
+      void revision;
+      return logic.paletteSearchQuery;
+    },
+    get selectedComponentIds(): readonly ComponentId[] {
+      void revision;
+      return logic.selectedComponentIds;
+    },
+    get selectedWireIds(): readonly WireId[] {
+      void revision;
+      return logic.selectedWireIds;
+    },
+    get cursorGridPos(): { readonly x: GridX; readonly y: GridY } | null {
+      void revision;
+      return logic.cursorGridPos;
+    },
+    get netlistGeneration(): number {
+      void revision;
+      return logic.netlistGeneration;
+    },
+    get compileDiagnostics() {
+      void revision;
+      return logic.compileDiagnostics;
+    },
+    get lastValidNetlist(): FlattenedNetlist | null {
+      void revision;
+      return logic.lastValidNetlist;
+    },
+    get lastValidComponentNodes() {
+      void revision;
+      return logic.lastValidComponentNodes;
+    },
+    get lastValidPorts(): readonly ExtractedPort[] {
+      void revision;
+      return logic.lastValidPorts;
+    },
+    get lastValidPrimitiveCount(): number {
+      void revision;
+      return logic.lastValidPrimitiveCount;
+    },
+    get telemetry(): TelemetrySnapshot {
+      void revision;
+      return logic.telemetry;
+    },
+    get nodeStates(): Uint8Array {
+      void revision;
+      return logic.nodeStates;
+    },
+    get targetHz(): number {
+      void revision;
+      return logic.targetHz;
+    },
+    get heldButtons(): ReadonlySet<ComponentId> {
+      void revision;
+      return logic.heldButtons;
+    },
+    get workerError(): SimulationClientErrorInfo | null {
+      void revision;
+      return logic.workerError;
+    },
+    get activeModal(): ModalKind {
+      void revision;
+      return logic.activeModal;
+    },
+    get projectsList(): readonly ProjectSummary[] {
+      void revision;
+      return logic.projectsList;
+    },
+    get projectsLoading(): boolean {
+      void revision;
+      return logic.projectsLoading;
+    },
+    get modalError(): string | null {
+      void revision;
+      return logic.modalError;
+    },
+    get localStorageUsageBytes(): number {
+      void revision;
+      return logic.localStorageUsageBytes;
+    },
+    get localStorageQuotaBytes(): number {
+      void revision;
+      return logic.localStorageQuotaBytes;
+    },
+    get pendingUnsavedAction(): PendingUnsavedAction | null {
+      void revision;
+      return logic.pendingUnsavedAction;
+    },
+    get pendingDeleteTarget(): PendingDeleteTarget | null {
+      void revision;
+      return logic.pendingDeleteTarget;
+    },
+    get packageIcName(): string {
+      void revision;
+      return logic.packageIcName;
+    },
+    get packageValidation(): PackageValidationUiState {
+      void revision;
+      return logic.packageValidation;
+    },
+    get quotaError(): QuotaExceededStorageError | null {
+      void revision;
+      return logic.quotaError;
+    },
+    get customIcRegistry(): CustomIcRegistry {
+      void revision;
+      return logic.customIcRegistry;
+    },
+    get filteredCatalog(): readonly ComponentDescriptor[] {
+      void revision;
+      return logic.filteredCatalog;
+    },
+    get selectedComponents(): readonly PlacedComponent[] {
+      void revision;
+      return logic.selectedComponents;
+    },
+    get inspectorMode(): InspectorMode {
+      void revision;
+      return logic.inspectorMode;
+    },
+    get isRunning(): boolean {
+      void revision;
+      return logic.isRunning;
+    },
+    get simStatus(): SimStatus {
+      void revision;
+      return logic.simStatus;
+    },
+    get clientMode(): SimulationClientMode {
+      void revision;
+      return logic.clientMode;
+    },
+    get isolationError(): SimulationBridgeError | null {
+      void revision;
+      return logic.isolationError;
+    },
+    get isSabIsolated(): boolean {
+      void revision;
+      return logic.isSabIsolated;
+    },
+    get hasCompileErrors(): boolean {
+      void revision;
+      return logic.hasCompileErrors;
+    },
+    get extractedPorts() {
+      void revision;
+      return logic.extractedPorts;
+    },
+
+    // Live queries
+    getComponentPinNodes(componentId: ComponentId): Readonly<Record<string, NodeId>> | undefined {
+      void revision;
+      return logic.getComponentPinNodes(componentId);
+    },
+    getNodeLogicLevel(nodeId: NodeId): LogicLevel {
+      void revision;
+      return logic.getNodeLogicLevel(nodeId);
+    },
+    getComponentPinStates(componentId: ComponentId): Readonly<Record<string, LogicLevel>> {
+      void revision;
+      return logic.getComponentPinStates(componentId);
+    },
+    getLedVisualState(comp: PlacedComponent): LedVisualState {
+      void revision;
+      return logic.getLedVisualState(comp);
+    },
+
+    // Mutations & Actions
+    executeCommand(command: SchematicCommand): void {
+      logic.executeCommand(command);
+    },
+    undo(): boolean {
+      return logic.undo();
+    },
+    redo(): boolean {
+      return logic.redo();
+    },
+    placeComponent(
+      typeId: ComponentTypeId,
+      position?: { readonly x: GridX | number; readonly y: GridY | number },
+      placeOptions?: {
+        readonly label?: string;
+        readonly params?: ComponentParams;
+        readonly rotation?: RotationDeg;
+        readonly selectPlaced?: boolean;
+      },
+    ): PlacedComponent | null {
+      return logic.placeComponent(typeId, position, placeOptions);
+    },
+    moveComponents(ids: readonly ComponentId[], dx: number, dy: number): void {
+      logic.moveComponents(ids, dx, dy);
+    },
+    rotateComponents(ids: readonly ComponentId[], deltaDeg?: 90 | -90 | 180 | 270): void {
+      logic.rotateComponents(ids, deltaDeg);
+    },
+    rotateSelectedOrGhost(deltaDeg?: 90 | -90 | 180 | 270): void {
+      logic.rotateSelectedOrGhost(deltaDeg);
+    },
+    duplicateSelected(): readonly PlacedComponent[] {
+      return logic.duplicateSelected();
+    },
+    deleteSelected(): void {
+      logic.deleteSelected();
+    },
+    deleteComponents(ids: readonly ComponentId[]): void {
+      logic.deleteComponents(ids);
+    },
+    updateComponentProps(componentId: ComponentId, patch: ComponentPropsPatch): void {
+      logic.updateComponentProps(componentId, patch);
+    },
+    addWires(wires: readonly WireSegment[]): void {
+      logic.addWires(wires);
+    },
+    renameProject(title: string): void {
+      logic.renameProject(title);
+    },
+    selectComponent(id: ComponentId, additive = false): void {
+      logic.selectComponent(id, additive);
+    },
+    selectComponents(ids: readonly ComponentId[], wireIds?: readonly WireId[]): void {
+      logic.selectComponents(ids, wireIds);
+    },
+    clearSelection(): void {
+      logic.clearSelection();
+    },
+
+    setToolMode(mode: ToolMode): void {
+      logic.setToolMode(mode);
+    },
+    setGhostRotation(rotation: RotationDeg): void {
+      logic.setGhostRotation(rotation);
+    },
+    armPlacement(typeId: ComponentTypeId | null): void {
+      logic.armPlacement(typeId);
+    },
+    toggleArmPlacement(typeId: ComponentTypeId): void {
+      logic.toggleArmPlacement(typeId);
+    },
+    setPaletteSearchQuery(query: string): void {
+      logic.setPaletteSearchQuery(query);
+    },
+    setCursorGridPos(x: number, y: number): void {
+      logic.setCursorGridPos(x, y);
+    },
+    clearCursorGridPos(): void {
+      logic.clearCursorGridPos();
+    },
+    updatePreferences(patch: Partial<UIPreferences>): void {
+      logic.updatePreferences(patch);
+    },
+    togglePaletteCollapsed(): void {
+      logic.togglePaletteCollapsed();
+    },
+    toggleGridVisible(): void {
+      logic.toggleGridVisible();
+    },
+    toggleSnapToGrid(): void {
+      logic.toggleSnapToGrid();
+    },
+    setZoomPercent(zoomPercent: number): void {
+      logic.setZoomPercent(zoomPercent);
+    },
+    zoomIn(): void {
+      logic.zoomIn();
+    },
+    zoomOut(): void {
+      logic.zoomOut();
+    },
+    resetZoom(): void {
+      logic.resetZoom();
+    },
+
+    setRunState(running: boolean): Promise<void> {
+      return logic.setRunState(running);
+    },
+    toggleRunPause(): Promise<void> {
+      return logic.toggleRunPause();
+    },
+    stepTick(): Promise<void> {
+      return logic.stepTick();
+    },
+    stepClockEdge(maxActiveTicksBudget?: number): Promise<void> {
+      return logic.stepClockEdge(maxActiveTicksBudget);
+    },
+    reset(): Promise<void> {
+      return logic.reset();
+    },
+    setTargetHz(hz: number): Promise<void> {
+      return logic.setTargetHz(hz);
+    },
+    pressButton(componentId: ComponentId): void {
+      logic.pressButton(componentId);
+    },
+    releaseButton(componentId: ComponentId): void {
+      logic.releaseButton(componentId);
+    },
+    releaseAllButtons(): void {
+      logic.releaseAllButtons();
+    },
+    toggleSwitch(componentId: ComponentId): void {
+      logic.toggleSwitch(componentId);
+    },
+
+    saveActiveProject(overrideBackend?: StorageBackend): Promise<boolean> {
+      return logic.saveActiveProject(overrideBackend);
+    },
+    openProjectManagerModal(): Promise<void> {
+      return logic.openProjectManagerModal();
+    },
+    openPackageIcModal(): void {
+      logic.openPackageIcModal();
+    },
+    closeModal(): void {
+      logic.closeModal();
+    },
+    clearModalError(): void {
+      logic.clearModalError();
+    },
+    refreshProjectsList(): Promise<void> {
+      return logic.refreshProjectsList();
+    },
+    setPreferredBackend(backend: StorageBackend): void {
+      logic.setPreferredBackend(backend);
+    },
+    requestNewBlankProject(): Promise<void> {
+      return logic.requestNewBlankProject();
+    },
+    requestOpenProject(id: string, backend: StorageBackend): Promise<void> {
+      return logic.requestOpenProject(id, backend);
+    },
+    requestImportBundle(jsonText: string, targetBackend?: StorageBackend): Promise<void> {
+      return logic.requestImportBundle(jsonText, targetBackend);
+    },
+    resolvePendingUnsavedAction(choice: 'save' | 'discard' | 'cancel'): Promise<void> {
+      return logic.resolvePendingUnsavedAction(choice);
+    },
+    renameStoredProject(id: string, backend: StorageBackend, title: string): Promise<boolean> {
+      return logic.renameStoredProject(id, backend, title);
+    },
+    duplicateStoredProject(id: string, backend: StorageBackend): Promise<boolean> {
+      return logic.duplicateStoredProject(id, backend);
+    },
+    requestDeleteProject(summary: ProjectSummary): void {
+      logic.requestDeleteProject(summary);
+    },
+    confirmDeleteProject(): Promise<void> {
+      return logic.confirmDeleteProject();
+    },
+    cancelDeleteProject(): void {
+      logic.cancelDeleteProject();
+    },
+    exportProjectBundle(
+      id?: string,
+      backend?: StorageBackend,
+    ): Promise<ExportDownloadPayload | null> {
+      return logic.exportProjectBundle(id, backend);
+    },
+    setPackageIcName(name: string): void {
+      logic.setPackageIcName(name);
+    },
+    confirmPackageIc(): boolean {
+      return logic.confirmPackageIc();
+    },
+    switchAndSaveToIndexedDb(): Promise<boolean> {
+      return logic.switchAndSaveToIndexedDb();
+    },
+    exportQuotaFallbackBundle(): ExportDownloadPayload {
+      return logic.exportQuotaFallbackBundle();
+    },
+
+    handleKeyDown(ev: ShortcutKeyEvent): ShortcutHandleResult {
+      return logic.handleKeyDown(ev);
+    },
+    handleKeyUp(ev: ShortcutKeyEvent): ShortcutHandleResult {
+      return logic.handleKeyUp(ev);
+    },
+    handleWindowBlur(): void {
+      logic.handleWindowBlur();
+    },
+  };
+}
+
+export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;

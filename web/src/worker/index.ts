@@ -1,22 +1,88 @@
-export type SimulationBridgeErrorCode = 'CROSS_ORIGIN_ISOLATION_MISSING';
-
-export class SimulationBridgeError extends Error {
-  readonly code: SimulationBridgeErrorCode;
-
-  constructor(code: SimulationBridgeErrorCode, message: string) {
-    super(message);
-    this.name = 'SimulationBridgeError';
-    this.code = code;
-  }
-}
-
-/** Verifies COOP/COEP Cross-Origin Isolation before allocating a `SharedArrayBuffer` (`ARCH-006`). */
-export function assertCrossOriginIsolated(): void {
-  if (globalThis.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
-    const reason =
-      globalThis.isSecureContext === false
-        ? 'Browser requires a Secure Context (https:// or http://localhost) before honoring COOP/COEP headers.'
-        : 'SharedArrayBuffer requires Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp headers.';
-    throw new SimulationBridgeError('CROSS_ORIGIN_ISOLATION_MISSING', reason);
-  }
-}
+export {
+  ARENA_LAYOUT_VERSION,
+  ARENA_MAGIC,
+  ArenaConsumer,
+  ArenaProducer,
+  ArenaReader,
+  DEFAULT_INITIAL_MAX_NODES,
+  DEFAULT_RING_CAPACITY,
+  DEFAULT_VRAM_DIR_ENTRIES,
+  HEADER_OFFSET,
+  I32_SIM_STATUS,
+  RING_CONSUMER_OFFSET,
+  RING_PRODUCER_OFFSET,
+  RING_SLOTS_OFFSET,
+  TELEMETRY_OFFSET,
+  U16_LAYOUT_VERSION,
+  U16_RING_CAPACITY,
+  U32_ACTIVE_NODE_COUNT,
+  U32_ACTIVE_VRAM_COUNT,
+  U32_APPLIED_NETLIST_GEN,
+  U32_ARENA_GENERATION,
+  U32_COALESCED_OVERFLOW_COUNT,
+  U32_FRAME_PUBLISH_SEQ,
+  U32_LAST_FAULT_CODE,
+  U32_MAGIC,
+  U32_MAX_NODES,
+  U32_NODE_STATES_OFFSET,
+  U32_READ_IDX,
+  U32_RING_SLOTS_OFFSET,
+  U32_TOTAL_BYTE_LENGTH,
+  U32_VRAM_DIR_MAX_ENTRIES,
+  U32_VRAM_DIR_OFFSET,
+  U32_VRAM_POOL_BYTE_LENGTH,
+  U32_VRAM_POOL_OFFSET,
+  U32_WRITE_IDX,
+  U64_ACHIEVED_MILLIHZ,
+  U64_CURRENT_TICK,
+  U64_TARGET_MILLIHZ,
+  alignUp64,
+  allocateArena,
+  computeArenaLayout,
+  validateArenaHeader,
+  type AllocatedArena,
+  type ArenaLayout,
+  type ArenaLayoutOptions,
+  type DrainedInputEvent,
+} from './arena';
+export {
+  SimulationClient,
+  type SimulationClientErrorInfo,
+  type SimulationClientMode,
+  type SimulationClientOptions,
+  type WorkerLike,
+} from './client';
+export {
+  MockSimEngine,
+  parseAndValidateNetlist,
+  type ParseNetlistResult,
+} from './mockSimEngine';
+export {
+  INPUT_KIND_BUTTON_SET,
+  INPUT_KIND_SWITCH_SET,
+  IPC_PROTOCOL_VERSION,
+  SIM_STATUS_FAULTED,
+  SIM_STATUS_PAUSED,
+  SIM_STATUS_RUNNING,
+  SIM_STATUS_UNINITIALIZED,
+  SimulationBridgeError,
+  assertCrossOriginIsolated,
+  workerErrorCodeToFaultCode,
+  type ArenaAttachment,
+  type InputKind,
+  type LoadNetlistMode,
+  type MainToWorkerMessage,
+  type NetlistDiagnosticDto,
+  type NetlistDiagnosticKind,
+  type SimStatus,
+  type SimulationBridgeErrorCode,
+  type StepOutcome,
+  type TelemetrySnapshot,
+  type WorkerErrorCode,
+  type WorkerToMainMessage,
+} from './protocol';
+export {
+  createWorkerRuntime,
+  type WorkerMessagePort,
+  type WorkerRuntime,
+} from './sim.worker';

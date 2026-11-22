@@ -1,0 +1,897 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  LED_COLOR_TOKENS,
+  asComponentId,
+  asGridX,
+  asGridY,
+  asWireId,
+  createEmptyProject,
+} from '../../core';
+import {
+  type ProjectStorageService,
+  QuotaExceededStorageError,
+  type StorageLike,
+  createProjectStorageService,
+} from '../../storage';
+import { MemoryIDBFactory } from '../../storage/storageTestHelpers';
+import { SIM_STATUS_PAUSED, SIM_STATUS_RUNNING, SimulationClient } from '../../worker';
+import { createWorkspaceStore } from './workspace.svelte';
+import {
+  type ExportDownloadPayload,
+  type RafScheduler,
+  type WorkspaceLogic,
+  createWorkspaceLogic,
+  formatBytes,
+  formatFrequencyHz,
+  formatFrequencyMilliHz,
+} from './workspaceLogic';
+
+class InMemoryStorage implements StorageLike {
+  private readonly map = new Map<string, string>();
+  maxBytes: number;
+
+  constructor(maxBytes = Number.POSITIVE_INFINITY) {
+    this.maxBytes = maxBytes;
+  }
+
+  get length(): number {
+    return this.map.size;
+  }
+
+  key(index: number): string | null {
+    return [...this.map.keys()][index] ?? null;
+  }
+
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    const encoder = new TextEncoder();
+    let total = 0;
+    for (const [k, v] of this.map.entries()) {
+      if (k === key) continue;
+      total += encoder.encode(k).byteLength + encoder.encode(v).byteLength;
+    }
+    total += encoder.encode(key).byteLength + encoder.encode(value).byteLength;
+    if (total > this.maxBytes) {
+      throw new DOMException('Quota exceeded', 'QuotaExceededError');
+    }
+    this.map.set(key, value);
+  }
+
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+
+  clear(): void {
+    this.map.clear();
+  }
+}
+
+class MockRafScheduler implements RafScheduler {
+  private nextId = 1;
+  private readonly callbacks = new Map<number, (timestampMs: number) => void>();
+
+  requestFrame(callback: (timestampMs: number) => void): number {
+    const id = this.nextId++;
+    this.callbacks.set(id, callback);
+    return id;
+  }
+
+  cancelFrame(handle: number): void {
+    this.callbacks.delete(handle);
+  }
+
+  flushNext(timestampMs = 16): void {
+    const first = this.callbacks.entries().next();
+    if (first.done) return;
+    const [id, cb] = first.value;
+    this.callbacks.delete(id);
+    cb(timestampMs);
+  }
+
+  pendingCount(): number {
+    return this.callbacks.size;
+  }
+}
+
+function createTestWorkspace(options?: {
+  localStorageMaxBytes?: number;
+  defaultBackend?: 'indexeddb' | 'localstorage';
+  onDownloadBundle?: (payload: ExportDownloadPayload) => void;
+  withIndexedDb?: boolean;
+}) {
+  const memStorage = new InMemoryStorage(options?.localStorageMaxBytes ?? Number.POSITIVE_INFINITY);
+  const idbFactory = options?.withIndexedDb ? new MemoryIDBFactory() : null;
+  let idSeq = 1;
+  let timeSeq = 1;
+  const raf = new MockRafScheduler();
+  const storageService: ProjectStorageService = createProjectStorageService({
+    localStorage: memStorage,
+    idbFactory,
+    defaultBackend: options?.defaultBackend ?? 'localstorage',
+    ...(options?.localStorageMaxBytes !== undefined
+      ? { localStorageLimitBytes: options.localStorageMaxBytes }
+      : {}),
+    now: () => `2026-11-22T20:00:${String(timeSeq++).padStart(2, '0')}Z`,
+    generateId: () => `id-${idSeq++}`,
+  });
+
+  storageService.savePreferences({
+    gridVisible: true,
+    snapToGrid: true,
+    defaultBackend: options?.defaultBackend ?? 'localstorage',
+    paletteCollapsed: false,
+    zoomPercent: 100,
+  });
+  const simClient = new SimulationClient({
+    strictIsolation: false,
+    initialMaxNodes: 128,
+    ringCapacity: 64,
+  });
+
+  const logic = createWorkspaceLogic({
+    simClient,
+    storageService,
+    rafScheduler: raf,
+    now: () => `2026-11-22T20:00:${String(timeSeq++).padStart(2, '0')}Z`,
+    generateId: () => `id-${idSeq++}`,
+    ...(options?.onDownloadBundle !== undefined
+      ? { onDownloadBundle: options.onDownloadBundle }
+      : {}),
+  });
+
+  return { logic, memStorage, raf, storageService, simClient };
+}
+
+describe('workspaceLogic (Option A headless controller)', () => {
+  const disposables: WorkspaceLogic[] = [];
+
+  beforeEach(() => {
+    vi.stubGlobal('crossOriginIsolated', false);
+    vi.stubGlobal('isSecureContext', true);
+  });
+
+  afterEach(() => {
+    while (disposables.length > 0) {
+      disposables.pop()?.dispose();
+    }
+    vi.unstubAllGlobals();
+  });
+
+  it('tracks exact isDirty across edits, undo, redo, and save', async () => {
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    expect(logic.isDirty).toBe(false);
+    expect(logic.canUndo).toBe(false);
+    expect(logic.canRedo).toBe(false);
+
+    const placed = logic.placeComponent('gate_not', { x: 2, y: 2 });
+    expect(placed).not.toBeNull();
+    expect(logic.isDirty).toBe(true);
+    expect(logic.canUndo).toBe(true);
+
+    expect(logic.undo()).toBe(true);
+    expect(logic.isDirty).toBe(false);
+    expect(logic.canRedo).toBe(true);
+
+    expect(logic.redo()).toBe(true);
+    expect(logic.isDirty).toBe(true);
+
+    const saved = await logic.saveActiveProject();
+    expect(saved).toBe(true);
+    expect(logic.isDirty).toBe(false);
+    expect(logic.lastSavedAt).not.toBeNull();
+  });
+
+  it('live-simulates wired switch -> not -> led, preserves state on hot-reload, and computes COMP-010 tokens', async () => {
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const sw = logic.placeComponent('io_switch', { x: 2, y: 2 });
+    const inv = logic.placeComponent('gate_not', { x: 6, y: 2 });
+    const led = logic.placeComponent('io_led', { x: 10, y: 2 }, { params: { color: 'green' } });
+    expect(sw && inv && led).toBeTruthy();
+    if (!sw || !inv || !led) return;
+
+    // Wire sw.out (4,3) -> inv.in (6,3), inv.out (8,3) -> led.in (10,3)
+    logic.addWires([
+      {
+        id: asWireId('w1'),
+        x1: asGridX(4),
+        y1: asGridY(3),
+        x2: asGridX(6),
+        y2: asGridY(3),
+        bitWidth: 1,
+      },
+      {
+        id: asWireId('w2'),
+        x1: asGridX(8),
+        y1: asGridY(3),
+        x2: asGridX(10),
+        y2: asGridY(3),
+        bitWidth: 1,
+      },
+    ]);
+    await logic.waitForWorkerSync();
+
+    // Switch starts 0 -> NOT outputs 1 after 1 tick
+    await logic.stepTick();
+    expect(logic.getLedVisualState(led)).toEqual({
+      level: 1,
+      color: 'green',
+      hex: LED_COLOR_TOKENS.green.lit,
+    });
+
+    // Toggle switch to 1 -> NOT outputs 0 after 1 tick
+    logic.toggleSwitch(sw.id);
+    await logic.stepTick();
+    expect(logic.getLedVisualState(led)).toEqual({
+      level: 0,
+      color: 'green',
+      hex: LED_COLOR_TOKENS.green.unlit,
+    });
+
+    // Add unrelated component (hot-reload preserveState) -> switch remains 1 and LED stays 0
+    logic.placeComponent('gate_and', { x: 2, y: 10 });
+    await logic.waitForWorkerSync();
+    expect(logic.getComponentPinStates(sw.id).out).toBe(1);
+    expect(logic.getLedVisualState(led).level).toBe(0);
+  });
+
+  it('blocks multi-driver contention upload while preserving prior valid netlist and recovers on undo', async () => {
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const sw1 = logic.placeComponent('io_switch', { x: 2, y: 2 });
+    const sw2 = logic.placeComponent('io_switch', { x: 2, y: 6 });
+    expect(sw1 && sw2).toBeTruthy();
+    if (!sw1 || !sw2) return;
+
+    await logic.waitForWorkerSync();
+    const validGenBefore = logic.telemetry.appliedNetlistGen;
+    expect(logic.hasCompileErrors).toBe(false);
+
+    // Short sw1.out (4,3) to sw2.out (4,7)
+    logic.addWires([
+      {
+        id: asWireId('w-short-v'),
+        x1: asGridX(4),
+        y1: asGridY(3),
+        x2: asGridX(4),
+        y2: asGridY(7),
+        bitWidth: 1,
+      },
+    ]);
+    await logic.waitForWorkerSync();
+
+    expect(logic.hasCompileErrors).toBe(true);
+    expect(logic.compileDiagnostics.some((d) => d.code === 'MULTI_DRIVER_CONTENTION')).toBe(true);
+    expect(logic.telemetry.appliedNetlistGen).toBe(validGenBefore);
+
+    // Undo restores valid netlist
+    logic.undo();
+    await logic.waitForWorkerSync();
+    expect(logic.hasCompileErrors).toBe(false);
+    expect(logic.telemetry.appliedNetlistGen).toBeGreaterThan(validGenBefore);
+  });
+
+  it('auto-pauses running simulation on reset() and clears momentary buttons on blur or delete', async () => {
+    const { logic, raf } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const btn = logic.placeComponent('io_button', { x: 2, y: 2 });
+    expect(btn).not.toBeNull();
+    if (!btn) return;
+    await logic.waitForWorkerSync();
+
+    await logic.setRunState(true);
+    expect(logic.isRunning).toBe(true);
+    expect(logic.simStatus).toBe(SIM_STATUS_RUNNING);
+
+    await logic.reset();
+    expect(logic.isRunning).toBe(false);
+    expect(logic.simStatus).toBe(SIM_STATUS_PAUSED);
+    expect(logic.telemetry.tick).toBe(0n);
+
+    // Momentary button press + blur safety
+    logic.pressButton(btn.id);
+    expect(logic.heldButtons.has(btn.id)).toBe(true);
+    expect(logic.getComponentPinStates(btn.id).out).toBe(1);
+
+    logic.handleWindowBlur();
+    expect(logic.heldButtons.size).toBe(0);
+    expect(logic.getComponentPinStates(btn.id).out).toBe(0);
+
+    // Hold button then delete -> releases cleanly
+    logic.pressButton(btn.id);
+    expect(logic.heldButtons.has(btn.id)).toBe(true);
+    logic.selectComponent(btn.id);
+    logic.deleteSelected();
+    await logic.waitForWorkerSync();
+    expect(logic.heldButtons.size).toBe(0);
+
+    // rAF polling does not notify when nothing changed
+    let notifications = 0;
+    const unsub = logic.subscribe(() => {
+      notifications += 1;
+    });
+    raf.flushNext(32);
+    expect(notifications).toBe(0);
+    unsub();
+  });
+
+  it('validates io_clock halfPeriodTicks >= 1 and packages valid Custom ICs via Modal 03B', async () => {
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const clk = logic.placeComponent('io_clock', { x: 2, y: 2 });
+    expect(clk).not.toBeNull();
+    if (!clk) return;
+
+    logic.updateComponentProps(clk.id, { params: { halfPeriodTicks: 0 } });
+    expect(
+      logic.activeProject.schematic.components.find((c) => c.id === clk.id)?.params.halfPeriodTicks,
+    ).toBe(10);
+
+    logic.updateComponentProps(clk.id, { params: { halfPeriodTicks: 4 } });
+    expect(
+      logic.activeProject.schematic.components.find((c) => c.id === clk.id)?.params.halfPeriodTicks,
+    ).toBe(4);
+
+    // Package IC validation on circuit with port_input & port_output
+    logic.deleteComponents([clk.id]);
+    const pIn = logic.placeComponent('port_input', { x: 2, y: 2 }, { label: 'a' });
+    const inv = logic.placeComponent('gate_not', { x: 6, y: 2 });
+    const pOut = logic.placeComponent('port_output', { x: 10, y: 2 }, { label: 'y' });
+    expect(pIn && inv && pOut).toBeTruthy();
+
+    logic.addWires([
+      {
+        id: asWireId('w-a'),
+        x1: asGridX(4),
+        y1: asGridY(3),
+        x2: asGridX(6),
+        y2: asGridY(3),
+        bitWidth: 1,
+      },
+      {
+        id: asWireId('w-y'),
+        x1: asGridX(8),
+        y1: asGridY(3),
+        x2: asGridX(10),
+        y2: asGridY(3),
+        bitWidth: 1,
+      },
+    ]);
+
+    logic.openPackageIcModal();
+    expect(logic.activeModal).toBe('package-ic');
+    expect(logic.packageValidation.ok).toBe(false); // Name missing
+
+    logic.setPackageIcName('Inverter Buffer');
+    expect(logic.packageValidation.derivedTypeId).toBe('custom_inverter_buffer');
+    expect(logic.packageValidation.ok).toBe(true);
+
+    expect(logic.confirmPackageIc()).toBe(true);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeProject.customIcs).toHaveLength(1);
+    expect(logic.filteredCatalog.some((d) => d.typeId === 'custom_inverter_buffer')).toBe(true);
+  });
+
+  it('triggers QuotaExceededModal (03C) on localStorage overflow and exports fallback bundle', async () => {
+    const downloads: ExportDownloadPayload[] = [];
+    const { logic } = createTestWorkspace({
+      localStorageMaxBytes: 300,
+      defaultBackend: 'localstorage',
+      onDownloadBundle: (payload) => downloads.push(payload),
+    });
+    disposables.push(logic);
+    await logic.init();
+
+    // Add enough components so serialized project exceeds 300 bytes
+    for (let i = 0; i < 6; i++) {
+      logic.placeComponent('gate_nand', { x: 2, y: 2 + i * 4 });
+    }
+
+    const ok = await logic.saveActiveProject('localstorage');
+    expect(ok).toBe(false);
+    expect(logic.activeModal).toBe('quota-exceeded');
+    expect(logic.quotaError).toBeInstanceOf(QuotaExceededStorageError);
+
+    const exported = logic.exportQuotaFallbackBundle();
+    expect(downloads).toHaveLength(1);
+    expect(exported.jsonText).toContain('circuits-project-bundle');
+  });
+
+  it('guards Project Manager (03A) unsaved edits and enforces keyboard focus guards', async () => {
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    // Focus guard: ignore canvas shortcuts inside <input> except Escape
+    logic.setPaletteSearchQuery('nand');
+    const blockedInInput = logic.handleKeyDown({
+      key: 'w',
+      targetTagName: 'INPUT',
+    });
+    expect(blockedInInput.handled).toBe(false);
+    expect(logic.toolMode).toBe('select');
+
+    const escInInput = logic.handleKeyDown({
+      key: 'Escape',
+      targetTagName: 'INPUT',
+    });
+    expect(escInInput.handled).toBe(true);
+    expect(logic.paletteSearchQuery).toBe('');
+
+    // Normal canvas shortcuts work
+    logic.handleKeyDown({ key: 'w', targetTagName: 'DIV' });
+    expect(logic.toolMode).toBe('wire');
+
+    logic.handleKeyDown({ key: ' ', code: 'Space', targetTagName: 'DIV' });
+    expect(logic.effectiveToolMode).toBe('pan');
+    logic.handleKeyUp({ key: ' ', code: 'Space', targetTagName: 'DIV' });
+    expect(logic.effectiveToolMode).toBe('wire');
+
+    // Place a gate to make dirty, then open Modal 03A and test unsaved guard
+    const gate = logic.placeComponent('gate_or', { x: 2, y: 2 });
+    expect(gate).not.toBeNull();
+    await logic.openProjectManagerModal();
+    expect(logic.activeModal).toBe('project-manager');
+
+    await logic.requestNewBlankProject();
+    expect(logic.pendingUnsavedAction?.type).toBe('new-blank');
+
+    await logic.resolvePendingUnsavedAction('cancel');
+    expect(logic.pendingUnsavedAction).toBeNull();
+    expect(logic.activeProject.schematic.components).toHaveLength(1);
+
+    await logic.requestNewBlankProject();
+    await logic.resolvePendingUnsavedAction('discard');
+    expect(logic.activeProject.schematic.components).toHaveLength(0);
+    expect(logic.isDirty).toBe(false);
+  });
+
+  it('formats frequencies and byte sizes deterministically', () => {
+    expect(formatFrequencyHz(0)).toBe('0 Hz');
+    expect(formatFrequencyHz(250)).toBe('250 Hz');
+    expect(formatFrequencyHz(2500)).toBe('2.50 kHz');
+    expect(formatFrequencyHz(2_400_000)).toBe('2.40 MHz');
+    expect(formatFrequencyMilliHz(0n)).toBe('0 Hz');
+    expect(formatFrequencyMilliHz(1500_000n)).toBe('1.50 kHz');
+    expect(formatFrequencyMilliHz(2_400_000_000n)).toBe('2.40 MHz');
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(2048)).toBe('2.0 KB');
+    expect(formatBytes(5 * 1024 * 1024)).toBe('5.00 MB');
+  });
+
+  it('initializes with a pre-existing ProjectDocument cleanly', async () => {
+    const initial = createEmptyProject('proj-custom', 'Custom Init');
+    const logic = createWorkspaceLogic({
+      initialProject: initial,
+      autoStartPolling: false,
+      simClient: new SimulationClient({
+        strictIsolation: false,
+        initialMaxNodes: 64,
+        ringCapacity: 64,
+      }),
+    });
+    disposables.push(logic);
+    await logic.init();
+    expect(logic.activeProject.id).toBe('proj-custom');
+    expect(logic.activeProject.title).toBe('Custom Init');
+    expect(logic.isDirty).toBe(false);
+  });
+
+  it('supports stepClockEdge, duplicateSelected, rotateSelectedOrGhost, and preference toggles', async () => {
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const clk = logic.placeComponent(
+      'io_clock',
+      { x: 2, y: 2 },
+      { params: { halfPeriodTicks: 5 } },
+    );
+    expect(clk).not.toBeNull();
+    if (!clk) return;
+    await logic.waitForWorkerSync();
+
+    await logic.stepClockEdge();
+    expect(logic.telemetry.tick).toBe(5n);
+    expect(logic.getComponentPinStates(clk.id).out).toBe(1);
+
+    // Duplicate selected component
+    logic.selectComponent(clk.id);
+    const dupes = logic.duplicateSelected();
+    expect(dupes).toHaveLength(1);
+    expect(logic.activeProject.schematic.components).toHaveLength(2);
+
+    // Rotate selection vs ghost
+    logic.rotateSelectedOrGhost(90);
+    expect(logic.selectedComponents[0]?.rotation).toBe(90);
+    logic.clearSelection();
+    logic.rotateSelectedOrGhost(90);
+    expect(logic.ghostRotation).toBe(90);
+
+    // Preferences toggles & zoom clamping
+    logic.toggleGridVisible();
+    expect(logic.preferences.gridVisible).toBe(false);
+    logic.toggleSnapToGrid();
+    expect(logic.preferences.snapToGrid).toBe(false);
+    logic.togglePaletteCollapsed();
+    expect(logic.preferences.paletteCollapsed).toBe(true);
+    logic.setZoomPercent(999);
+    expect(logic.preferences.zoomPercent).toBe(400);
+    logic.resetZoom();
+    expect(logic.preferences.zoomPercent).toBe(100);
+  });
+
+  it('supports project rename, duplicate, delete, bundle import, and switchAndSaveToIndexedDb', async () => {
+    const { logic, storageService } = createTestWorkspace({
+      localStorageMaxBytes: 5 * 1024 * 1024,
+      defaultBackend: 'localstorage',
+    });
+    disposables.push(logic);
+    await logic.init();
+
+    logic.renameProject('Adder Demo');
+    logic.placeComponent('gate_xor', { x: 2, y: 2 });
+    expect(await logic.saveActiveProject('localstorage')).toBe(true);
+
+    await logic.openProjectManagerModal();
+    expect(logic.projectsList).toHaveLength(1);
+
+    const first = logic.projectsList[0];
+    expect(first).toBeDefined();
+    if (!first) return;
+
+    expect(await logic.duplicateStoredProject(first.id, first.backend)).toBe(true);
+    expect(logic.projectsList).toHaveLength(2);
+
+    expect(await logic.renameStoredProject(first.id, first.backend, 'Adder Renamed')).toBe(true);
+    expect(logic.activeProject.title).toBe('Adder Renamed');
+
+    const exported = await logic.exportProjectBundle();
+    expect(exported).not.toBeNull();
+    if (!exported) return;
+
+    const target = logic.projectsList.find((p) => p.id !== first.id);
+    expect(target).toBeDefined();
+    if (!target) return;
+
+    logic.requestDeleteProject(target);
+    expect(logic.pendingDeleteTarget?.id).toBe(target.id);
+    await logic.confirmDeleteProject();
+    expect(logic.projectsList).toHaveLength(1);
+
+    // Verify switchAndSaveToIndexedDb delegates cleanly and updates preference to indexeddb
+    const saveSpy = vi.spyOn(storageService, 'saveProject').mockResolvedValueOnce({
+      ok: true,
+      project: {
+        ...logic.activeProject,
+        backend: 'indexeddb',
+      },
+      summary: {
+        id: logic.activeProject.id,
+        title: logic.activeProject.title,
+        componentCount: 1,
+        wireCount: 0,
+        customIcCount: 0,
+        backend: 'indexeddb',
+        createdAt: logic.activeProject.createdAt,
+        updatedAt: logic.activeProject.updatedAt,
+      },
+      backend: 'indexeddb',
+      payloadBytes: 120,
+      estimatedUsedBytes: 120,
+    });
+    expect(await logic.switchAndSaveToIndexedDb()).toBe(true);
+    expect(saveSpy).toHaveBeenCalledWith(expect.anything(), 'indexeddb');
+    expect(logic.preferences.defaultBackend).toBe('indexeddb');
+    expect(logic.activeBackend).toBe('indexeddb');
+  });
+
+  it('wraps workspaceLogic safely via Svelte 5 createWorkspaceStore in Node environment', async () => {
+    const store = createWorkspaceStore({
+      autoStartPolling: false,
+      simClient: new SimulationClient({
+        strictIsolation: false,
+        initialMaxNodes: 64,
+        ringCapacity: 64,
+      }),
+    });
+    try {
+      await store.init();
+      const revBefore = store.revision;
+      store.placeComponent('gate_and', { x: 2, y: 2 });
+      expect(store.revision).toBeGreaterThan(revBefore);
+      expect(store.project.schematic.components).toHaveLength(1);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('guards post-await mutations and notifications after dispose() across async persistence methods', async () => {
+    const { logic, storageService } = createTestWorkspace({ withIndexedDb: true });
+    disposables.push(logic);
+    await logic.init();
+
+    const initialId = logic.activeProject.id;
+    let notificationsAfterDispose = 0;
+    logic.subscribe(() => {
+      notificationsAfterDispose += 1;
+    });
+
+    // 1e: dispose while requestOpenProject is awaiting loadProject
+    let resolveLoad!: (value: Awaited<ReturnType<typeof storageService.loadProject>>) => void;
+    const deferredLoad = new Promise<Awaited<ReturnType<typeof storageService.loadProject>>>(
+      (resolve) => {
+        resolveLoad = resolve;
+      },
+    );
+    vi.spyOn(storageService, 'loadProject').mockReturnValueOnce(deferredLoad);
+
+    const openPromise = logic.requestOpenProject('other-id', 'localstorage');
+    notificationsAfterDispose = 0;
+    logic.dispose();
+
+    const otherProject = createEmptyProject('other-id', 'Other Project', '2026-11-22T20:05:00Z');
+    resolveLoad({ ...otherProject, backend: 'localstorage' });
+    await openPromise;
+
+    expect(logic.activeProject.id).toBe(initialId);
+    expect(logic.activeModal).toBe('none');
+    expect(notificationsAfterDispose).toBe(0);
+
+    // 1f: dispose while saveActiveProject is awaiting saveProject (quota error path)
+    const { logic: logic2, storageService: storage2 } = createTestWorkspace({
+      withIndexedDb: true,
+    });
+    disposables.push(logic2);
+    await logic2.init();
+
+    let notifications2 = 0;
+    logic2.subscribe(() => {
+      notifications2 += 1;
+    });
+
+    let resolveSave!: (value: Awaited<ReturnType<typeof storage2.saveProject>>) => void;
+    const deferredSave = new Promise<Awaited<ReturnType<typeof storage2.saveProject>>>(
+      (resolve) => {
+        resolveSave = resolve;
+      },
+    );
+    vi.spyOn(storage2, 'saveProject').mockReturnValueOnce(deferredSave);
+
+    const savePromise = logic2.saveActiveProject('localstorage');
+    notifications2 = 0;
+    logic2.dispose();
+
+    resolveSave({
+      ok: false,
+      error: new QuotaExceededStorageError({
+        projectId: logic2.activeProject.id,
+        payloadBytes: 1000,
+        estimatedUsedBytes: 500,
+        estimatedLimitBytes: 800,
+        rollbackConfirmed: true,
+      }),
+    });
+    expect(await savePromise).toBe(false);
+    expect(logic2.activeModal).toBe('none');
+    expect(logic2.lastSavedAt).toBeNull();
+    expect(notifications2).toBe(0);
+
+    // dispose during importBundleToBackend / renameStoredProject / duplicateStoredProject / confirmDeleteProject / switchAndSaveToIndexedDb
+    const { logic: logic3, storageService: storage3 } = createTestWorkspace({
+      withIndexedDb: true,
+    });
+    disposables.push(logic3);
+    await logic3.init();
+    let notifications3 = 0;
+    logic3.subscribe(() => {
+      notifications3 += 1;
+    });
+    let resolveRename!: (value: Awaited<ReturnType<typeof storage3.renameProject>>) => void;
+    vi.spyOn(storage3, 'renameProject').mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRename = resolve;
+      }),
+    );
+    const renamePromise = logic3.renameStoredProject(
+      logic3.activeProject.id,
+      'localstorage',
+      'Should Not Apply',
+    );
+    notifications3 = 0;
+    logic3.dispose();
+    resolveRename({
+      ...logic3.activeProject,
+      title: 'Should Not Apply',
+      backend: 'localstorage',
+    });
+    expect(await renamePromise).toBe(false);
+    expect(logic3.activeProject.title).not.toBe('Should Not Apply');
+    expect(notifications3).toBe(0);
+  });
+
+  it('isolates renameStoredProject across backends sharing the same project ID', async () => {
+    const { logic, storageService } = createTestWorkspace({
+      withIndexedDb: true,
+      defaultBackend: 'indexeddb',
+    });
+    disposables.push(logic);
+    await logic.init();
+
+    logic.renameProject('IDB Active Title');
+    expect(await logic.saveActiveProject('indexeddb')).toBe(true);
+    const sharedId = logic.activeProject.id;
+    const idbSavedAt = logic.lastSavedAt;
+
+    // Save another copy with the exact same ID into localstorage
+    await storageService.saveProject(
+      { ...logic.activeProject, title: 'LS Copy Title' },
+      'localstorage',
+    );
+
+    expect(await logic.renameStoredProject(sharedId, 'localstorage', 'LS Renamed')).toBe(true);
+    expect(logic.activeProject.title).toBe('IDB Active Title');
+    expect(logic.lastSavedAt).toBe(idbSavedAt);
+    expect((await storageService.loadProject(sharedId, 'localstorage'))?.title).toBe('LS Renamed');
+  });
+
+  it('recovers intended renamed and duplicated projects on localStorage QuotaExceededStorageError (Modal 03C)', async () => {
+    const downloads: ExportDownloadPayload[] = [];
+    const { logic, memStorage, storageService } = createTestWorkspace({
+      withIndexedDb: true,
+      defaultBackend: 'localstorage',
+      onDownloadBundle: (payload) => downloads.push(payload),
+    });
+    disposables.push(logic);
+    await logic.init();
+
+    // Save Project A to localstorage while activeProject will become Project B
+    const projA = createEmptyProject('proj-a', 'Project A', '2026-11-22T20:00:00Z');
+    await storageService.saveProject(projA, 'localstorage');
+
+    logic.renameProject('Active Project B');
+    logic.placeComponent('gate_not', { x: 2, y: 2 });
+
+    // Tightly cap localStorage just above current size so rename/duplicate trigger QuotaExceededError + rollback
+    memStorage.maxBytes =
+      new TextEncoder().encode(
+        [...Array(memStorage.length).keys()]
+          .map((i) => {
+            const k = memStorage.key(i) ?? '';
+            return k + (memStorage.getItem(k) ?? '');
+          })
+          .join(''),
+      ).byteLength + 10;
+
+    // 5a: renameStoredProject quota -> pendingQuotaProject is renamed proj-a, NOT Active Project B
+    expect(
+      await logic.renameStoredProject('proj-a', 'localstorage', 'Project A Long Renamed Title'),
+    ).toBe(false);
+    expect(logic.activeModal).toBe('quota-exceeded');
+    expect(logic.pendingQuotaProject?.id).toBe('proj-a');
+    expect(logic.pendingQuotaProject?.title).toBe('Project A Long Renamed Title');
+
+    const exportedRename = logic.exportQuotaFallbackBundle();
+    expect(exportedRename.filename).toBe('project-a-long-renamed-title.circuits.json');
+    expect(exportedRename.jsonText).toContain('Project A Long Renamed Title');
+    expect(exportedRename.jsonText).not.toContain('Active Project B');
+
+    expect(await logic.switchAndSaveToIndexedDb()).toBe(true);
+    expect(logic.activeModal).toBe('none');
+    const savedRenameIdb = await storageService.loadProject('proj-a', 'indexeddb');
+    expect(savedRenameIdb?.title).toBe('Project A Long Renamed Title');
+    expect(await storageService.loadProject(logic.activeProject.id, 'indexeddb')).toBeNull();
+
+    // 5b: duplicateStoredProject quota -> pendingQuotaProject is distinct ID copy of proj-a
+    expect(await logic.duplicateStoredProject('proj-a', 'localstorage')).toBe(false);
+    expect(logic.activeModal).toBe('quota-exceeded');
+    expect(logic.pendingQuotaProject?.id).not.toBe('proj-a');
+    expect(logic.pendingQuotaProject?.id).not.toBe(logic.activeProject.id);
+    expect(logic.pendingQuotaProject?.title).toContain('Project A (Copy');
+
+    const exportedDup = logic.exportQuotaFallbackBundle();
+    expect(exportedDup.jsonText).toContain('Project A (Copy');
+    expect(exportedDup.jsonText).not.toContain('Active Project B');
+
+    expect(await logic.switchAndSaveToIndexedDb()).toBe(true);
+    const idbList = (await storageService.listProjects()).filter((p) => p.backend === 'indexeddb');
+    expect(idbList.some((p) => p.id !== 'proj-a' && p.title.includes('Project A (Copy'))).toBe(
+      true,
+    );
+    expect(idbList.some((p) => p.id === logic.activeProject.id)).toBe(false);
+
+    // 5a active-project variant: renaming active clean localStorage project on quota -> updates activeProject cleanly without marking dirty
+    memStorage.maxBytes = Number.POSITIVE_INFINITY;
+    const activeLs = createEmptyProject('active-ls', 'Active LS', '2026-11-22T20:00:00Z');
+    await storageService.saveProject(activeLs, 'localstorage');
+    await logic.requestOpenProject('active-ls', 'localstorage');
+    await logic.resolvePendingUnsavedAction('discard');
+    expect(logic.activeProject.id).toBe('active-ls');
+    expect(logic.activeBackend).toBe('localstorage');
+    expect(logic.isDirty).toBe(false);
+
+    vi.spyOn(storageService, 'renameProject').mockRejectedValueOnce(
+      new QuotaExceededStorageError({
+        projectId: 'active-ls',
+        payloadBytes: 500,
+        estimatedUsedBytes: 400,
+        estimatedLimitBytes: 450,
+        rollbackConfirmed: true,
+      }),
+    );
+    expect(await logic.renameStoredProject('active-ls', 'localstorage', 'Active LS Renamed')).toBe(
+      false,
+    );
+    expect(await logic.switchAndSaveToIndexedDb()).toBe(true);
+    expect(logic.activeProject.title).toBe('Active LS Renamed');
+    expect(logic.activeBackend).toBe('indexeddb');
+    expect(logic.isDirty).toBe(false);
+    expect(downloads.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('exports pending import bundle from exportQuotaFallbackBundle on import QuotaExceededStorageError (5d)', async () => {
+    const downloads: ExportDownloadPayload[] = [];
+    const { logic, storageService } = createTestWorkspace({
+      localStorageMaxBytes: 700,
+      defaultBackend: 'localstorage',
+      withIndexedDb: true,
+      onDownloadBundle: (payload) => downloads.push(payload),
+    });
+    disposables.push(logic);
+    await logic.init();
+
+    logic.renameProject('Small Active Project');
+    expect(logic.isDirty).toBe(true);
+    // Discard/clean state via save or fresh clean project so requestImportBundle proceeds directly
+    await logic.saveActiveProject('localstorage');
+    expect(logic.isDirty).toBe(false);
+
+    // Create a large bundle separately
+    const tempService = createProjectStorageService({ localStorage: null, idbFactory: null });
+    const bigProj = createEmptyProject('import-big', 'Oversized Import', '2026-11-22T20:10:00Z');
+    const hugeComponents = Array.from({ length: 8 }, (_, idx) => ({
+      id: asComponentId(idx + 1),
+      typeId: 'gate_nand' as const,
+      x: asGridX(2),
+      y: asGridY(2 + idx * 4),
+      rotation: 0 as const,
+      label: `U${idx + 1}`,
+      params: {},
+    }));
+    const bigJson = tempService.exportBundle(
+      { ...bigProj, schematic: { components: hugeComponents, wires: [] } },
+      () => undefined,
+    );
+
+    await logic.requestImportBundle(bigJson, 'localstorage');
+    expect(logic.activeModal).toBe('quota-exceeded');
+
+    const exported = logic.exportQuotaFallbackBundle();
+    expect(exported.filename).toBe('oversized-import.circuits.json');
+    expect(exported.jsonText).toContain('Oversized Import');
+    expect(exported.jsonText).not.toContain('Small Active Project');
+    expect(downloads).toHaveLength(1);
+
+    // Also verify Option 1 switchAndSaveToIndexedDb still succeeds cleanly
+    expect(await logic.switchAndSaveToIndexedDb()).toBe(true);
+    expect(logic.activeProject.title).toBe('Oversized Import');
+    expect(logic.activeBackend).toBe('indexeddb');
+    expect((await storageService.listProjects()).some((p) => p.title === 'Oversized Import')).toBe(
+      true,
+    );
+  });
+});

@@ -41,6 +41,43 @@ export function asComponentId(raw: number): ComponentId {
   return raw as ComponentId;
 }
 
+/** Validates and brands a non-empty schematic `WireId`. */
+export function asWireId(raw: string): WireId {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    throw new RangeError(`Invalid WireId: ${String(raw)} (expected non-empty string)`);
+  }
+  return raw as WireId;
+}
+
+/** Validates and brands a non-empty schematic `SubcircuitId`. */
+export function asSubcircuitId(raw: string): SubcircuitId {
+  if (typeof raw !== 'string' || raw.trim().length === 0) {
+    throw new RangeError(`Invalid SubcircuitId: ${String(raw)} (expected non-empty string)`);
+  }
+  return raw as SubcircuitId;
+}
+
+/** Validates and brands an integer grid X coordinate (normalizing `-0` to `0`). */
+export function asGridX(raw: number): GridX {
+  if (!Number.isSafeInteger(raw)) {
+    throw new RangeError(`Invalid GridX: ${String(raw)} (expected safe integer)`);
+  }
+  return (raw === 0 ? 0 : raw) as GridX;
+}
+
+/** Validates and brands an integer grid Y coordinate (normalizing `-0` to `0`). */
+export function asGridY(raw: number): GridY {
+  if (!Number.isSafeInteger(raw)) {
+    throw new RangeError(`Invalid GridY: ${String(raw)} (expected safe integer)`);
+  }
+  return (raw === 0 ? 0 : raw) as GridY;
+}
+
+/** Type guard for 2-state binary `LogicLevel` (`0 | 1`). */
+export function isLogicLevel(raw: unknown): raw is LogicLevel {
+  return raw === 0 || raw === 1;
+}
+
 /** Monotonic 53-bit `ComponentId` allocator (`IPC_PROTOCOL.md` §2.3). */
 export class ComponentIdAllocator {
   private nextId = 1;
@@ -56,11 +93,9 @@ export class ComponentIdAllocator {
 
   advancePast(maxPersistedId: ComponentId): void {
     const validated = asComponentId(maxPersistedId);
-    if (validated >= MAX_SAFE_COMPONENT_ID) {
-      throw new RangeError('Cannot advance ComponentIdAllocator past MAX_SAFE_COMPONENT_ID');
-    }
-    if (validated + 1 > this.nextId) {
-      this.nextId = validated + 1;
+    const candidateNext = validated + 1;
+    if (candidateNext > this.nextId) {
+      this.nextId = candidateNext;
     }
   }
 
