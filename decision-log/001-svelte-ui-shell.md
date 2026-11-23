@@ -1,10 +1,10 @@
-# Decision & Ambiguity Follow-Up (`DECISION_FOLLOW_UP.md`)
+# 001: Svelte 5 UI Shell
 
-**Branch**: `teamwork_let_s_scaffold`  
-**Date**: `2026-11-22`  
-**Scope**: Svelte 5 UI shell, reactive workspace model, headless schematic/compiler core, dual browser persistence, Phase 1 Step 3 `SharedArrayBuffer` / mock simulation worker bridge, and `<CanvasPlaceholderList>` main-canvas placeholder boundary.
+This decision log was created while scaffolding the main Svelte 5 UI shell, wireframed modals, reactive workspace model, dual browser persistence, and `SharedArrayBuffer` simulation worker bridge for **Circuits**. Per task scope, PixiJS v8 main-canvas rendering was intentionally skipped in favor of an interactive component list placeholder (`<CanvasPlaceholderList>`) for components dropped onto the canvas, and all specification, interface, and verification ambiguities encountered during execution were resolved and recorded here across PM, Designer, and Tech Lead gates.
 
-This document records every specification reconciliation, architectural choice, UI/UX boundary, verification constraint, residual caveat, and Phase 3/4 follow-up recommendation made while scaffolding the Circuits web application without interactive user interruption.
+- **Date**: `2026-11-22`
+- **Branch**: `teamwork_let_s_scaffold`
+- **Phases Covered**: Phase 2 primary build (+ Phase 1 Step 3 Worker/SAB bridge; Phase 3 & Phase 4 boundaries/follow-ups)
 
 ---
 
@@ -67,7 +67,7 @@ This document records every specification reconciliation, architectural choice, 
 
 ## 2. Canvas Placeholder Swap Boundary & Deferred Phase 3 Controls
 
-Per the user request, main PixiJS canvas rendering is skipped in this milestone and replaced by a live component list inside `<SchematicViewport>`.
+Per the task scope, main PixiJS canvas rendering is skipped in this milestone and replaced by a live component list inside `<SchematicViewport>`.
 
 - **Swap Boundary**: `web/src/ui/components/SchematicViewport.svelte:187-190`:
   ```svelte

@@ -4,7 +4,7 @@
 
 **Companion Documents**:
 - [PLAN.md](PLAN.md) — Active roadmap, milestones, and next steps
-- [DECISION_FOLLOW_UP.md](DECISION_FOLLOW_UP.md) — Resolved spec ambiguities, placeholder swap boundary & Phase 3/4 follow-ups
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) — Functional requirements (`REQ-*`)
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Architecture & IPC specifications (`ARCH-*`, `IPC-*`)
 - [IPC_PROTOCOL.md](IPC_PROTOCOL.md) — Normative UI ↔ Simulation Worker wire & `SharedArrayBuffer` protocol

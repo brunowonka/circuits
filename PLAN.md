@@ -2,7 +2,7 @@
 
 **Companion Documents**:
 - [STATUS.md](STATUS.md) — Live requirement implementation checklist (`86` tracked items)
-- [DECISION_FOLLOW_UP.md](DECISION_FOLLOW_UP.md) — Resolved spec ambiguities, placeholder swap boundary & Phase 3/4 follow-ups
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
 ---
@@ -16,7 +16,7 @@
      - Headless catalog & compiler (`catalog.ts` `COMP-001`–`010` + `port_input`/`port_output`, `schematic.ts`, `commands.ts` bounded Undo/Redo preserving `ComponentId`, `compiler.ts` dense `NodeId` & recursive subcircuit flattener + `MULTI_DRIVER_CONTENTION` + 3-color DFS cycle rejection).
      - Dual persistence (`indexedDbStore.ts`, `localStorageStore.ts` with atomic rollback & `QuotaExceededStorageError`, `preferences.ts`, `bundle.ts` transitive custom IC `.json` export/import, `manager.ts`).
      - Full Svelte 5 dark hardware CAD shell (`tokens.css`, pure TS `workspaceLogic.ts` + thin `$state` `workspace.svelte.ts` adapter, `TopBar.svelte`, `PartsPalette.svelte`, `SchematicViewport.svelte` wrapping `<CanvasPlaceholderList>` at the Phase 3 swap boundary, `PropertyInspector.svelte`, `StatusStrip.svelte`, and wireframed modals `ProjectManagerModal`, `PackageIcModal`, `QuotaExceededModal`).
-  3. **Verification & Documentation**: Recorded all resolved ambiguities and boundaries in [DECISION_FOLLOW_UP.md](DECISION_FOLLOW_UP.md), updated [STATUS.md](STATUS.md) (`21 [x]`, `48 [~]`, `17 [ ]`), and verified `317/317` Vitest tests across `21` files (`98` unit + `219` E2E Tiers 1–5) + `2/2` Rust tests + `vite build` + `audit-codebase.sh` + `audit-status.sh` + `validate-wireframes.py`.
+  3. **Verification & Documentation**: Recorded all resolved ambiguities and boundaries in [decision-log/001-svelte-ui-shell.md](decision-log/001-svelte-ui-shell.md) (indexed in [decision-log/README.md](decision-log/README.md)), updated [STATUS.md](STATUS.md) (`21 [x]`, `48 [~]`, `17 [ ]`), and verified `317/317` Vitest tests across `21` files (`98` unit + `219` E2E Tiers 1–5) + `2/2` Rust tests + `vite build` + `audit-codebase.sh` + `audit-status.sh` + `validate-wireframes.py`.
 - **Next Actionable Step**: Begin **Phase 3** — implement interactive Manhattan orthogonal wiring (`REQ-EDIT-004`), wire rubber-banding (`REQ-EDIT-006`), interactive wire splitting / junction dot rendering (`REQ-EDIT-005`), and the PixiJS v8 WebGL2 renderer (`web/src/renderer/`, `ARCH-005`, `REQ-REND-001`–`003`, `005`, `COMP-001`–`010` `Render/UX (P3)`), swapping `<CanvasPlaceholderList>` for `<PixiCanvas>` inside `web/src/ui/components/SchematicViewport.svelte`.
 
 ---
