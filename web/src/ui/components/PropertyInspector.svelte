@@ -44,6 +44,13 @@ const clockValidationError = $derived(
     : null,
 );
 
+$effect(() => {
+  const activeId = selectedComp?.id ?? null;
+  if (clockValidationErrorState !== null && clockValidationErrorState.compId !== activeId) {
+    clockValidationErrorState = null;
+  }
+});
+
 const selectedDesc = $derived(
   selectedComp !== null
     ? getComponentDescriptor(selectedComp.typeId, workspace.customIcRegistry)
@@ -70,6 +77,10 @@ function isGateType(typeId: string): boolean {
 
 function handleProjectTitleCommit(event: Event): void {
   const input = event.currentTarget as HTMLInputElement;
+  if (workspace.activePeekIc !== null) {
+    input.value = workspace.project.title;
+    return;
+  }
   const trimmed = input.value.trim();
   if (trimmed.length === 0) {
     input.value = workspace.project.title;
@@ -80,12 +91,20 @@ function handleProjectTitleCommit(event: Event): void {
 
 function handleLabelCommit(comp: PlacedComponent, event: Event): void {
   const input = event.currentTarget as HTMLInputElement;
+  if (workspace.activePeekIc !== null) {
+    input.value = comp.label;
+    return;
+  }
   if (input.value === comp.label) return;
   workspace.updateComponentProps(comp.id, { label: input.value });
 }
 
 function handleClockHalfPeriodInput(comp: PlacedComponent, event: Event): void {
   const input = event.currentTarget as HTMLInputElement;
+  if (workspace.activePeekIc !== null) {
+    input.value = String(comp.params.halfPeriodTicks ?? 10);
+    return;
+  }
   const trimmed = input.value.trim();
   const parsed = Number(trimmed);
   if (trimmed.length === 0 || !Number.isSafeInteger(parsed) || parsed < 1) {
@@ -103,6 +122,7 @@ function handleClockHalfPeriodInput(comp: PlacedComponent, event: Event): void {
 }
 
 function commitClockPreset(comp: PlacedComponent, ticks: number): void {
+  if (workspace.activePeekIc !== null) return;
   clockValidationErrorState = null;
   if (clockInputEl !== undefined) {
     clockInputEl.value = String(ticks);
@@ -133,6 +153,7 @@ function handleInputEnter(event: KeyboardEvent): void {
           class="text-input"
           type="text"
           value={workspace.project.title}
+          disabled={workspace.activePeekIc !== null}
           onchange={handleProjectTitleCommit}
           onkeydown={handleInputEnter}
         />
@@ -229,6 +250,7 @@ function handleInputEnter(event: KeyboardEvent): void {
           type="text"
           placeholder="e.g. SW_EN, CLK, U1"
           value={selectedComp.label}
+          disabled={workspace.activePeekIc !== null}
           onchange={(e) => handleLabelCommit(selectedComp, e)}
           onkeydown={handleInputEnter}
         />
@@ -240,6 +262,7 @@ function handleInputEnter(event: KeyboardEvent): void {
               type="button"
               class="seg-btn"
               class:active={selectedComp.rotation === deg}
+              disabled={workspace.activePeekIc !== null}
               onclick={() => workspace.updateComponentProps(selectedComp.id, { rotation: deg })}
             >
               {deg}°
@@ -280,6 +303,7 @@ function handleInputEnter(event: KeyboardEvent): void {
               type="button"
               class="seg-btn"
               class:active={defState === 0}
+              disabled={workspace.activePeekIc !== null}
               onclick={() =>
                 workspace.updateComponentProps(selectedComp.id, { params: { defaultState: 0 } })}
             >
@@ -289,13 +313,14 @@ function handleInputEnter(event: KeyboardEvent): void {
               type="button"
               class="seg-btn"
               class:active={defState === 1}
+              disabled={workspace.activePeekIc !== null}
               onclick={() =>
                 workspace.updateComponentProps(selectedComp.id, { params: { defaultState: 1 } })}
             >
               1 (High)
             </button>
           </div>
-          <p class="muted-note">Click the inner switch rocker in the canvas list to toggle live.</p>
+          <p class="muted-note">Click the inner switch rocker on the canvas to toggle live.</p>
         {:else if selectedComp.typeId === 'io_clock'}
           {@const halfPeriod = selectedComp.params.halfPeriodTicks ?? 10}
           <label class="field-label" for="clock-half-period">Half-Period (Ticks &ge; 1)</label>
@@ -309,6 +334,7 @@ function handleInputEnter(event: KeyboardEvent): void {
               max={Number.MAX_SAFE_INTEGER}
               step="1"
               value={halfPeriod}
+              disabled={workspace.activePeekIc !== null}
               oninput={() => {
                 if (clockValidationErrorState?.compId === selectedComp.id) {
                   clockValidationErrorState = null;
@@ -327,6 +353,7 @@ function handleInputEnter(event: KeyboardEvent): void {
                 type="button"
                 class="preset-btn"
                 class:active={halfPeriod === preset}
+                disabled={workspace.activePeekIc !== null}
                 onclick={() => commitClockPreset(selectedComp, preset)}
               >
                 {preset}t
@@ -350,6 +377,7 @@ function handleInputEnter(event: KeyboardEvent): void {
                 type="button"
                 class="swatch-btn"
                 class:active={activeColor === color}
+                disabled={workspace.activePeekIc !== null}
                 onclick={() =>
                   workspace.updateComponentProps(selectedComp.id, { params: { color } })}
               >
@@ -385,6 +413,14 @@ function handleInputEnter(event: KeyboardEvent): void {
               </div>
             {/if}
           </div>
+          <button
+            type="button"
+            class="action-btn"
+            disabled={!customDef}
+            onclick={() => workspace.enterIcPeek(selectedComp.typeId)}
+          >
+            Inspect Internal Circuit
+          </button>
         {/if}
       </section>
 
@@ -409,12 +445,18 @@ function handleInputEnter(event: KeyboardEvent): void {
       </section>
 
       <section class="section actions-footer">
-        <button type="button" class="action-btn" onclick={() => workspace.duplicateSelected()}>
+        <button
+          type="button"
+          class="action-btn"
+          disabled={workspace.activePeekIc !== null}
+          onclick={() => workspace.duplicateSelected()}
+        >
           Duplicate (&#8984;D)
         </button>
         <button
           type="button"
           class="action-btn danger"
+          disabled={workspace.activePeekIc !== null}
           onclick={() => workspace.deleteSelected()}
         >
           Delete (&#9003;)
@@ -449,7 +491,7 @@ function handleInputEnter(event: KeyboardEvent): void {
           <button
             type="button"
             class="action-btn"
-            disabled={workspace.selectedComponentIds.length === 0}
+            disabled={workspace.selectedComponentIds.length === 0 || workspace.activePeekIc !== null}
             onclick={() => workspace.rotateComponents(workspace.selectedComponentIds, 90)}
           >
             Rotate Selection +90° (R)
@@ -457,7 +499,7 @@ function handleInputEnter(event: KeyboardEvent): void {
           <button
             type="button"
             class="action-btn"
-            disabled={workspace.selectedComponentIds.length === 0}
+            disabled={totalSelectedCount === 0 || workspace.activePeekIc !== null}
             onclick={() => workspace.duplicateSelected()}
           >
             Copy / Duplicate (&#8984;D)
@@ -472,6 +514,7 @@ function handleInputEnter(event: KeyboardEvent): void {
         <button
           type="button"
           class="action-btn danger full-width"
+          disabled={workspace.activePeekIc !== null}
           onclick={() => workspace.deleteSelected()}
         >
           Delete Selected {totalSelectedCount} Items (&#9003;)
@@ -566,6 +609,11 @@ function handleInputEnter(event: KeyboardEvent): void {
     font-size: 12px;
   }
 
+  .text-input:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
   .mono-input {
     font-family: var(--font-mono);
   }
@@ -635,9 +683,16 @@ function handleInputEnter(event: KeyboardEvent): void {
     cursor: pointer;
   }
 
-  .seg-btn:hover {
+  .seg-btn:hover:not(:disabled) {
     background: var(--bg-ctrl);
     color: var(--text-primary);
+  }
+
+  .seg-btn:disabled,
+  .preset-btn:disabled,
+  .swatch-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 
   .seg-btn.active {

@@ -16,7 +16,8 @@ This directory contains the low-fidelity SVG and Markdown wireframe suite for **
 | [01-workspace-shell.md](./01-workspace-shell.md) | [01-workspace-shell.svg](./assets/01-workspace-shell.svg) | `1280 x 800` | Application shell: Top Transport & Telemetry Bar, Left Searchable Parts Palette, Central Grid Viewport, Right Property Inspector, Bottom Status Strip. |
 | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md) | [02-inspector-and-canvas-states.svg](./assets/02-inspector-and-canvas-states.svg) | `1280 x 860` | Contextual Inspector modes (empty, `io_clock`/`io_led`, multi-select), ghost placement, Manhattan routing & T-junctions, rubber-banding, hybrid hit-zones, and multi-driver contention banner. |
 | [03-modals-and-persistence.md](./03-modals-and-persistence.md) | [03-modals-and-persistence.svg](./assets/03-modals-and-persistence.svg) | `1280 x 900` | Project Manager & `.json` import/export modal, Package Subcircuit as Custom IC modal, and `localStorage` ~5MB `QuotaExceededError` recovery dialog. |
-| [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) | [04-component-catalog-sheet.svg](./assets/04-component-catalog-sheet.svg) | `1280 x 880` | `1u = 28px` grid-accurate visual footprints for `COMP-001`–`COMP-010`, Custom IC blocks, common `label` placement, and 4-way rotation rules. |
+| [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) | [04-component-catalog-sheet.svg](./assets/04-component-catalog-sheet.svg) | `1280 x 1160` | `1u = 28px` sheet (`1u = 24px` canonical world) footprints for `COMP-001`–`COMP-010`, `port_input`/`port_output` markers, Custom IC blocks, upright `0°` `label` placement, and top-left rotation pivots. |
+| [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) | [05-renderer-theme-and-canvas-spec.svg](./assets/05-renderer-theme-and-canvas-spec.svg) | `1280 x 920` | Dark Hardware CAD hex/alpha palette (`theme.ts`), interactive wire/marquee/`Snap`/`Fit` states, multi-driver contention canvas overlay, and 4-tier `25%–400%` zoom LOD matrix. |
 
 ---
 
@@ -33,6 +34,7 @@ flowchart LR
 
     Shell -- "Canvas Selection Changes" --> InspStates["02A. Contextual Inspector<br/>(None / Single Part / Multi-Select)"]
     Shell -- "Place, Wire, Drag, or Short Net" --> CanvasStates["02B. Canvas Tool & Error States<br/>(Ghost, Waypoint, Hit-Zone, Contention)"]
+    Shell -- "PixiJS Render, Zoom LOD & Theme" --> RenderSpec["05. Renderer Theme, Snap/Fit & LOD<br/>(Dark CAD Tokens, Overlay, 25%-400%)"]
 ```
 
 ---
@@ -75,9 +77,9 @@ Designed for modern desktop viewports (`>= 1024px` wide; canonical baseline `128
 | `REQ-UI-002`, `REQ-SIM-009`, `REQ-SIM-010`, `IPC-007` | Transport controls (`Run`, `Pause`, `+1 Tick`, `Step Edge`, `Reset`), speed control (`1 Hz`–`MHz`), live telemetry | [01-workspace-shell.md](./01-workspace-shell.md) |
 | `REQ-UI-003`, `REQ-COMP-004` | Contextual Property Inspector & common component `label` | [01-workspace-shell.md](./01-workspace-shell.md), [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md) |
 | `REQ-UI-004`, `REQ-STOR-001`–`004` | Project Manager, dual `IndexedDB`/`localStorage`, `.json` bundles, ~5MB `QuotaExceededError` recovery | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md) |
-| `REQ-EDIT-001`–`008` | Infinite grid pan/zoom, live editing, rotate/marquee, Manhattan routing, T-junctions, rubber-banding, hybrid hit-zones, Undo/Redo | [01-workspace-shell.md](./01-workspace-shell.md), [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md) |
-| `REQ-NET-002`, `REQ-NET-004`, `REQ-NET-006`, `REQ-NET-007` | Multi-driver contention block, Custom IC packaging, port markers, circular subcircuit rejection | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) |
-| `REQ-REND-001`–`003`, `ARCH-005` | Cached geometry tinting, `0`/`1` wire state contrast, additive LED halo glow | [01-workspace-shell.md](./01-workspace-shell.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) |
+| `REQ-EDIT-001`–`008` | Infinite grid pan/zoom, live editing, rotate/marquee, Manhattan routing, T-junctions, rubber-banding, hybrid hit-zones, Undo/Redo | [01-workspace-shell.md](./01-workspace-shell.md), [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) |
+| `REQ-NET-002`, `REQ-NET-004`, `REQ-NET-006`, `REQ-NET-007` | Multi-driver contention block, Custom IC packaging, port markers, circular subcircuit rejection | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md), [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) |
+| `REQ-REND-001`–`003`, `REQ-REND-005`, `ARCH-005` | Cached geometry tinting, `0`/`1` wire state contrast, additive LED halo glow, viewport culling & zoom LOD | [01-workspace-shell.md](./01-workspace-shell.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md), [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) |
 | `COMP-001`–`COMP-010` | Normative built-in logic gates, button, switch, clock source, and single-color LED | [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) |
 
 ---

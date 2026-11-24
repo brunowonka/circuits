@@ -6,7 +6,7 @@ ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
-export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=256}"
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=512}"
 
 if ! command -v cargo >/dev/null 2>&1 || ! rustc --version >/dev/null 2>&1; then
   echo "ERROR: Active Rust toolchain (rustc/cargo) is not configured yet." >&2

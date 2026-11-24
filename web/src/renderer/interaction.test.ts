@@ -1,0 +1,492 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type PlacedComponent,
+  type SchematicDocument,
+  type WireSegment,
+  asComponentId,
+  asGridX,
+  asGridY,
+  asWireId,
+} from '../core';
+import { type InteractionContext, createCanvasInteractionController } from './interaction';
+import { UNIT_PX } from './theme';
+
+function makeComp(
+  id: number,
+  typeId: PlacedComponent['typeId'],
+  x: number,
+  y: number,
+  rotation: PlacedComponent['rotation'] = 0,
+): PlacedComponent {
+  return {
+    id: asComponentId(id),
+    typeId,
+    x: asGridX(x),
+    y: asGridY(y),
+    rotation,
+    label: '',
+    params: {},
+  };
+}
+
+function makeWire(id: string, x1: number, y1: number, x2: number, y2: number): WireSegment {
+  return {
+    id: asWireId(id),
+    x1: asGridX(x1),
+    y1: asGridY(y1),
+    x2: asGridX(x2),
+    y2: asGridY(y2),
+    bitWidth: 1,
+  };
+}
+
+function makeCtx(overrides: Partial<InteractionContext> = {}): InteractionContext {
+  return {
+    schematic: { components: [], wires: [] },
+    toolMode: 'select',
+    armedComponentTypeId: null,
+    ghostRotation: 0,
+    selectedComponentIds: [],
+    selectedWireIds: [],
+    snapToGrid: true,
+    readOnly: false,
+    camera: { panX: 0, panY: 0, zoom: 1.0 },
+    viewport: { width: 800, height: 600 },
+    ...overrides,
+  };
+}
+
+describe('interaction.ts', () => {
+  it('handles io_button press and guarantees single release across pointerup, pointerupoutside, pointercancel, blur, and dispose', () => {
+    const btn = makeComp(1, 'io_button', 1, 1); // world [24..72, 24..72], actuator center (46, 48)
+    const schematic: SchematicDocument = { components: [btn], wires: [] };
+
+    // 1. pointerup
+    const ctrl1 = createCanvasInteractionController(makeCtx({ schematic }));
+    expect(ctrl1.handlePointerDown({ pointerId: 1, button: 0, screenX: 46, screenY: 48 })).toEqual([
+      { type: 'press-button', componentId: btn.id },
+    ]);
+    expect(ctrl1.getSnapshot().mode).toBe('pressing-button');
+    expect(ctrl1.handlePointerUp({ pointerId: 1, button: 0, screenX: 200, screenY: 200 })).toEqual([
+      { type: 'release-button', componentId: btn.id },
+    ]);
+    expect(ctrl1.getSnapshot().mode).toBe('idle');
+
+    // 2. pointerupoutside
+    const ctrl2 = createCanvasInteractionController(makeCtx({ schematic }));
+    ctrl2.handlePointerDown({ pointerId: 2, button: 0, screenX: 46, screenY: 48 });
+    expect(
+      ctrl2.handlePointerUp({ pointerId: 2, button: 0, screenX: 900, screenY: 900 }, true),
+    ).toEqual([{ type: 'release-button', componentId: btn.id }]);
+
+    // 3. pointercancel
+    const ctrl3 = createCanvasInteractionController(makeCtx({ schematic }));
+    ctrl3.handlePointerDown({ pointerId: 3, button: 0, screenX: 46, screenY: 48 });
+    expect(
+      ctrl3.handlePointerCancel({ pointerId: 3, button: 0, screenX: 46, screenY: 48 }),
+    ).toEqual([{ type: 'release-button', componentId: btn.id }]);
+
+    // 4. handleWindowBlur
+    const ctrl4 = createCanvasInteractionController(makeCtx({ schematic }));
+    ctrl4.handlePointerDown({ pointerId: 4, button: 0, screenX: 46, screenY: 48 });
+    expect(ctrl4.handleWindowBlur()).toEqual([{ type: 'release-button', componentId: btn.id }]);
+    expect(ctrl4.handleWindowBlur()).toEqual([]);
+
+    // 5. dispose
+    const ctrl5 = createCanvasInteractionController(makeCtx({ schematic }));
+    ctrl5.handlePointerDown({ pointerId: 5, button: 0, screenX: 46, screenY: 48 });
+    expect(ctrl5.dispose()).toEqual([{ type: 'release-button', componentId: btn.id }]);
+  });
+
+  it('toggles io_switch on inner rocker click without initiating drag or marquee on pointer jitter', () => {
+    const sw = makeComp(1, 'io_switch', 1, 1); // rocker centered at (46, 48)
+    const ctrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [sw], wires: [] } }),
+    );
+    expect(ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 46, screenY: 48 })).toEqual([
+      { type: 'toggle-switch', componentId: sw.id },
+    ]);
+    expect(ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 60, screenY: 60 })).toEqual(
+      [],
+    );
+    expect(ctrl.getSnapshot().marqueeRect).toBeNull();
+    expect(ctrl.getSnapshot().dragPreview).toBeNull();
+    expect(ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 60, screenY: 60 })).toEqual([]);
+  });
+
+  it('handles component drag with 4px threshold, Snap 1u vs Snap OFF preview, rubber-band preview, and integer commit', () => {
+    const sw = makeComp(1, 'io_switch', 1, 1); // [24..72, 24..72], out (3,2) -> (72,48)
+    const led = makeComp(2, 'io_led', 6, 1); // in (6,2) -> (144,48)
+    const wire = makeWire('w1', 3, 2, 6, 2);
+    const schematic: SchematicDocument = { components: [sw, led], wires: [wire] };
+
+    // Outer frame corner (27, 27) hits component body, not inner rocker
+    const ctrl = createCanvasInteractionController(
+      makeCtx({ schematic, snapToGrid: false, selectedComponentIds: [sw.id] }),
+    );
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 27, screenY: 27 });
+
+    // <= 4px jitter does not trigger drag preview
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 30, screenY: 27 });
+    expect(ctrl.getSnapshot().dragPreview).toBeNull();
+
+    // > 4px drag with Snap: OFF moves smoothly with landing outline and rubber-band plan
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 27 + 30, screenY: 27 + 20 });
+    const snap = ctrl.getSnapshot();
+    expect(snap.mode).toBe('dragging-components');
+    expect(snap.dragPreview?.visualOffsetX).toBe(30);
+    expect(snap.dragPreview?.visualOffsetY).toBe(20);
+    expect(snap.dragPreview?.landingGridDx).toBe(1);
+    expect(snap.dragPreview?.landingGridDy).toBe(1);
+    expect(snap.dragPreview?.showLandingOutline).toBe(true);
+    expect(snap.dragPreview?.rubberBandPlan).not.toBeNull();
+
+    // Release commits exact integer dx, dy
+    expect(
+      ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 27 + 30, screenY: 27 + 20 }),
+    ).toEqual([{ type: 'move-components-rubberband', componentIds: [sw.id], dx: 1, dy: 1 }]);
+
+    // Snap: 1u quantizes visualOffset to 24px steps and hides landing outline
+    const ctrlSnap = createCanvasInteractionController(
+      makeCtx({ schematic, snapToGrid: true, selectedComponentIds: [sw.id] }),
+    );
+    ctrlSnap.handlePointerDown({ pointerId: 1, button: 0, screenX: 27, screenY: 27 });
+    ctrlSnap.handlePointerMove({ pointerId: 1, button: 0, screenX: 27 + 30, screenY: 27 + 20 });
+    expect(ctrlSnap.getSnapshot().dragPreview?.visualOffsetX).toBe(UNIT_PX);
+    expect(ctrlSnap.getSnapshot().dragPreview?.showLandingOutline).toBe(false);
+
+    // Esc aborts drag without committing
+    ctrlSnap.handleKeyDown({ key: 'Escape' });
+    expect(ctrlSnap.getSnapshot().mode).toBe('idle');
+  });
+
+  it('supports marquee selection (> 4px), empty click clear-selection, and Shift additive union', () => {
+    const c1 = makeComp(1, 'gate_not', 2, 2); // [48..96, 48..96]
+    const c2 = makeComp(2, 'io_led', 10, 2); // [240..288, 48..96]
+    const w1 = makeWire('w1', 4, 3, 6, 3); // [96..144, 72]
+    const schematic: SchematicDocument = { components: [c1, c2], wires: [w1] };
+
+    const ctrl = createCanvasInteractionController(
+      makeCtx({ schematic, selectedComponentIds: [c2.id] }),
+    );
+    // <= 4px click on empty space clears selection
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 10, screenY: 10 });
+    expect(ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 12, screenY: 12 })).toEqual([
+      { type: 'clear-selection' },
+    ]);
+
+    // Shift+marquee unions c1 + w1 with existing c2
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 40, screenY: 40, shiftKey: true });
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 120, screenY: 100, shiftKey: true });
+    expect(ctrl.getSnapshot().mode).toBe('marquee');
+    expect(ctrl.getSnapshot().marqueeRect).not.toBeNull();
+    expect(
+      ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 120, screenY: 100, shiftKey: true }),
+    ).toEqual([
+      {
+        type: 'select',
+        componentIds: [c2.id, c1.id],
+        wireIds: [w1.id],
+      },
+    ]);
+  });
+
+  it('supports Wire (W) click-click, drag-release, waypoints, T-junction wire snap, double-click open-grid commit, Esc/right-click cancel, and middle-pan preservation', () => {
+    const src = makeComp(1, 'io_switch', 0, 0); // out (2, 1) -> (48, 24)
+    const dst = makeComp(2, 'io_led', 6, 4); // in (6, 5) -> (144, 120)
+    const existingWire = makeWire('w_bus', 4, 6, 8, 6); // y=144, x=96..192
+    const schematic: SchematicDocument = { components: [src, dst], wires: [existingWire] };
+
+    // 1. Click-click with waypoint + middle-pan preservation + orientation toggle
+    const ctrl = createCanvasInteractionController(makeCtx({ schematic, toolMode: 'wire' }));
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    expect(ctrl.getSnapshot().mode).toBe('wiring');
+
+    // Add waypoint at grid (4, 1)
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 96, screenY: 24 });
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 96, screenY: 24 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 96, screenY: 24 });
+    expect(ctrl.getSnapshot().wiringPreview?.waypoints).toEqual([{ x: 4, y: 1 }]);
+
+    // Middle-pan mid-route preserves waypoints!
+    ctrl.handlePointerDown({ pointerId: 2, button: 1, screenX: 100, screenY: 100 });
+    ctrl.handlePointerMove({ pointerId: 2, button: 1, screenX: 120, screenY: 110 });
+    expect(ctrl.getSnapshot().mode).toBe('panning');
+    ctrl.handlePointerUp({ pointerId: 2, button: 1, screenX: 120, screenY: 110 });
+    expect(ctrl.getSnapshot().mode).toBe('wiring');
+    expect(ctrl.getSnapshot().wiringPreview?.waypoints).toEqual([{ x: 4, y: 1 }]);
+
+    // Reset camera pan for predictable coords
+    ctrl.updateContext(
+      makeCtx({ schematic, toolMode: 'wire', camera: { panX: 0, panY: 0, zoom: 1 } }),
+    );
+    ctrl.toggleWiringOrientation();
+    expect(ctrl.getSnapshot().wiringPreview?.orientation).toBe('vertical-first');
+
+    // Space does NOT toggle orientation (Space is Pan in WorkspaceLogic)
+    ctrl.handleKeyDown({ key: ' ', code: 'Space' });
+    expect(ctrl.getSnapshot().wiringPreview?.orientation).toBe('vertical-first');
+
+    // Click dst pin (144, 120) -> commits route
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 144, screenY: 120 });
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 144, screenY: 120 });
+    const commitEff = ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 144, screenY: 120 });
+    expect(commitEff).toHaveLength(1);
+    expect(commitEff[0]?.type).toBe('commit-wire-route');
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+
+    // 2. Drag-and-release onto existing wire T-junction commits directly
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 120, screenY: 144 });
+    const dragWireCommit = ctrl.handlePointerUp({
+      pointerId: 1,
+      button: 0,
+      screenX: 120,
+      screenY: 144,
+    });
+    expect(dragWireCommit[0]?.type).toBe('commit-wire-route');
+
+    // 3. Double-click on empty grid commits open-ended route
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 240, screenY: 24 });
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 240, screenY: 24, detail: 1 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 240, screenY: 24, detail: 1 });
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 240, screenY: 24, detail: 2 });
+    const dblCommit = ctrl.handlePointerUp({
+      pointerId: 1,
+      button: 0,
+      screenX: 240,
+      screenY: 24,
+      detail: 2,
+    });
+    expect(dblCommit).toEqual([
+      {
+        type: 'commit-wire-route',
+        points: [
+          { x: 2, y: 1 },
+          { x: 10, y: 1 },
+        ],
+      },
+    ]);
+
+    // 4. Right-click and Esc cancel active wiring
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerDown({ pointerId: 1, button: 2, screenX: 48, screenY: 24 });
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+  });
+
+  it('handles ghost placement preview (Snap 1u vs OFF), commit, cancel, wheel zoom, and readOnly Mode A2', () => {
+    const ctrl = createCanvasInteractionController(
+      makeCtx({ armedComponentTypeId: 'gate_and', ghostRotation: 90, snapToGrid: false }),
+    );
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 120, screenY: 120 });
+    const snap = ctrl.getSnapshot();
+    expect(snap.mode).toBe('placing-ghost');
+    expect(snap.ghostPreview?.showLandingOutline).toBe(true);
+    expect(snap.ghostPreview?.rotation).toBe(90);
+
+    expect(snap.ghostPreview).not.toBeNull();
+    if (snap.ghostPreview === null) return;
+
+    expect(ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 120, screenY: 120 })).toEqual(
+      [
+        {
+          type: 'place-component',
+          typeId: 'gate_and',
+          x: snap.ghostPreview.landingGridX,
+          y: snap.ghostPreview.landingGridY,
+          rotation: 90,
+        },
+      ],
+    );
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 120, screenY: 120 });
+
+    // Right-click or Esc cancels armed placement
+    expect(ctrl.handlePointerDown({ pointerId: 1, button: 2, screenX: 120, screenY: 120 })).toEqual(
+      [{ type: 'cancel-armed-placement' }],
+    );
+
+    // Wheel zoom anchors cursor
+    const wheelEff = ctrl.handleWheel({ screenX: 400, screenY: 300, deltaY: -100 });
+    expect(wheelEff[0]?.type).toBe('zoom-percent-changed');
+
+    // Read-only Mode A2 blocks component edits/clicks while allowing left-drag pan + wheel zoom
+    const btn = makeComp(1, 'io_button', 1, 1);
+    const ro = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [btn], wires: [] }, readOnly: true }),
+    );
+    expect(ro.handlePointerDown({ pointerId: 1, button: 0, screenX: 46, screenY: 48 })).toEqual([]);
+    expect(ro.getSnapshot().mode).toBe('panning');
+    const panEff = ro.handlePointerMove({ pointerId: 1, button: 0, screenX: 66, screenY: 68 });
+    expect(panEff).toEqual([{ type: 'camera-changed', camera: { panX: 20, panY: 20, zoom: 1.0 } }]);
+    expect(ro.handleWheel({ screenX: 100, screenY: 100, deltaY: -100 })[0]?.type).toBe(
+      'zoom-percent-changed',
+    );
+  });
+
+  it('restores suspended wiring cleanly on window blur and cancels suspended wiring on right-click', () => {
+    const ctrl = createCanvasInteractionController(makeCtx({ toolMode: 'wire' }));
+
+    // Start multi-waypoint wire at (2, 1) with waypoint (4, 1)
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 96, screenY: 24 });
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 96, screenY: 24 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 96, screenY: 24 });
+    expect(ctrl.getSnapshot().wiringPreview?.waypoints).toEqual([{ x: 4, y: 1 }]);
+
+    // Middle-pan suspends wiring, then window blur occurs
+    ctrl.handlePointerDown({ pointerId: 2, button: 1, screenX: 100, screenY: 100 });
+    expect(ctrl.getSnapshot().mode).toBe('panning');
+    ctrl.handleWindowBlur();
+
+    // Suspended wiring is restored immediately with waypoints intact and no zombie state
+    expect(ctrl.getSnapshot().mode).toBe('wiring');
+    expect(ctrl.getSnapshot().wiringPreview?.start).toEqual({ x: 2, y: 1 });
+    expect(ctrl.getSnapshot().wiringPreview?.waypoints).toEqual([{ x: 4, y: 1 }]);
+
+    // Cancel active wiring, start new wire at (0, 0), middle-pan + release must not resurrect (2, 1)
+    ctrl.handleKeyDown({ key: 'Escape' });
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 0, screenY: 0 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 0, screenY: 0 });
+    ctrl.handlePointerDown({ pointerId: 2, button: 1, screenX: 100, screenY: 100 });
+    ctrl.handlePointerUp({ pointerId: 2, button: 1, screenX: 100, screenY: 100 });
+    expect(ctrl.getSnapshot().wiringPreview?.start).toEqual({ x: 0, y: 0 });
+
+    // Right-click during middle-pan cancels suspended wiring so middle-release returns to idle
+    ctrl.handlePointerDown({ pointerId: 2, button: 1, screenX: 100, screenY: 100 });
+    ctrl.handlePointerDown({ pointerId: 3, button: 2, screenX: 100, screenY: 100 });
+    ctrl.handlePointerUp({ pointerId: 2, button: 1, screenX: 100, screenY: 100 });
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+  });
+
+  it('emits camera-changed on handleWheel when zoom clamps within same rounded percent (0.251 -> 0.25)', () => {
+    const ctrl = createCanvasInteractionController(
+      makeCtx({ camera: { panX: 10, panY: 20, zoom: 0.251 } }),
+    );
+    const effs = ctrl.handleWheel({ screenX: 400, screenY: 300, deltaY: 120 });
+    expect(effs).toHaveLength(1);
+    expect(effs[0]?.type).toBe('camera-changed');
+    if (effs[0]?.type === 'camera-changed') {
+      expect(effs[0].camera.zoom).toBe(0.25);
+    }
+
+    // Already clamped at 0.25 -> further scroll down emits no effects
+    expect(ctrl.handleWheel({ screenX: 400, screenY: 300, deltaY: 120 })).toEqual([]);
+  });
+
+  it('ignores left-click while middle-mouse pan is active so suspended wiring stays intact', () => {
+    const ctrl = createCanvasInteractionController(makeCtx({ toolMode: 'wire' }));
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 48, screenY: 24 });
+    expect(ctrl.getSnapshot().mode).toBe('wiring');
+
+    // Start middle-mouse pan (suspends wiring)
+    ctrl.handlePointerDown({ pointerId: 2, button: 1, screenX: 100, screenY: 100 });
+    expect(ctrl.getSnapshot().mode).toBe('panning');
+
+    // Left-click during active middle-pan must not clobber panState or suspendedWiringState
+    expect(ctrl.handlePointerDown({ pointerId: 3, button: 0, screenX: 140, screenY: 140 })).toEqual(
+      [],
+    );
+    expect(ctrl.getSnapshot().mode).toBe('panning');
+
+    // Releasing middle-mouse restores suspended wiring cleanly
+    ctrl.handlePointerUp({ pointerId: 2, button: 1, screenX: 120, screenY: 120 });
+    expect(ctrl.getSnapshot().mode).toBe('wiring');
+    expect(ctrl.getSnapshot().wiringPreview?.start).toEqual({ x: 2, y: 1 });
+  });
+
+  it('ignores non-matching button pointerup on shared pointerId while pan is active', () => {
+    const ctrl = createCanvasInteractionController(makeCtx());
+
+    // Start middle-mouse pan on pointerId 1
+    ctrl.handlePointerDown({ pointerId: 1, button: 1, screenX: 100, screenY: 100 });
+    expect(ctrl.getSnapshot().mode).toBe('panning');
+
+    // Left-click down + up on the same pointerId 1 must not end the active middle-mouse pan
+    expect(ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 110, screenY: 110 })).toEqual(
+      [],
+    );
+    expect(ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 110, screenY: 110 })).toEqual(
+      [],
+    );
+    expect(ctrl.getSnapshot().mode).toBe('panning');
+
+    // Releasing middle-mouse button ends pan cleanly
+    ctrl.handlePointerUp({ pointerId: 1, button: 1, screenX: 120, screenY: 120 });
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+  });
+
+  it('cleans up active left-button press, drag, marquee, and suspended wiring when BUTTON_MIDDLE is chorded on shared pointerId and BUTTON_LEFT releases first', () => {
+    const btn = makeComp(1, 'io_button', 1, 1);
+    const gate = makeComp(2, 'gate_not', 8, 1);
+    const ctx = makeCtx({ schematic: { components: [btn, gate], wires: [] } });
+
+    // 1. io_button press + middle-pan -> left up first -> middle up
+    const ctrlBtn = createCanvasInteractionController(ctx);
+    expect(
+      ctrlBtn.handlePointerDown({ pointerId: 1, button: 0, screenX: 46, screenY: 48 }),
+    ).toEqual([{ type: 'press-button', componentId: btn.id }]);
+    ctrlBtn.handlePointerDown({ pointerId: 1, button: 1, screenX: 46, screenY: 48 });
+    expect(ctrlBtn.handlePointerUp({ pointerId: 1, button: 0, screenX: 46, screenY: 48 })).toEqual([
+      { type: 'release-button', componentId: btn.id },
+    ]);
+    expect(ctrlBtn.getSnapshot().mode).toBe('panning');
+    ctrlBtn.handlePointerUp({ pointerId: 1, button: 1, screenX: 60, screenY: 60 });
+    expect(ctrlBtn.getSnapshot().mode).toBe('idle');
+
+    // 2. Component drag + middle-pan -> left up first -> middle up
+    const ctrlDrag = createCanvasInteractionController(ctx);
+    ctrlDrag.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 8 * UNIT_PX + 24,
+      screenY: UNIT_PX + 24,
+    });
+    ctrlDrag.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 8 * UNIT_PX + 72,
+      screenY: UNIT_PX + 24,
+    });
+    ctrlDrag.handlePointerDown({
+      pointerId: 1,
+      button: 1,
+      screenX: 8 * UNIT_PX + 72,
+      screenY: UNIT_PX + 24,
+    });
+    expect(
+      ctrlDrag.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 8 * UNIT_PX + 72,
+        screenY: UNIT_PX + 24,
+      }),
+    ).toEqual([{ type: 'move-components-rubberband', componentIds: [gate.id], dx: 2, dy: 0 }]);
+    expect(ctrlDrag.getSnapshot().dragPreview).toBeNull();
+    ctrlDrag.handlePointerUp({
+      pointerId: 1,
+      button: 1,
+      screenX: 8 * UNIT_PX + 80,
+      screenY: UNIT_PX + 32,
+    });
+    expect(ctrlDrag.getSnapshot().mode).toBe('idle');
+
+    // 3. Suspended wiring guarded while panState is active even on left-up
+    const ctrlWire = createCanvasInteractionController(makeCtx({ toolMode: 'wire' }));
+    ctrlWire.handlePointerDown({ pointerId: 1, button: 0, screenX: 48, screenY: 48 });
+    ctrlWire.handlePointerDown({ pointerId: 1, button: 1, screenX: 48, screenY: 48 });
+    expect(ctrlWire.handlePointerUp({ pointerId: 1, button: 0, screenX: 96, screenY: 48 })).toEqual(
+      [],
+    );
+    expect(ctrlWire.getSnapshot().mode).toBe('panning');
+    ctrlWire.handlePointerUp({ pointerId: 1, button: 1, screenX: 96, screenY: 48 });
+    expect(ctrlWire.getSnapshot().mode).toBe('wiring');
+    expect(ctrlWire.getSnapshot().wiringPreview?.waypoints).toEqual([]);
+  });
+});

@@ -1,0 +1,2098 @@
+import { Container, Graphics, Sprite, Text, TilingSprite } from 'pixi.js';
+import {
+  type CompilerDiagnostic,
+  type ComponentId,
+  type CustomIcRegistry,
+  type GridPoint,
+  type LogicLevel,
+  type NodeId,
+  type PlacedComponent,
+  type RotationDeg,
+  type WireId,
+  type WireSegment,
+  getComponentDescriptor,
+  getComponentPinWorldPositions,
+  isCustomComponentTypeId,
+} from '../core';
+import { type RendererAssets, getOrCreateCustomIcBodyContext } from './assets';
+import {
+  type CameraState,
+  type ViewportSize,
+  type WorldRect,
+  clampZoom,
+  getCameraLod,
+  getClampedHandleWorldSize,
+  getClampedWireWorldWidth,
+  getViewportWorldBounds,
+  rectsIntersect,
+  worldToScreen,
+} from './camera';
+import {
+  getComponentLabelAnchor,
+  getComponentWorldBounds,
+  getRotatedFootprint,
+  transformLocalPoint,
+} from './hitTest';
+import type {
+  DragPreviewState,
+  GhostPreviewState,
+  InteractionSnapshot,
+  WiringPreviewState,
+} from './interaction';
+import {
+  RENDERER_ALPHAS,
+  RENDERER_COLORS,
+  RENDERER_LED_COLORS,
+  RENDERER_METRICS,
+  RENDERER_STROKES,
+  UNIT_PX,
+} from './theme';
+
+export interface GridLodState {
+  readonly showGrid: boolean;
+  readonly showMinorDots: boolean;
+  readonly minorDotAlpha: number;
+  readonly showMajorLines: boolean;
+  readonly majorLineAlpha: number;
+  readonly showMicroLabels: boolean;
+  readonly showPinDots: boolean;
+  readonly showUnselectedPrimaryLabels: boolean;
+  readonly minWireWidthWorld: number;
+  readonly handleScale: number;
+}
+
+export function computeGridLod(zoom: number, gridVisible: boolean): GridLodState {
+  const z = clampZoom(zoom);
+  const lod = getCameraLod(z);
+  const minWireWidthWorld = getClampedWireWorldWidth(0, z);
+  const clampedHandleWorld = getClampedHandleWorldSize(RENDERER_METRICS.selectionCornerSizePx, z);
+  return {
+    showGrid: gridVisible,
+    showMinorDots: gridVisible && lod.showMinorGridDots,
+    minorDotAlpha: gridVisible ? lod.minorGridAlpha : 0,
+    showMajorLines: gridVisible && lod.showMajorGridLines,
+    majorLineAlpha: gridVisible ? RENDERER_ALPHAS.gridMajorLine : 0,
+    showMicroLabels: lod.showMicroLabels,
+    showPinDots: lod.showPinDots,
+    showUnselectedPrimaryLabels: lod.showPrimaryLabels,
+    minWireWidthWorld,
+    handleScale: clampedHandleWorld / RENDERER_METRICS.selectionCornerSizePx,
+  };
+}
+
+export function resolveSignalLevel(
+  nodeId: NodeId | undefined,
+  nodeStates: Uint8Array,
+  activeNodeCount: number,
+  overrideLevel?: LogicLevel,
+): LogicLevel | null {
+  if (overrideLevel !== undefined) {
+    return overrideLevel;
+  }
+  if (
+    nodeId === undefined ||
+    nodeId < 0 ||
+    nodeId >= activeNodeCount ||
+    nodeId >= nodeStates.length
+  ) {
+    return null;
+  }
+  return ((nodeStates[nodeId] ?? 0) & 1) === 1 ? 1 : 0;
+}
+
+export interface WireVisualState {
+  readonly coreTint: number;
+  readonly coreAlpha: number;
+  readonly coreWidthPx: number;
+  readonly glowVisible: boolean;
+  readonly glowTint: number;
+  readonly glowAlpha: number;
+  readonly glowWidthPx: number;
+}
+
+export function resolveWireVisualState(
+  nodeId: NodeId | undefined,
+  nodeStates: Uint8Array,
+  activeNodeCount: number,
+  isSelected: boolean,
+  isHovered: boolean,
+  isConflicted: boolean,
+  zoom: number,
+): WireVisualState {
+  const level = resolveSignalLevel(nodeId, nodeStates, activeNodeCount);
+  const baseWidth = isConflicted
+    ? RENDERER_METRICS.wireContentionStrokePx
+    : isSelected || level === 1
+      ? RENDERER_METRICS.wireHighStrokePx
+      : RENDERER_METRICS.wireLowStrokePx;
+
+  const coreWidthPx = getClampedWireWorldWidth(baseWidth, zoom);
+
+  let coreTint: number;
+  let coreAlpha: number = RENDERER_ALPHAS.opaque;
+  if (isConflicted) {
+    coreTint = RENDERER_COLORS.dangerBright;
+  } else if (isSelected) {
+    coreTint = RENDERER_COLORS.wireSelectedCore;
+  } else if (isHovered) {
+    coreTint = RENDERER_COLORS.wireHover;
+    coreAlpha = RENDERER_ALPHAS.wireHoverCore;
+  } else if (level === 1) {
+    coreTint = RENDERER_COLORS.signalHigh;
+  } else {
+    coreTint = RENDERER_COLORS.signalLow;
+  }
+
+  let glowVisible = false;
+  let glowTint: number = RENDERER_COLORS.wireSelectedGlow;
+  let glowAlpha: number = RENDERER_ALPHAS.wireSelectedGlow;
+  let glowWidthPx = getClampedWireWorldWidth(RENDERER_METRICS.wireSelectedGlowPx, zoom);
+
+  if (isSelected) {
+    glowVisible = true;
+    glowTint = RENDERER_COLORS.wireSelectedGlow;
+    glowAlpha = RENDERER_ALPHAS.wireSelectedGlow;
+    glowWidthPx = getClampedWireWorldWidth(RENDERER_METRICS.wireSelectedGlowPx, zoom);
+  } else if (isHovered) {
+    glowVisible = true;
+    glowTint = RENDERER_COLORS.wireHover;
+    glowAlpha = RENDERER_ALPHAS.wireHoverHalo;
+    glowWidthPx = getClampedWireWorldWidth(RENDERER_METRICS.wireHoverHaloPx, zoom);
+  }
+
+  return {
+    coreTint,
+    coreAlpha,
+    coreWidthPx,
+    glowVisible,
+    glowTint,
+    glowAlpha,
+    glowWidthPx,
+  };
+}
+
+export function diffIdKeys<K>(
+  existingKeys: Iterable<K>,
+  nextKeys: Iterable<K>,
+): { readonly toRemove: K[]; readonly nextSet: Set<K> } {
+  const nextSet = new Set<K>(nextKeys);
+  const toRemove: K[] = [];
+  for (const key of existingKeys) {
+    if (!nextSet.has(key)) {
+      toRemove.push(key);
+    }
+  }
+  return { toRemove, nextSet };
+}
+
+function drawDashedLine(
+  gfx: Graphics,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  dashLen: number,
+  gapLen: number,
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const totalLen = Math.hypot(dx, dy);
+  if (totalLen === 0) {
+    return;
+  }
+  const ux = dx / totalLen;
+  const uy = dy / totalLen;
+  let cursor = 0;
+  while (cursor < totalLen) {
+    const segEnd = Math.min(totalLen, cursor + dashLen);
+    gfx.moveTo(x1 + ux * cursor, y1 + uy * cursor);
+    gfx.lineTo(x1 + ux * segEnd, y1 + uy * segEnd);
+    cursor = segEnd + gapLen;
+  }
+}
+
+function drawDashedRect(
+  gfx: Graphics,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  dashLen: number,
+  gapLen: number,
+): void {
+  drawDashedLine(gfx, x, y, x + w, y, dashLen, gapLen);
+  drawDashedLine(gfx, x + w, y, x + w, y + h, dashLen, gapLen);
+  drawDashedLine(gfx, x + w, y + h, x, y + h, dashLen, gapLen);
+  drawDashedLine(gfx, x, y + h, x, y, dashLen, gapLen);
+}
+
+interface SceneWireEntry {
+  readonly id: WireId;
+  readonly signature: string;
+  readonly wire: WireSegment;
+  readonly isHorizontal: boolean;
+  readonly lengthPx: number;
+  readonly bounds: WorldRect;
+  nodeId: NodeId | undefined;
+  isSelected: boolean;
+  isHovered: boolean;
+  isConflicted: boolean;
+  readonly container: Container;
+  readonly glowGfx: Graphics;
+  readonly coreGfx: Graphics;
+}
+
+interface SceneJunctionEntry {
+  readonly key: string;
+  readonly x: number;
+  readonly y: number;
+  readonly bounds: WorldRect;
+  nodeId: NodeId | undefined;
+  isContended: boolean;
+  readonly dotGfx: Graphics;
+}
+
+interface ScenePinEntry {
+  readonly pinName: string;
+  readonly direction: 'input' | 'output';
+  readonly nodeId: NodeId | undefined;
+  readonly stubGfx: Graphics;
+  readonly dotContainer: Container;
+  readonly dotFillGfx: Graphics;
+  readonly dotRingGfx: Graphics;
+}
+
+interface SceneComponentEntry {
+  readonly id: ComponentId;
+  readonly typeId: string;
+  readonly signature: string;
+  readonly baseX: number;
+  readonly baseY: number;
+  readonly bounds: WorldRect;
+  readonly isSelected: boolean;
+  readonly hasError: boolean;
+  readonly outerContainer: Container;
+  readonly bodyContainer: Container;
+  readonly labelContainer: Container;
+  readonly primaryLabelText: Text | null;
+  readonly primaryLabelIsWarning: boolean;
+  readonly warningPillGfx: Graphics | null;
+  readonly microLabelTexts: readonly Text[];
+  readonly pinEntries: readonly ScenePinEntry[];
+  readonly ledLensGfx: Graphics | null;
+  readonly ledSpecularGfx: Graphics | null;
+  readonly ledHaloSprite: Sprite | null;
+  readonly ledLitHex: number;
+  readonly ledUnlitHex: number;
+  readonly switchThumbGfx: Graphics | null;
+  readonly switchBorderGfx: Graphics | null;
+  readonly defaultSwitchState: LogicLevel;
+  readonly buttonCapGfx: Graphics | null;
+  readonly buttonZoneGfx: Graphics | null;
+  readonly clockWaveGfx: Graphics | null;
+  readonly portOutlineGfx: Graphics | null;
+}
+
+export interface SceneSyncInput {
+  readonly components: readonly PlacedComponent[];
+  readonly wires: readonly WireSegment[];
+  readonly customIcs: CustomIcRegistry;
+  readonly selectedComponentIds: readonly ComponentId[];
+  readonly selectedWireIds: readonly WireId[];
+  readonly compileDiagnostics: readonly CompilerDiagnostic[];
+  readonly componentNodes: ReadonlyMap<ComponentId, Readonly<Record<string, NodeId>>>;
+  readonly wireNodes: ReadonlyMap<WireId, NodeId>;
+  readonly junctionPoints: readonly {
+    readonly x: number;
+    readonly y: number;
+    readonly nodeId: NodeId;
+  }[];
+  readonly gridVisible: boolean;
+}
+
+export class SchematicScene {
+  readonly stage: Container;
+  readonly gridLayer: Container;
+  readonly worldContainer: Container;
+  readonly wireLayer: Container;
+  readonly junctionLayer: Container;
+  readonly componentLayer: Container;
+  readonly labelLayer: Container;
+  readonly overlayLayer: Container;
+
+  private readonly assets: RendererAssets;
+  private readonly gridMinorDots: TilingSprite;
+  private readonly gridMajorLines: Graphics;
+  private readonly contentionContainer: Container;
+  private readonly contentionLinesGfx: Graphics;
+  private readonly contentionDotsGfx: Graphics;
+  private readonly contentionPillsContainer: Container;
+  private readonly selectionOverlayGfx: Graphics;
+  private readonly selectionHandlesContainer: Container;
+  private readonly selectionHandlePool: Graphics[] = [];
+  private readonly interactiveOverlayGfx: Graphics;
+
+  private readonly wireMap = new Map<WireId, SceneWireEntry>();
+  private wireList: SceneWireEntry[] = [];
+  private readonly junctionMap = new Map<string, SceneJunctionEntry>();
+  private junctionList: SceneJunctionEntry[] = [];
+  private readonly componentMap = new Map<ComponentId, SceneComponentEntry>();
+  private componentList: SceneComponentEntry[] = [];
+  private readonly contentionOwnedPillGfx: Graphics[] = [];
+
+  private camera: CameraState = { panX: 48, panY: 72, zoom: 1 };
+  private viewport: ViewportSize = { width: 800, height: 600 };
+  private gridVisible = true;
+  private lastGridKey = '';
+  private lastDiagnosticsKey = '';
+  private lastSyncInput: SceneSyncInput | null = null;
+  private lastInteraction: InteractionSnapshot | null = null;
+  private conflictedWireIds = new Set<WireId>();
+  private conflictedNodeIds = new Set<NodeId>();
+  private erroredComponentIds = new Set<ComponentId>();
+  private hoveredWireId: WireId | null = null;
+  private hoveredComponentId: ComponentId | null = null;
+  private hoveredPinKey: string | null = null;
+  private snapPinKey: string | null = null;
+  private destroyed = false;
+
+  constructor(stage: Container, assets: RendererAssets) {
+    this.stage = stage;
+    this.assets = assets;
+
+    this.gridLayer = new Container();
+    this.gridMinorDots = new TilingSprite({
+      texture: assets.gridDotTexture,
+      width: 800,
+      height: 600,
+    });
+    this.gridMinorDots.tint = RENDERER_COLORS.gridMinorDot;
+    this.gridMajorLines = new Graphics();
+    this.gridLayer.addChild(this.gridMinorDots, this.gridMajorLines);
+
+    this.worldContainer = new Container();
+    this.wireLayer = new Container();
+    this.junctionLayer = new Container();
+    this.componentLayer = new Container();
+    this.labelLayer = new Container();
+    this.overlayLayer = new Container();
+
+    this.contentionContainer = new Container();
+    this.contentionLinesGfx = new Graphics();
+    this.contentionDotsGfx = new Graphics();
+    this.contentionPillsContainer = new Container();
+    this.contentionContainer.addChild(
+      this.contentionLinesGfx,
+      this.contentionDotsGfx,
+      this.contentionPillsContainer,
+    );
+
+    this.selectionOverlayGfx = new Graphics();
+    this.selectionHandlesContainer = new Container();
+    this.interactiveOverlayGfx = new Graphics();
+
+    this.overlayLayer.addChild(
+      this.contentionContainer,
+      this.selectionOverlayGfx,
+      this.selectionHandlesContainer,
+      this.interactiveOverlayGfx,
+    );
+
+    this.worldContainer.addChild(
+      this.wireLayer,
+      this.junctionLayer,
+      this.componentLayer,
+      this.labelLayer,
+      this.overlayLayer,
+    );
+
+    this.stage.addChild(this.gridLayer, this.worldContainer);
+    this.updateCameraTransform();
+  }
+
+  getWireCount(): number {
+    return this.wireList.length;
+  }
+
+  getComponentCount(): number {
+    return this.componentList.length;
+  }
+
+  getJunctionCount(): number {
+    return this.junctionList.length;
+  }
+
+  setCamera(camera: CameraState, viewport: ViewportSize): void {
+    if (this.destroyed) return;
+    this.camera = camera;
+    this.viewport = viewport;
+    this.updateCameraTransform();
+    this.refreshSelectionAndHoverOverlay();
+  }
+
+  syncState(input: SceneSyncInput): void {
+    if (this.destroyed) return;
+    this.lastSyncInput = input;
+    const prevGridVisible = this.gridVisible;
+    this.gridVisible = input.gridVisible;
+    if (prevGridVisible !== this.gridVisible) {
+      this.updateGridLayer();
+    }
+
+    const selectedCompSet = new Set<ComponentId>(input.selectedComponentIds);
+    const selectedWireSet = new Set<WireId>(input.selectedWireIds);
+
+    // Collect diagnostics / contention metadata
+    this.conflictedWireIds = new Set<WireId>();
+    this.conflictedNodeIds = new Set<NodeId>();
+    this.erroredComponentIds = new Set<ComponentId>();
+    for (const diag of input.compileDiagnostics) {
+      if (diag.componentId !== undefined) {
+        this.erroredComponentIds.add(diag.componentId);
+      }
+      if (diag.secondaryComponentId !== undefined) {
+        this.erroredComponentIds.add(diag.secondaryComponentId);
+      }
+      if (diag.code === 'MULTI_DRIVER_CONTENTION') {
+        if (diag.nodeId !== undefined) {
+          this.conflictedNodeIds.add(diag.nodeId);
+        }
+        if (diag.conflictedWireIds !== undefined) {
+          for (const wid of diag.conflictedWireIds) {
+            this.conflictedWireIds.add(wid);
+          }
+        }
+      }
+    }
+
+    this.reconcileWires(input.wires, input.wireNodes, selectedWireSet);
+    this.reconcileJunctions(input.junctionPoints);
+    this.reconcileComponents(input, selectedCompSet);
+    this.reconcileContentionOverlay(input);
+    this.applyLodVisibility();
+    this.refreshSelectionAndHoverOverlay();
+  }
+
+  syncInteraction(snapshot: InteractionSnapshot): void {
+    if (this.destroyed) return;
+    const prevHoveredWire = this.hoveredWireId;
+    const prevHoveredComp = this.hoveredComponentId;
+    const prevHoveredPin = this.hoveredPinKey;
+    const prevSnapPin = this.snapPinKey;
+
+    this.lastInteraction = snapshot;
+    this.hoveredWireId = snapshot.hover.kind === 'wire' ? (snapshot.hover.wireId ?? null) : null;
+    this.hoveredComponentId =
+      snapshot.hover.kind === 'component' || snapshot.hover.kind === 'inner-actuator'
+        ? (snapshot.hover.componentId ?? null)
+        : null;
+    this.hoveredPinKey =
+      snapshot.hover.kind === 'pin' && snapshot.hover.componentId !== undefined
+        ? `${snapshot.hover.componentId}:${snapshot.hover.pinName ?? ''}`
+        : null;
+    this.snapPinKey =
+      snapshot.wiringPreview?.snapTarget.kind === 'pin'
+        ? `${snapshot.wiringPreview.snapTarget.componentId}:${snapshot.wiringPreview.snapTarget.pinName}`
+        : null;
+
+    for (const w of this.wireList) {
+      w.isHovered = w.id === this.hoveredWireId;
+    }
+
+    if (
+      prevHoveredWire !== this.hoveredWireId ||
+      prevHoveredComp !== this.hoveredComponentId ||
+      prevHoveredPin !== this.hoveredPinKey ||
+      prevSnapPin !== this.snapPinKey
+    ) {
+      this.applyLodVisibility();
+    }
+
+    this.applyDragPreviewTransforms(snapshot.dragPreview);
+    this.refreshSelectionAndHoverOverlay();
+    this.refreshInteractiveOverlay(snapshot);
+  }
+
+  /**
+   * Zero-allocation 60fps per-frame signal update (`ARCH-005`, `REQ-REND-001`, `REQ-REND-005`).
+   * Mutates only `.tint`, `.alpha`, `.visible`, `.x`, and `.scale` on pre-allocated objects.
+   */
+  updateLiveSignals(
+    nodeStates: Uint8Array,
+    activeNodeCount: number,
+    heldButtons: ReadonlySet<ComponentId>,
+    getPendingSwitchLevel: (id: ComponentId) => LogicLevel | undefined,
+  ): void {
+    if (this.destroyed) return;
+
+    const zoom = this.camera.zoom;
+    const x0 = -this.camera.panX / zoom;
+    const y0 = -this.camera.panY / zoom;
+    const x1 = (this.viewport.width - this.camera.panX) / zoom;
+    const y1 = (this.viewport.height - this.camera.panY) / zoom;
+    const vMinX = (x0 < x1 ? x0 : x1) - 48;
+    const vMinY = (y0 < y1 ? y0 : y1) - 48;
+    const vMaxX = (x0 > x1 ? x0 : x1) + 48;
+    const vMaxY = (y0 > y1 ? y0 : y1) + 48;
+
+    const minWireScreen = RENDERER_STROKES.wireMinScreenWidthPx / zoom;
+    const wireLowW =
+      RENDERER_METRICS.wireLowStrokePx > minWireScreen
+        ? RENDERER_METRICS.wireLowStrokePx
+        : minWireScreen;
+    const wireHighW =
+      RENDERER_METRICS.wireHighStrokePx > minWireScreen
+        ? RENDERER_METRICS.wireHighStrokePx
+        : minWireScreen;
+    const wireSelGlowW =
+      RENDERER_METRICS.wireSelectedGlowPx > minWireScreen
+        ? RENDERER_METRICS.wireSelectedGlowPx
+        : minWireScreen;
+    const wireHoverGlowW =
+      RENDERER_METRICS.wireHoverHaloPx > minWireScreen
+        ? RENDERER_METRICS.wireHoverHaloPx
+        : minWireScreen;
+    const wireContendW =
+      RENDERER_METRICS.wireContentionStrokePx > minWireScreen
+        ? RENDERER_METRICS.wireContentionStrokePx
+        : minWireScreen;
+
+    // 1. Wires
+    const wires = this.wireList;
+    for (let i = 0; i < wires.length; i++) {
+      const w = wires[i];
+      if (w === undefined) continue;
+      if (
+        w.bounds.maxX < vMinX ||
+        w.bounds.minX > vMaxX ||
+        w.bounds.maxY < vMinY ||
+        w.bounds.minY > vMaxY
+      ) {
+        continue;
+      }
+
+      const nid = w.nodeId;
+      const isHigh =
+        nid !== undefined && nid >= 0 && nid < activeNodeCount && nid < nodeStates.length
+          ? ((nodeStates[nid] ?? 0) & 1) === 1
+          : false;
+
+      let thickness = isHigh ? wireHighW : wireLowW;
+      if (w.isConflicted) {
+        thickness = wireContendW;
+        w.coreGfx.tint = RENDERER_COLORS.dangerBright;
+        w.coreGfx.alpha = RENDERER_ALPHAS.opaque;
+      } else if (w.isSelected) {
+        thickness = wireHighW;
+        w.coreGfx.tint = RENDERER_COLORS.wireSelectedCore;
+        w.coreGfx.alpha = RENDERER_ALPHAS.opaque;
+      } else if (w.isHovered) {
+        w.coreGfx.tint = RENDERER_COLORS.wireHover;
+        w.coreGfx.alpha = RENDERER_ALPHAS.wireHoverCore;
+      } else if (isHigh) {
+        w.coreGfx.tint = RENDERER_COLORS.signalHigh;
+        w.coreGfx.alpha = RENDERER_ALPHAS.opaque;
+      } else {
+        w.coreGfx.tint = RENDERER_COLORS.signalLow;
+        w.coreGfx.alpha = RENDERER_ALPHAS.opaque;
+      }
+
+      const coreSpan = w.lengthPx + thickness;
+      if (w.isHorizontal) {
+        w.coreGfx.scale.set(coreSpan, thickness);
+      } else {
+        w.coreGfx.scale.set(thickness, coreSpan);
+      }
+
+      if (w.isSelected) {
+        w.glowGfx.visible = true;
+        w.glowGfx.tint = RENDERER_COLORS.wireSelectedGlow;
+        w.glowGfx.alpha = RENDERER_ALPHAS.wireSelectedGlow;
+        const glowSpan = w.lengthPx + wireSelGlowW;
+        if (w.isHorizontal) {
+          w.glowGfx.scale.set(glowSpan, wireSelGlowW);
+        } else {
+          w.glowGfx.scale.set(wireSelGlowW, glowSpan);
+        }
+      } else if (w.isHovered) {
+        w.glowGfx.visible = true;
+        w.glowGfx.tint = RENDERER_COLORS.wireHover;
+        w.glowGfx.alpha = RENDERER_ALPHAS.wireHoverHalo;
+        const glowSpan = w.lengthPx + wireHoverGlowW;
+        if (w.isHorizontal) {
+          w.glowGfx.scale.set(glowSpan, wireHoverGlowW);
+        } else {
+          w.glowGfx.scale.set(wireHoverGlowW, glowSpan);
+        }
+      } else {
+        w.glowGfx.visible = false;
+      }
+    }
+
+    // 2. Junction dots
+    const junctions = this.junctionList;
+    for (let i = 0; i < junctions.length; i++) {
+      const j = junctions[i];
+      if (j === undefined) continue;
+      if (
+        j.bounds.maxX < vMinX ||
+        j.bounds.minX > vMaxX ||
+        j.bounds.maxY < vMinY ||
+        j.bounds.minY > vMaxY
+      ) {
+        continue;
+      }
+      if (j.isContended) {
+        j.dotGfx.tint = RENDERER_COLORS.dangerBright;
+      } else {
+        const nid = j.nodeId;
+        const isHigh =
+          nid !== undefined && nid >= 0 && nid < activeNodeCount && nid < nodeStates.length
+            ? ((nodeStates[nid] ?? 0) & 1) === 1
+            : false;
+        j.dotGfx.tint = isHigh ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.signalLow;
+      }
+    }
+
+    // 3. Components (pins, LEDs, switches, buttons, clocks)
+    const comps = this.componentList;
+    for (let i = 0; i < comps.length; i++) {
+      const c = comps[i];
+      if (c === undefined) continue;
+      if (
+        c.bounds.maxX < vMinX ||
+        c.bounds.minX > vMaxX ||
+        c.bounds.maxY < vMinY ||
+        c.bounds.minY > vMaxY
+      ) {
+        continue;
+      }
+
+      let primaryLevel = -1; // -1 = uncompiled, 0 = low, 1 = high
+      if (c.typeId === 'io_button' && heldButtons.has(c.id)) {
+        primaryLevel = 1;
+      } else if (c.typeId === 'io_switch') {
+        const pending = getPendingSwitchLevel(c.id);
+        if (pending !== undefined) {
+          primaryLevel = pending;
+        }
+      }
+
+      const pins = c.pinEntries;
+      for (let p = 0; p < pins.length; p++) {
+        const pin = pins[p];
+        if (pin === undefined) continue;
+
+        let pinLevel = -1;
+        if (
+          primaryLevel !== -1 &&
+          (c.typeId === 'io_button' || c.typeId === 'io_switch') &&
+          pin.direction === 'output'
+        ) {
+          pinLevel = primaryLevel;
+        } else {
+          const nid = pin.nodeId;
+          if (nid !== undefined && nid >= 0 && nid < activeNodeCount && nid < nodeStates.length) {
+            pinLevel = (nodeStates[nid] ?? 0) & 1;
+          }
+        }
+
+        if (p === 0 && primaryLevel === -1) {
+          primaryLevel = pinLevel;
+        }
+
+        if (pinLevel === 1) {
+          pin.stubGfx.tint = RENDERER_COLORS.signalHigh;
+          pin.dotFillGfx.tint = RENDERER_COLORS.signalHigh;
+          pin.dotRingGfx.tint = RENDERER_COLORS.pinHighRing;
+        } else if (pinLevel === 0) {
+          pin.stubGfx.tint = RENDERER_COLORS.signalLow;
+          pin.dotFillGfx.tint = RENDERER_COLORS.pinLowFill;
+          pin.dotRingGfx.tint = RENDERER_COLORS.signalLow;
+        } else {
+          pin.stubGfx.tint = RENDERER_COLORS.pinUnconnected;
+          pin.dotFillGfx.tint = RENDERER_COLORS.pinUnconnectedFill;
+          pin.dotRingGfx.tint = RENDERER_COLORS.pinUnconnected;
+        }
+      }
+
+      const isLit =
+        primaryLevel === -1 && c.typeId === 'io_switch'
+          ? c.defaultSwitchState === 1
+          : primaryLevel === 1;
+
+      if (c.ledLensGfx !== null) {
+        c.ledLensGfx.tint = isLit ? c.ledLitHex : c.ledUnlitHex;
+        if (c.ledSpecularGfx !== null) {
+          c.ledSpecularGfx.alpha = isLit
+            ? RENDERER_ALPHAS.ledSpecularLit
+            : RENDERER_ALPHAS.ledSpecularUnlit;
+        }
+        if (c.ledHaloSprite !== null) {
+          c.ledHaloSprite.tint = c.ledLitHex;
+          c.ledHaloSprite.alpha = isLit ? RENDERER_ALPHAS.ledHaloLit : RENDERER_ALPHAS.ledHaloUnlit;
+          c.ledHaloSprite.visible = isLit;
+        }
+      } else if (c.switchThumbGfx !== null) {
+        c.switchThumbGfx.x = isLit ? 28 : 16;
+        c.switchThumbGfx.tint = isLit
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.labelSecondary;
+        if (c.switchBorderGfx !== null) {
+          c.switchBorderGfx.tint = isLit
+            ? RENDERER_COLORS.actuatorActiveStroke
+            : RENDERER_COLORS.actuatorIdleStroke;
+        }
+      } else if (c.buttonCapGfx !== null) {
+        c.buttonCapGfx.tint = isLit
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.actuatorIdleStroke;
+        c.buttonCapGfx.scale.set(isLit ? 0.9 : 1.0);
+        if (c.buttonZoneGfx !== null) {
+          c.buttonZoneGfx.tint = isLit
+            ? RENDERER_COLORS.actuatorActiveStroke
+            : RENDERER_COLORS.actuatorIdleStroke;
+        }
+      } else if (c.clockWaveGfx !== null) {
+        c.clockWaveGfx.tint = isLit ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.signalLow;
+      }
+    }
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+
+    for (const pillGfx of this.contentionOwnedPillGfx) {
+      if (!pillGfx.destroyed) {
+        pillGfx.destroy({ context: true });
+      }
+    }
+    this.contentionOwnedPillGfx.length = 0;
+
+    for (const c of this.componentList) {
+      if (c.warningPillGfx !== null && !c.warningPillGfx.destroyed) {
+        c.warningPillGfx.destroy({ context: true });
+      }
+    }
+
+    this.gridMajorLines.destroy({ context: true });
+    this.contentionLinesGfx.destroy({ context: true });
+    this.contentionDotsGfx.destroy({ context: true });
+    this.selectionOverlayGfx.destroy({ context: true });
+    this.interactiveOverlayGfx.destroy({ context: true });
+
+    this.gridLayer.destroy({ children: true });
+    this.worldContainer.destroy({ children: true });
+
+    this.wireMap.clear();
+    this.wireList = [];
+    this.junctionMap.clear();
+    this.junctionList = [];
+    this.componentMap.clear();
+    this.componentList = [];
+    this.selectionHandlePool.length = 0;
+  }
+
+  private updateCameraTransform(): void {
+    this.worldContainer.position.set(this.camera.panX, this.camera.panY);
+    this.worldContainer.scale.set(this.camera.zoom);
+    this.updateGridLayer();
+    this.applyLodVisibility();
+  }
+
+  private updateGridLayer(): void {
+    const lod = computeGridLod(this.camera.zoom, this.gridVisible);
+    const width = Math.max(1, this.viewport.width);
+    const height = Math.max(1, this.viewport.height);
+
+    this.gridLayer.visible = lod.showGrid;
+    this.gridMinorDots.visible = lod.showMinorDots;
+    this.gridMinorDots.alpha = lod.minorDotAlpha;
+    this.gridMinorDots.width = width;
+    this.gridMinorDots.height = height;
+    const tileHalfOffset = (UNIT_PX / 2) * this.camera.zoom;
+    this.gridMinorDots.tilePosition.set(
+      this.camera.panX - tileHalfOffset,
+      this.camera.panY - tileHalfOffset,
+    );
+    this.gridMinorDots.tileScale.set(this.camera.zoom, this.camera.zoom);
+
+    const gridKey = `${this.gridVisible}:${this.camera.panX}:${this.camera.panY}:${this.camera.zoom}:${width}:${height}`;
+    if (gridKey === this.lastGridKey) {
+      return;
+    }
+    this.lastGridKey = gridKey;
+
+    this.gridMajorLines.clear();
+    if (!lod.showMajorLines) {
+      return;
+    }
+
+    const majorStepUnits = 5;
+    const majorStepWorld = majorStepUnits * UNIT_PX;
+    const viewBounds = getViewportWorldBounds(this.camera, this.viewport, majorStepWorld);
+    const startMajorX = Math.floor(viewBounds.minX / majorStepWorld) * majorStepWorld;
+    const endMajorX = Math.ceil(viewBounds.maxX / majorStepWorld) * majorStepWorld;
+    const startMajorY = Math.floor(viewBounds.minY / majorStepWorld) * majorStepWorld;
+    const endMajorY = Math.ceil(viewBounds.maxY / majorStepWorld) * majorStepWorld;
+
+    for (let wx = startMajorX; wx <= endMajorX; wx += majorStepWorld) {
+      const sx = Math.round(worldToScreen(wx, 0, this.camera).x) + 0.5;
+      this.gridMajorLines.moveTo(sx, 0).lineTo(sx, height);
+    }
+    for (let wy = startMajorY; wy <= endMajorY; wy += majorStepWorld) {
+      const sy = Math.round(worldToScreen(0, wy, this.camera).y) + 0.5;
+      this.gridMajorLines.moveTo(0, sy).lineTo(width, sy);
+    }
+    this.gridMajorLines.stroke({
+      width: RENDERER_METRICS.gridMajorLineWidthPx,
+      color: RENDERER_COLORS.gridMajorLine,
+      alpha: lod.majorLineAlpha,
+    });
+  }
+
+  private applyLodVisibility(): void {
+    const lod = computeGridLod(this.camera.zoom, this.gridVisible);
+
+    for (const c of this.componentList) {
+      if (c.primaryLabelText !== null) {
+        c.primaryLabelText.visible =
+          c.primaryLabelIsWarning || lod.showUnselectedPrimaryLabels || c.isSelected || c.hasError;
+      }
+      for (const m of c.microLabelTexts) {
+        m.visible = lod.showMicroLabels;
+      }
+      for (const p of c.pinEntries) {
+        const pinKey = `${c.id}:${p.pinName}`;
+        p.dotContainer.visible =
+          lod.showPinDots || pinKey === this.hoveredPinKey || pinKey === this.snapPinKey;
+      }
+    }
+
+    this.contentionPillsContainer.visible = lod.showMicroLabels;
+  }
+
+  private reconcileWires(
+    wires: readonly WireSegment[],
+    wireNodes: ReadonlyMap<WireId, NodeId>,
+    selectedWireSet: ReadonlySet<WireId>,
+  ): void {
+    const nextIds = wires.map((w) => w.id);
+    const { toRemove } = diffIdKeys(this.wireMap.keys(), nextIds);
+    for (const id of toRemove) {
+      const entry = this.wireMap.get(id);
+      if (entry !== undefined) {
+        this.wireLayer.removeChild(entry.container);
+        entry.container.destroy({ children: true });
+        this.wireMap.delete(id);
+      }
+    }
+
+    const nextList: SceneWireEntry[] = [];
+    for (const wire of wires) {
+      const nodeId = wireNodes.get(wire.id);
+      const isSelected = selectedWireSet.has(wire.id);
+      const isConflicted = this.conflictedWireIds.has(wire.id);
+      const isHovered = wire.id === this.hoveredWireId;
+      const sig = `${wire.x1},${wire.y1},${wire.x2},${wire.y2}`;
+
+      const existing = this.wireMap.get(wire.id);
+      if (existing !== undefined && existing.signature === sig) {
+        existing.nodeId = nodeId;
+        existing.isSelected = isSelected;
+        existing.isConflicted = isConflicted;
+        existing.isHovered = isHovered;
+        nextList.push(existing);
+        continue;
+      }
+
+      if (existing !== undefined) {
+        this.wireLayer.removeChild(existing.container);
+        existing.container.destroy({ children: true });
+        this.wireMap.delete(wire.id);
+      }
+
+      const x1Px = wire.x1 * UNIT_PX;
+      const y1Px = wire.y1 * UNIT_PX;
+      const x2Px = wire.x2 * UNIT_PX;
+      const y2Px = wire.y2 * UNIT_PX;
+      const isHorizontal = wire.y1 === wire.y2;
+      const lengthPx = isHorizontal ? Math.abs(x2Px - x1Px) : Math.abs(y2Px - y1Px);
+      const midX = (x1Px + x2Px) / 2;
+      const midY = (y1Px + y2Px) / 2;
+
+      const container = new Container();
+      container.position.set(midX, midY);
+
+      const glowGfx = new Graphics(this.assets.unitWireContext);
+      glowGfx.visible = false;
+      const coreGfx = new Graphics(this.assets.unitWireContext);
+      coreGfx.tint = RENDERER_COLORS.signalLow;
+      if (isHorizontal) {
+        coreGfx.scale.set(
+          lengthPx + RENDERER_METRICS.wireLowStrokePx,
+          RENDERER_METRICS.wireLowStrokePx,
+        );
+      } else {
+        coreGfx.scale.set(
+          RENDERER_METRICS.wireLowStrokePx,
+          lengthPx + RENDERER_METRICS.wireLowStrokePx,
+        );
+      }
+
+      container.addChild(glowGfx, coreGfx);
+      this.wireLayer.addChild(container);
+
+      const entry: SceneWireEntry = {
+        id: wire.id,
+        signature: sig,
+        wire,
+        isHorizontal,
+        lengthPx,
+        bounds: {
+          minX: Math.min(x1Px, x2Px) - 6,
+          minY: Math.min(y1Px, y2Px) - 6,
+          maxX: Math.max(x1Px, x2Px) + 6,
+          maxY: Math.max(y1Px, y2Px) + 6,
+        },
+        nodeId,
+        isSelected,
+        isHovered,
+        isConflicted,
+        container,
+        glowGfx,
+        coreGfx,
+      };
+      this.wireMap.set(wire.id, entry);
+      nextList.push(entry);
+    }
+
+    this.wireList = nextList;
+  }
+
+  private reconcileJunctions(
+    junctionPoints: readonly { readonly x: number; readonly y: number; readonly nodeId: NodeId }[],
+  ): void {
+    const keys = junctionPoints.map((j) => `${j.x},${j.y}`);
+    const { toRemove } = diffIdKeys(this.junctionMap.keys(), keys);
+    for (const key of toRemove) {
+      const entry = this.junctionMap.get(key);
+      if (entry !== undefined) {
+        this.junctionLayer.removeChild(entry.dotGfx);
+        entry.dotGfx.destroy({ children: true });
+        this.junctionMap.delete(key);
+      }
+    }
+
+    const nextList: SceneJunctionEntry[] = [];
+    for (const jp of junctionPoints) {
+      const key = `${jp.x},${jp.y}`;
+      const isContended = this.conflictedNodeIds.has(jp.nodeId);
+      const existing = this.junctionMap.get(key);
+      if (existing !== undefined) {
+        existing.nodeId = jp.nodeId;
+        existing.isContended = isContended;
+        nextList.push(existing);
+        continue;
+      }
+
+      const wx = jp.x * UNIT_PX;
+      const wy = jp.y * UNIT_PX;
+      const r = RENDERER_METRICS.junctionDotRadiusPx;
+      const dotGfx = new Graphics(this.assets.junctionDotContext);
+      dotGfx.position.set(wx, wy);
+      dotGfx.tint = RENDERER_COLORS.signalLow;
+      this.junctionLayer.addChild(dotGfx);
+
+      const entry: SceneJunctionEntry = {
+        key,
+        x: jp.x,
+        y: jp.y,
+        bounds: { minX: wx - r, minY: wy - r, maxX: wx + r, maxY: wy + r },
+        nodeId: jp.nodeId,
+        isContended,
+        dotGfx,
+      };
+      this.junctionMap.set(key, entry);
+      nextList.push(entry);
+    }
+
+    this.junctionList = nextList;
+  }
+
+  private reconcileComponents(
+    input: SceneSyncInput,
+    selectedCompSet: ReadonlySet<ComponentId>,
+  ): void {
+    const nextIds = input.components.map((c) => c.id);
+    const { toRemove } = diffIdKeys(this.componentMap.keys(), nextIds);
+    for (const id of toRemove) {
+      const entry = this.componentMap.get(id);
+      if (entry !== undefined) {
+        this.removeComponentEntry(entry);
+        this.componentMap.delete(id);
+      }
+    }
+
+    const nextList: SceneComponentEntry[] = [];
+    for (const comp of input.components) {
+      const isSelected = selectedCompSet.has(comp.id);
+      const hasError = this.erroredComponentIds.has(comp.id);
+      const pinNodes = input.componentNodes.get(comp.id);
+      const customDef = isCustomComponentTypeId(comp.typeId)
+        ? input.customIcs.get(comp.typeId)
+        : undefined;
+      const customFp =
+        customDef === undefined
+          ? ''
+          : `${customDef.name}:${customDef.inputs.map((p) => p.name).join(',')}:${customDef.outputs.map((p) => p.name).join(',')}`;
+      const pinSig =
+        pinNodes === undefined
+          ? ''
+          : Object.entries(pinNodes)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([k, v]) => `${k}=${v}`)
+              .join(',');
+      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${isSelected}|${hasError}|${customFp}|${pinSig}`;
+
+      const existing = this.componentMap.get(comp.id);
+      if (existing !== undefined && existing.signature === sig) {
+        nextList.push(existing);
+        continue;
+      }
+
+      if (existing !== undefined) {
+        this.removeComponentEntry(existing);
+        this.componentMap.delete(comp.id);
+      }
+
+      const created = this.buildComponentEntry(
+        comp,
+        sig,
+        isSelected,
+        hasError,
+        pinNodes,
+        input.customIcs,
+      );
+      this.componentMap.set(comp.id, created);
+      nextList.push(created);
+    }
+
+    this.componentList = nextList;
+  }
+
+  private removeComponentEntry(entry: SceneComponentEntry): void {
+    this.componentLayer.removeChild(entry.outerContainer);
+    this.labelLayer.removeChild(entry.labelContainer);
+    if (entry.warningPillGfx !== null && !entry.warningPillGfx.destroyed) {
+      entry.warningPillGfx.destroy({ context: true });
+    }
+    entry.outerContainer.destroy({ children: true });
+    entry.labelContainer.destroy({ children: true });
+  }
+
+  private buildComponentEntry(
+    comp: PlacedComponent,
+    signature: string,
+    isSelected: boolean,
+    hasError: boolean,
+    pinNodes: Readonly<Record<string, NodeId>> | undefined,
+    customIcs: CustomIcRegistry,
+  ): SceneComponentEntry {
+    const desc = getComponentDescriptor(comp.typeId, customIcs);
+    const baseW = desc?.gridWidth ?? 2;
+    const baseH = desc?.gridHeight ?? 2;
+    const baseX = comp.x * UNIT_PX;
+    const baseY = comp.y * UNIT_PX;
+    const bounds = getComponentWorldBounds(comp, customIcs);
+
+    const outerContainer = new Container();
+    outerContainer.position.set(baseX, baseY);
+
+    const bodyContainer = new Container();
+    applyTopLeftRotationTransform(bodyContainer, baseW * UNIT_PX, baseH * UNIT_PX, comp.rotation);
+    outerContainer.addChild(bodyContainer);
+
+    const labelContainer = new Container();
+    this.componentLayer.addChild(outerContainer);
+    this.labelLayer.addChild(labelContainer);
+
+    const microLabelTexts: Text[] = [];
+    const pinEntries: ScenePinEntry[] = [];
+
+    let ledLensGfx: Graphics | null = null;
+    let ledSpecularGfx: Graphics | null = null;
+    let ledHaloSprite: Sprite | null = null;
+    let ledLitHex: number = RENDERER_LED_COLORS.red.lit;
+    let ledUnlitHex: number = RENDERER_LED_COLORS.red.unlit;
+    let switchThumbGfx: Graphics | null = null;
+    let switchBorderGfx: Graphics | null = null;
+    const defaultSwitchState: LogicLevel = comp.params.defaultState === 1 ? 1 : 0;
+    let buttonCapGfx: Graphics | null = null;
+    let buttonZoneGfx: Graphics | null = null;
+    let clockWaveGfx: Graphics | null = null;
+    let portOutlineGfx: Graphics | null = null;
+
+    // 1. Component body & internal actuators
+    if (comp.typeId === 'gate_not') {
+      bodyContainer.addChild(new Graphics(this.assets.gateNotBody));
+    } else if (comp.typeId === 'gate_and') {
+      bodyContainer.addChild(new Graphics(this.assets.gateAndBody));
+    } else if (comp.typeId === 'gate_nand') {
+      bodyContainer.addChild(new Graphics(this.assets.gateNandBody));
+    } else if (comp.typeId === 'gate_or') {
+      bodyContainer.addChild(new Graphics(this.assets.gateOrBody));
+    } else if (comp.typeId === 'gate_nor') {
+      bodyContainer.addChild(new Graphics(this.assets.gateNorBody));
+    } else if (comp.typeId === 'gate_xor') {
+      bodyContainer.addChild(new Graphics(this.assets.gateXorBody));
+    } else if (comp.typeId === 'io_button') {
+      bodyContainer.addChild(new Graphics(this.assets.buttonHousing));
+      buttonZoneGfx = new Graphics(this.assets.buttonPlungerZone);
+      buttonZoneGfx.position.set(22, 24);
+      buttonZoneGfx.tint = RENDERER_COLORS.actuatorIdleStroke;
+      buttonCapGfx = new Graphics(this.assets.buttonCap);
+      buttonCapGfx.position.set(22, 24);
+      buttonCapGfx.tint = RENDERER_COLORS.actuatorIdleStroke;
+      bodyContainer.addChild(buttonZoneGfx, buttonCapGfx);
+    } else if (comp.typeId === 'io_switch') {
+      bodyContainer.addChild(new Graphics(this.assets.switchHousing));
+      switchBorderGfx = new Graphics(this.assets.switchRockerBorder);
+      switchBorderGfx.tint =
+        defaultSwitchState === 1
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.actuatorIdleStroke;
+      switchThumbGfx = new Graphics(this.assets.switchThumb);
+      switchThumbGfx.position.set(defaultSwitchState === 1 ? 28 : 16, 24);
+      switchThumbGfx.tint =
+        defaultSwitchState === 1
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.labelSecondary;
+      bodyContainer.addChild(switchBorderGfx, switchThumbGfx);
+    } else if (comp.typeId === 'io_clock') {
+      bodyContainer.addChild(new Graphics(this.assets.clockHousing));
+      clockWaveGfx = new Graphics(this.assets.clockWaveGlyph);
+      clockWaveGfx.tint = RENDERER_COLORS.signalLow;
+      bodyContainer.addChild(clockWaveGfx);
+
+      const ticks = comp.params.halfPeriodTicks ?? 10;
+      const pos = transformLocalPoint(22, 33, 48, 48, comp.rotation);
+      const clockText = new Text({
+        text: `${ticks}t`,
+        style: this.assets.microLabelStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      clockText.position.set(baseX + pos.x, baseY + pos.y);
+      clockText.tint = RENDERER_COLORS.labelSecondary;
+      labelContainer.addChild(clockText);
+      microLabelTexts.push(clockText);
+    } else if (comp.typeId === 'io_led') {
+      const ledColor = comp.params.color ?? 'red';
+      const pair = RENDERER_LED_COLORS[ledColor];
+      ledLitHex = pair.lit;
+      ledUnlitHex = pair.unlit;
+
+      bodyContainer.addChild(new Graphics(this.assets.ledBezel));
+      ledLensGfx = new Graphics(this.assets.ledLens);
+      ledLensGfx.tint = ledUnlitHex;
+      ledSpecularGfx = new Graphics(this.assets.ledSpecular);
+      ledSpecularGfx.alpha = RENDERER_ALPHAS.ledSpecularUnlit;
+      ledHaloSprite = new Sprite({
+        texture: this.assets.ledHaloTexture,
+        anchor: 0.5,
+        x: 26,
+        y: 24,
+        width: RENDERER_METRICS.ledHaloRadiusPx * 2,
+        height: RENDERER_METRICS.ledHaloRadiusPx * 2,
+        blendMode: 'add',
+      });
+      ledHaloSprite.tint = ledLitHex;
+      ledHaloSprite.alpha = RENDERER_ALPHAS.ledHaloUnlit;
+      ledHaloSprite.visible = false;
+      bodyContainer.addChild(ledLensGfx, ledSpecularGfx, ledHaloSprite);
+    } else if (comp.typeId === 'port_input' || comp.typeId === 'port_output') {
+      const isInput = comp.typeId === 'port_input';
+      const unlabeled = comp.label.trim().length === 0;
+      bodyContainer.addChild(
+        new Graphics(isInput ? this.assets.portInputFill : this.assets.portOutputFill),
+      );
+      portOutlineGfx = new Graphics(
+        isInput ? this.assets.portInputOutline : this.assets.portOutputOutline,
+      );
+      portOutlineGfx.tint = unlabeled
+        ? RENDERER_COLORS.warningBright
+        : RENDERER_COLORS.symbolStroke;
+      bodyContainer.addChild(portOutlineGfx);
+
+      const pos = transformLocalPoint(isInput ? 19 : 27, 24, 48, 48, comp.rotation);
+      const tagText = new Text({
+        text: isInput ? 'IN' : 'OUT',
+        style: this.assets.microLabelStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      tagText.position.set(baseX + pos.x, baseY + pos.y);
+      tagText.tint = RENDERER_COLORS.labelSecondary;
+      labelContainer.addChild(tagText);
+      microLabelTexts.push(tagText);
+    } else if (isCustomComponentTypeId(comp.typeId) && desc !== undefined) {
+      const icCtx = getOrCreateCustomIcBodyContext(this.assets, desc.gridHeight);
+      bodyContainer.addChild(new Graphics(icCtx));
+
+      const bw = desc.gridWidth * UNIT_PX;
+      const bh = desc.gridHeight * UNIT_PX;
+      const titlePos = transformLocalPoint(bw / 2, bh / 2, bw, bh, comp.rotation);
+      const titleText = new Text({
+        text: desc.name,
+        style: this.assets.icTitleStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      titleText.position.set(baseX + titlePos.x, baseY + titlePos.y);
+      labelContainer.addChild(titleText);
+      microLabelTexts.push(titleText);
+
+      for (const pin of desc.inputs) {
+        const pt = transformLocalPoint(13, (pin.index + 1) * UNIT_PX, bw, bh, comp.rotation);
+        const anchor = getRotatedPinTextAnchor('input', comp.rotation);
+        const pinLabel = new Text({
+          text: pin.name,
+          style: this.assets.microLabelStyle,
+          anchor,
+        });
+        pinLabel.position.set(baseX + pt.x, baseY + pt.y);
+        pinLabel.tint = RENDERER_COLORS.labelIcPin;
+        labelContainer.addChild(pinLabel);
+        microLabelTexts.push(pinLabel);
+      }
+
+      for (const pin of desc.outputs) {
+        const pt = transformLocalPoint(bw - 13, (pin.index + 1) * UNIT_PX, bw, bh, comp.rotation);
+        const anchor = getRotatedPinTextAnchor('output', comp.rotation);
+        const pinLabel = new Text({
+          text: pin.name,
+          style: this.assets.microLabelStyle,
+          anchor,
+        });
+        pinLabel.position.set(baseX + pt.x, baseY + pt.y);
+        pinLabel.tint = RENDERER_COLORS.labelIcPin;
+        labelContainer.addChild(pinLabel);
+        microLabelTexts.push(pinLabel);
+      }
+    } else {
+      bodyContainer.addChild(new Graphics(this.assets.unknownFallback));
+    }
+
+    // 2. Pin stubs & terminal dots
+    if (desc !== undefined) {
+      const allPins = [...desc.inputs, ...desc.outputs];
+      for (const pin of allPins) {
+        const stubCtx = this.getStubContext(comp.typeId, pin.name);
+        const stubGfx = new Graphics(stubCtx);
+        stubGfx.tint = RENDERER_COLORS.pinUnconnected;
+        if (isCustomComponentTypeId(comp.typeId)) {
+          stubGfx.position.set(
+            pin.direction === 'input' ? 0 : desc.gridWidth * UNIT_PX - 8,
+            pin.localY * UNIT_PX,
+          );
+        }
+        bodyContainer.addChild(stubGfx);
+
+        const dotContainer = new Container();
+        dotContainer.position.set(pin.localX * UNIT_PX, pin.localY * UNIT_PX);
+        const dotFillGfx = new Graphics(this.assets.pinDotFillContext);
+        dotFillGfx.tint = RENDERER_COLORS.pinUnconnectedFill;
+        const dotRingGfx = new Graphics(this.assets.pinDotRingContext);
+        dotRingGfx.tint = RENDERER_COLORS.pinUnconnected;
+        dotContainer.addChild(dotFillGfx, dotRingGfx);
+        bodyContainer.addChild(dotContainer);
+
+        pinEntries.push({
+          pinName: pin.name,
+          direction: pin.direction,
+          nodeId: pinNodes?.[pin.name],
+          stubGfx,
+          dotContainer,
+          dotFillGfx,
+          dotRingGfx,
+        });
+      }
+    }
+
+    // 3. Primary upright 0-deg label or empty-port warning pill
+    let primaryLabelText: Text | null = null;
+    let primaryLabelIsWarning = false;
+    let warningPillGfx: Graphics | null = null;
+    const trimmedLabel = comp.label.trim();
+    const isPort = comp.typeId === 'port_input' || comp.typeId === 'port_output';
+
+    if (trimmedLabel.length > 0) {
+      const anchor = getComponentLabelAnchor(comp, isSelected, customIcs);
+      primaryLabelText = new Text({
+        text: trimmedLabel,
+        style: this.assets.labelStyle,
+        anchor: { x: anchor.anchorX, y: anchor.anchorY },
+      });
+      primaryLabelText.position.set(anchor.x, anchor.y);
+      primaryLabelText.tint = isSelected
+        ? RENDERER_COLORS.labelSelected
+        : RENDERER_COLORS.labelPrimary;
+      labelContainer.addChild(primaryLabelText);
+    } else if (isPort) {
+      primaryLabelIsWarning = true;
+      const anchor = getComponentLabelAnchor(comp, isSelected, customIcs);
+      const pillW = 82;
+      const pillH = 16;
+      const pillX = anchor.anchorX === 0.5 ? anchor.x - pillW / 2 : anchor.x;
+      const pillY = anchor.anchorY === 1.0 ? anchor.y - pillH : anchor.y - pillH / 2;
+
+      warningPillGfx = new Graphics()
+        .roundRect(pillX, pillY, pillW, pillH, RENDERER_STROKES.warningBadgeRxPx)
+        .fill({ color: RENDERER_COLORS.warningBase, alpha: RENDERER_ALPHAS.warningBadgeFill })
+        .stroke({
+          width: RENDERER_STROKES.warningBadgeStrokePx,
+          color: RENDERER_COLORS.warningBright,
+        });
+      labelContainer.addChild(warningPillGfx);
+
+      primaryLabelText = new Text({
+        text: '! Needs label',
+        style: this.assets.warningBadgeStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      primaryLabelText.position.set(pillX + pillW / 2, pillY + pillH / 2);
+      labelContainer.addChild(primaryLabelText);
+    }
+
+    return {
+      id: comp.id,
+      typeId: comp.typeId,
+      signature,
+      baseX,
+      baseY,
+      bounds,
+      isSelected,
+      hasError,
+      outerContainer,
+      bodyContainer,
+      labelContainer,
+      primaryLabelText,
+      primaryLabelIsWarning,
+      warningPillGfx,
+      microLabelTexts,
+      pinEntries,
+      ledLensGfx,
+      ledSpecularGfx,
+      ledHaloSprite,
+      ledLitHex,
+      ledUnlitHex,
+      switchThumbGfx,
+      switchBorderGfx,
+      defaultSwitchState,
+      buttonCapGfx,
+      buttonZoneGfx,
+      clockWaveGfx,
+      portOutlineGfx,
+    };
+  }
+
+  private getStubContext(typeId: string, pinName: string) {
+    if (typeId === 'gate_not') {
+      return pinName === 'in' ? this.assets.stubNotIn : this.assets.stubNotOut;
+    }
+    if (typeId === 'gate_and') {
+      return pinName === 'a'
+        ? this.assets.stubAndA
+        : pinName === 'b'
+          ? this.assets.stubAndB
+          : this.assets.stubAndOut;
+    }
+    if (typeId === 'gate_nand') {
+      return pinName === 'a'
+        ? this.assets.stubAndA
+        : pinName === 'b'
+          ? this.assets.stubAndB
+          : this.assets.stubNandOut;
+    }
+    if (typeId === 'gate_or') {
+      return pinName === 'a'
+        ? this.assets.stubOrA
+        : pinName === 'b'
+          ? this.assets.stubOrB
+          : this.assets.stubOrOut;
+    }
+    if (typeId === 'gate_nor') {
+      return pinName === 'a'
+        ? this.assets.stubNorA
+        : pinName === 'b'
+          ? this.assets.stubNorB
+          : this.assets.stubNorOut;
+    }
+    if (typeId === 'gate_xor') {
+      return pinName === 'a'
+        ? this.assets.stubXorA
+        : pinName === 'b'
+          ? this.assets.stubXorB
+          : this.assets.stubXorOut;
+    }
+    if (typeId === 'io_button' || typeId === 'io_switch' || typeId === 'io_clock') {
+      return this.assets.stubIoOut;
+    }
+    if (typeId === 'io_led') {
+      return this.assets.stubLedIn;
+    }
+    if (typeId === 'port_input') {
+      return this.assets.stubPortInputOut;
+    }
+    if (typeId === 'port_output') {
+      return this.assets.stubPortOutputIn;
+    }
+    return this.assets.stubIcPin;
+  }
+
+  private clearContentionOverlay(): void {
+    this.contentionLinesGfx.clear();
+    this.contentionDotsGfx.clear();
+    for (const g of this.contentionOwnedPillGfx) {
+      if (!g.destroyed) {
+        g.destroy({ context: true });
+      }
+    }
+    this.contentionOwnedPillGfx.length = 0;
+    for (const child of this.contentionPillsContainer.removeChildren()) {
+      child.destroy({ children: true });
+    }
+  }
+
+  private reconcileContentionOverlay(input: SceneSyncInput): void {
+    const contentions = input.compileDiagnostics.filter(
+      (d) => d.code === 'MULTI_DRIVER_CONTENTION',
+    );
+    if (contentions.length === 0) {
+      if (this.lastDiagnosticsKey !== '') {
+        this.lastDiagnosticsKey = '';
+        this.clearContentionOverlay();
+      }
+      return;
+    }
+
+    const diagKey = contentions
+      .map(
+        (d) =>
+          `${d.nodeId ?? ''}:${d.componentId ?? ''}:${d.secondaryComponentId ?? ''}:${(d.conflictedWireIds ?? []).join(',')}`,
+      )
+      .join('|');
+
+    const wireById = new Map<WireId, WireSegment>();
+    for (const w of input.wires) {
+      wireById.set(w.id, w);
+    }
+    const compById = new Map<ComponentId, PlacedComponent>();
+    for (const c of input.components) {
+      compById.set(c.id, c);
+    }
+
+    // Group contention info by NodeId
+    interface ContentionNetGroup {
+      readonly nodeId: NodeId | undefined;
+      readonly driverIds: Set<ComponentId>;
+      readonly wireIds: Set<WireId>;
+    }
+    const groups = new Map<string, ContentionNetGroup>();
+    const allWireIds = new Set<WireId>();
+    const allDriverIds = new Set<ComponentId>();
+    const allNodeIds = new Set<NodeId>();
+    for (const d of contentions) {
+      const key = d.nodeId !== undefined ? `n:${d.nodeId}` : `c:${d.componentId ?? 0}`;
+      let group = groups.get(key);
+      if (group === undefined) {
+        group = {
+          nodeId: d.nodeId,
+          driverIds: new Set<ComponentId>(),
+          wireIds: new Set<WireId>(),
+        };
+        groups.set(key, group);
+      }
+      if (d.nodeId !== undefined) allNodeIds.add(d.nodeId);
+      if (d.componentId !== undefined) {
+        group.driverIds.add(d.componentId);
+        allDriverIds.add(d.componentId);
+      }
+      if (d.secondaryComponentId !== undefined) {
+        group.driverIds.add(d.secondaryComponentId);
+        allDriverIds.add(d.secondaryComponentId);
+      }
+      if (d.conflictedWireIds !== undefined) {
+        for (const wid of d.conflictedWireIds) {
+          group.wireIds.add(wid);
+          allWireIds.add(wid);
+        }
+      }
+    }
+
+    const wireGeomKey = [...allWireIds]
+      .sort()
+      .map((wid) => {
+        const w = wireById.get(wid);
+        return w === undefined ? `${wid}:?` : `${wid}:${w.x1},${w.y1},${w.x2},${w.y2}`;
+      })
+      .join(';');
+
+    const driverGeomKey = [...allDriverIds]
+      .sort((a, b) => a - b)
+      .map((cid) => {
+        const c = compById.get(cid);
+        if (c === undefined) return `${cid}:?`;
+        const nodeMap = input.componentNodes.get(cid);
+        const nodeSig =
+          nodeMap === undefined
+            ? ''
+            : Object.entries(nodeMap)
+                .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                .map(([k, v]) => `${k}=${v}`)
+                .join(',');
+        const customDef = isCustomComponentTypeId(c.typeId)
+          ? input.customIcs.get(c.typeId)
+          : undefined;
+        const customOutSig =
+          customDef === undefined
+            ? ''
+            : `in=${customDef.inputs.length}:${customDef.outputs.map((p) => `${p.name}@${p.x},${p.y}`).join(',')}`;
+        return `${cid}:${c.typeId}:${c.x},${c.y},${c.rotation}:${nodeSig}:${customOutSig}`;
+      })
+      .join(';');
+
+    const junctionGeomKey = input.junctionPoints
+      .filter((jp) => allNodeIds.has(jp.nodeId))
+      .map((jp) => `${jp.nodeId}:${jp.x},${jp.y}`)
+      .sort()
+      .join(';');
+
+    const wireKey = `${diagKey}#W[${wireGeomKey}]#D[${driverGeomKey}]#J[${junctionGeomKey}]`;
+    if (wireKey === this.lastDiagnosticsKey) {
+      return;
+    }
+    this.lastDiagnosticsKey = wireKey;
+
+    this.clearContentionOverlay();
+
+    for (const group of groups.values()) {
+      let sumX = 0;
+      let sumY = 0;
+      let count = 0;
+
+      // Highlight conflicted wires
+      for (const wid of group.wireIds) {
+        const w = wireById.get(wid);
+        if (w === undefined) continue;
+        const x1 = w.x1 * UNIT_PX;
+        const y1 = w.y1 * UNIT_PX;
+        const x2 = w.x2 * UNIT_PX;
+        const y2 = w.y2 * UNIT_PX;
+        this.contentionLinesGfx.moveTo(x1, y1).lineTo(x2, y2).stroke({
+          width: RENDERER_METRICS.wireContentionGlowPx,
+          color: RENDERER_COLORS.dangerBase,
+          alpha: RENDERER_ALPHAS.wireContentionGlow,
+          cap: 'round',
+        });
+        drawDashedLine(
+          this.contentionLinesGfx,
+          x1,
+          y1,
+          x2,
+          y2,
+          RENDERER_STROKES.wireContentionDash[0],
+          RENDERER_STROKES.wireContentionDash[1],
+        );
+        this.contentionLinesGfx.stroke({
+          width: RENDERER_METRICS.wireContentionStrokePx,
+          color: RENDERER_COLORS.dangerBright,
+          cap: 'butt',
+        });
+        sumX += (x1 + x2) / 2;
+        sumY += (y1 + y2) / 2;
+        count += 1;
+      }
+
+      // Highlight contended junctions
+      if (group.nodeId !== undefined) {
+        for (const jp of input.junctionPoints) {
+          if (jp.nodeId === group.nodeId) {
+            this.contentionDotsGfx
+              .circle(jp.x * UNIT_PX, jp.y * UNIT_PX, RENDERER_METRICS.junctionContentionRadiusPx)
+              .fill(RENDERER_COLORS.dangerBright);
+          }
+        }
+      }
+
+      // Highlight driver pins
+      for (const compId of group.driverIds) {
+        const comp = compById.get(compId);
+        if (comp === undefined) continue;
+        const pins = getComponentPinWorldPositions(comp, input.customIcs);
+        const outputPins = pins.filter((p) => p.direction === 'output');
+        if (outputPins.length === 0) continue;
+
+        let pinsToHighlight = outputPins;
+        if (outputPins.length > 1) {
+          const geomMatched = outputPins.filter((pin) => {
+            for (const wid of group.wireIds) {
+              const w = wireById.get(wid);
+              if (w === undefined) continue;
+              if (w.x1 === w.x2) {
+                if (
+                  pin.x === w.x1 &&
+                  pin.y >= Math.min(w.y1, w.y2) &&
+                  pin.y <= Math.max(w.y1, w.y2)
+                ) {
+                  return true;
+                }
+              } else if (w.y1 === w.y2) {
+                if (
+                  pin.y === w.y1 &&
+                  pin.x >= Math.min(w.x1, w.x2) &&
+                  pin.x <= Math.max(w.x1, w.x2)
+                ) {
+                  return true;
+                }
+              } else if ((pin.x === w.x1 && pin.y === w.y1) || (pin.x === w.x2 && pin.y === w.y2)) {
+                return true;
+              }
+            }
+            if (group.wireIds.size === 0) {
+              for (const otherId of group.driverIds) {
+                if (otherId === compId) continue;
+                const otherComp = compById.get(otherId);
+                if (otherComp === undefined) continue;
+                for (const op of getComponentPinWorldPositions(otherComp, input.customIcs)) {
+                  if (op.direction === 'output' && op.x === pin.x && op.y === pin.y) {
+                    return true;
+                  }
+                }
+              }
+            }
+            return false;
+          });
+
+          if (geomMatched.length > 0) {
+            pinsToHighlight = geomMatched;
+          } else if (group.nodeId !== undefined) {
+            const nodeMap = input.componentNodes.get(compId);
+            const nodeMatched = outputPins.filter((p) => nodeMap?.[p.name] === group.nodeId);
+            if (nodeMatched.length > 0) {
+              pinsToHighlight = nodeMatched;
+            }
+          }
+        }
+
+        for (const pin of pinsToHighlight) {
+          const px = pin.x * UNIT_PX;
+          const py = pin.y * UNIT_PX;
+          this.contentionDotsGfx
+            .circle(px, py, RENDERER_STROKES.contentionDriverPinRadiusPx)
+            .fill(RENDERER_COLORS.dangerBase)
+            .circle(px, py, RENDERER_STROKES.contentionDriverRingRadiusPx)
+            .stroke({
+              width: RENDERER_STROKES.contentionDriverRingStrokePx,
+              color: RENDERER_COLORS.dangerBright,
+            });
+          sumX += px;
+          sumY += py;
+          count += 1;
+        }
+      }
+
+      if (count > 0) {
+        const cx = sumX / count;
+        const cy = sumY / count - 20;
+        const driverCount = Math.max(2, group.driverIds.size);
+        const label =
+          group.nodeId !== undefined
+            ? `! ${driverCount} Drivers on Net #${group.nodeId}`
+            : `! ${driverCount} Drivers Contention`;
+        const pillW = Math.max(120, label.length * 6.5 + 18);
+        const pillH = 20;
+        const pillGfx = new Graphics()
+          .roundRect(cx - pillW / 2, cy - pillH / 2, pillW, pillH, 4)
+          .fill({ color: RENDERER_COLORS.dangerBase, alpha: RENDERER_ALPHAS.contentionPillFill })
+          .stroke({ width: 1, color: RENDERER_COLORS.dangerBright });
+        this.contentionOwnedPillGfx.push(pillGfx);
+        const pillText = new Text({
+          text: label,
+          style: this.assets.contentionBadgeStyle,
+          anchor: { x: 0.5, y: 0.5 },
+        });
+        pillText.position.set(cx, cy);
+        this.contentionPillsContainer.addChild(pillGfx, pillText);
+      }
+    }
+  }
+
+  private applyDragPreviewTransforms(dragPreview: DragPreviewState | null): void {
+    const draggedSet = dragPreview !== null ? new Set<ComponentId>(dragPreview.componentIds) : null;
+    const offsetX = dragPreview?.visualOffsetX ?? 0;
+    const offsetY = dragPreview?.visualOffsetY ?? 0;
+
+    for (const c of this.componentList) {
+      if (draggedSet?.has(c.id)) {
+        c.outerContainer.position.set(c.baseX + offsetX, c.baseY + offsetY);
+        c.labelContainer.position.set(offsetX, offsetY);
+      } else {
+        c.outerContainer.position.set(c.baseX, c.baseY);
+        c.labelContainer.position.set(0, 0);
+      }
+    }
+
+    const plan = dragPreview?.rubberBandPlan ?? null;
+    if (plan === null) {
+      for (const w of this.wireList) {
+        w.container.visible = true;
+      }
+    } else {
+      const hiddenIds = new Set<WireId>(plan.removedWireIds);
+      for (const u of plan.updatedWires) {
+        hiddenIds.add(u.id);
+      }
+      for (const w of this.wireList) {
+        w.container.visible = !hiddenIds.has(w.id);
+      }
+    }
+  }
+
+  private refreshSelectionAndHoverOverlay(): void {
+    this.selectionOverlayGfx.clear();
+
+    const dragPreview = this.lastInteraction?.dragPreview ?? null;
+    const draggedSet = dragPreview !== null ? new Set<ComponentId>(dragPreview.componentIds) : null;
+    const dragOffsetX = dragPreview?.visualOffsetX ?? 0;
+    const dragOffsetY = dragPreview?.visualOffsetY ?? 0;
+
+    // 1. Component hover frame (only if not selected)
+    if (this.hoveredComponentId !== null) {
+      const hovered = this.componentMap.get(this.hoveredComponentId);
+      if (hovered !== undefined && !hovered.isSelected) {
+        const outset = RENDERER_STROKES.hoverFrameOutsetPx;
+        const dx = draggedSet?.has(hovered.id) ? dragOffsetX : 0;
+        const dy = draggedSet?.has(hovered.id) ? dragOffsetY : 0;
+        const x = hovered.bounds.minX + dx - outset;
+        const y = hovered.bounds.minY + dy - outset;
+        const w = hovered.bounds.maxX - hovered.bounds.minX + outset * 2;
+        const h = hovered.bounds.maxY - hovered.bounds.minY + outset * 2;
+        this.selectionOverlayGfx
+          .rect(x, y, w, h)
+          .fill({ color: RENDERER_COLORS.accentBright, alpha: RENDERER_ALPHAS.hoverFrameFill })
+          .stroke({
+            width: RENDERER_STROKES.hoverFramePx,
+            color: RENDERER_COLORS.accentText,
+            alpha: RENDERER_ALPHAS.hoverFrameStroke,
+          });
+      }
+    }
+
+    // 2. Pin hover ring
+    if (
+      this.lastInteraction?.hover.kind === 'pin' &&
+      this.lastInteraction.hover.pinWorldX !== undefined &&
+      this.lastInteraction.hover.pinWorldY !== undefined
+    ) {
+      const hoverCompId = this.lastInteraction.hover.componentId;
+      const isDraggedPin = hoverCompId !== undefined && (draggedSet?.has(hoverCompId) ?? false);
+      const px = this.lastInteraction.hover.pinWorldX + (isDraggedPin ? dragOffsetX : 0);
+      const py = this.lastInteraction.hover.pinWorldY + (isDraggedPin ? dragOffsetY : 0);
+      this.selectionOverlayGfx
+        .circle(px, py, RENDERER_METRICS.pinHoverRingRadiusPx)
+        .fill({ color: RENDERER_COLORS.pinHoverFill, alpha: RENDERER_ALPHAS.pinHoverFill })
+        .stroke({
+          width: RENDERER_STROKES.pinHoverRingStrokePx,
+          color: RENDERER_COLORS.pinHoverStroke,
+        })
+        .circle(px, py, RENDERER_STROKES.pinHoverDotRadiusPx)
+        .fill(RENDERER_COLORS.pinHoverDot);
+    }
+
+    // 3. Component selection frames + pooled 4 corner handles (>= 5px screen)
+    const lod = computeGridLod(this.camera.zoom, this.gridVisible);
+    let handleIdx = 0;
+    const outset = RENDERER_STROKES.selectionFrameOutsetPx;
+
+    for (const c of this.componentList) {
+      if (!c.isSelected) continue;
+      const dx = draggedSet?.has(c.id) ? dragOffsetX : 0;
+      const dy = draggedSet?.has(c.id) ? dragOffsetY : 0;
+      const x = c.bounds.minX + dx - outset;
+      const y = c.bounds.minY + dy - outset;
+      const w = c.bounds.maxX - c.bounds.minX + outset * 2;
+      const h = c.bounds.maxY - c.bounds.minY + outset * 2;
+
+      this.selectionOverlayGfx
+        .rect(x, y, w, h)
+        .fill({ color: RENDERER_COLORS.accentPrimary, alpha: RENDERER_ALPHAS.selectionFrameFill });
+      drawDashedRect(
+        this.selectionOverlayGfx,
+        x,
+        y,
+        w,
+        h,
+        RENDERER_STROKES.selectionFrameDash[0],
+        RENDERER_STROKES.selectionFrameDash[1],
+      );
+      this.selectionOverlayGfx.stroke({
+        width: RENDERER_STROKES.selectionFramePx,
+        color: RENDERER_COLORS.accentBright,
+        alpha: RENDERER_ALPHAS.selectionFrameStroke,
+      });
+
+      const corners: readonly [number, number][] = [
+        [x, y],
+        [x + w, y],
+        [x, y + h],
+        [x + w, y + h],
+      ];
+      for (const [cx, cy] of corners) {
+        let handle = this.selectionHandlePool[handleIdx];
+        if (handle === undefined) {
+          handle = new Graphics(this.assets.selectionCornerContext);
+          this.selectionHandlePool.push(handle);
+          this.selectionHandlesContainer.addChild(handle);
+        }
+        handle.visible = true;
+        handle.position.set(cx, cy);
+        handle.scale.set(lod.handleScale);
+        handleIdx += 1;
+      }
+    }
+
+    for (let i = handleIdx; i < this.selectionHandlePool.length; i++) {
+      const handle = this.selectionHandlePool[i];
+      if (handle !== undefined) {
+        handle.visible = false;
+      }
+    }
+  }
+
+  private refreshInteractiveOverlay(snapshot: InteractionSnapshot): void {
+    this.interactiveOverlayGfx.clear();
+
+    // 1. Drag landing outline (Snap: OFF) + live rubber-band preview wires
+    if (snapshot.dragPreview !== null) {
+      const dp = snapshot.dragPreview;
+      if (dp.showLandingOutline) {
+        const landDxPx = dp.landingGridDx * UNIT_PX;
+        const landDyPx = dp.landingGridDy * UNIT_PX;
+        for (const cid of dp.componentIds) {
+          const entry = this.componentMap.get(cid);
+          if (entry === undefined) continue;
+          const lw = entry.bounds.maxX - entry.bounds.minX;
+          const lh = entry.bounds.maxY - entry.bounds.minY;
+          drawDashedRect(
+            this.interactiveOverlayGfx,
+            entry.bounds.minX + landDxPx,
+            entry.bounds.minY + landDyPx,
+            lw,
+            lh,
+            RENDERER_STROKES.ghostDash[0],
+            RENDERER_STROKES.ghostDash[1],
+          );
+        }
+        this.interactiveOverlayGfx.stroke({
+          width: RENDERER_STROKES.ghostStrokePx,
+          color: RENDERER_COLORS.accentBright,
+          alpha: 0.45,
+        });
+      }
+
+      if (dp.rubberBandPlan !== null) {
+        const previewWires = [...dp.rubberBandPlan.updatedWires, ...dp.rubberBandPlan.addedWires];
+        for (const pw of previewWires) {
+          this.interactiveOverlayGfx
+            .moveTo(pw.x1 * UNIT_PX, pw.y1 * UNIT_PX)
+            .lineTo(pw.x2 * UNIT_PX, pw.y2 * UNIT_PX);
+        }
+        if (previewWires.length > 0) {
+          this.interactiveOverlayGfx.stroke({
+            width: RENDERER_METRICS.wirePreviewStrokePx,
+            color: RENDERER_COLORS.wirePreview,
+            alpha: RENDERER_ALPHAS.wirePreview,
+            cap: 'round',
+          });
+        }
+      }
+    }
+
+    // 2. Wiring preview polyline + diamond waypoints + snap ring
+    if (snapshot.wiringPreview !== null) {
+      this.drawWiringPreview(snapshot.wiringPreview);
+    }
+
+    // 3. Ghost placement preview
+    if (snapshot.ghostPreview !== null) {
+      this.drawGhostPreview(snapshot.ghostPreview);
+    }
+
+    // 4. Marquee selection box
+    if (snapshot.marqueeRect !== null) {
+      const r = snapshot.marqueeRect;
+      this.interactiveOverlayGfx
+        .rect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY)
+        .fill({ color: RENDERER_COLORS.accentPrimary, alpha: RENDERER_ALPHAS.marqueeFill })
+        .stroke({
+          width: RENDERER_STROKES.marqueeStrokePx,
+          color: RENDERER_COLORS.accentBright,
+          alpha: RENDERER_ALPHAS.marqueeStroke,
+        });
+    }
+  }
+
+  private drawWiringPreview(wp: WiringPreviewState): void {
+    const pts: readonly GridPoint[] = wp.previewPoints;
+    if (pts.length >= 2) {
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1];
+        const b = pts[i];
+        if (a === undefined || b === undefined) continue;
+        drawDashedLine(
+          this.interactiveOverlayGfx,
+          a.x * UNIT_PX,
+          a.y * UNIT_PX,
+          b.x * UNIT_PX,
+          b.y * UNIT_PX,
+          RENDERER_STROKES.wirePreviewDash[0],
+          RENDERER_STROKES.wirePreviewDash[1],
+        );
+      }
+      this.interactiveOverlayGfx.stroke({
+        width: RENDERER_METRICS.wirePreviewStrokePx,
+        color: RENDERER_COLORS.wirePreview,
+        alpha: RENDERER_ALPHAS.wirePreview,
+        cap: 'round',
+      });
+    }
+
+    // Explicit bend waypoints (◆ diamond)
+    const d = RENDERER_STROKES.waypointHalfDiagPx;
+    for (const pt of wp.waypoints) {
+      const wx = pt.x * UNIT_PX;
+      const wy = pt.y * UNIT_PX;
+      this.interactiveOverlayGfx
+        .poly([wx, wy - d, wx + d, wy, wx, wy + d, wx - d, wy])
+        .fill(RENDERER_COLORS.waypointFill)
+        .stroke({
+          width: RENDERER_STROKES.waypointStrokePx,
+          color: RENDERER_COLORS.waypointStroke,
+        });
+    }
+
+    // Snap target ring on pin or wire segment
+    if (wp.snapTarget.kind === 'pin' || wp.snapTarget.kind === 'wire') {
+      const sx = wp.snapTarget.worldX;
+      const sy = wp.snapTarget.worldY;
+      this.interactiveOverlayGfx
+        .circle(sx, sy, RENDERER_METRICS.pinHoverRingRadiusPx)
+        .fill({ color: RENDERER_COLORS.pinHoverFill, alpha: RENDERER_ALPHAS.pinHoverFill })
+        .stroke({
+          width: RENDERER_STROKES.pinHoverRingStrokePx,
+          color: RENDERER_COLORS.pinHoverStroke,
+        })
+        .circle(sx, sy, RENDERER_STROKES.pinHoverDotRadiusPx)
+        .fill(RENDERER_COLORS.pinHoverDot);
+    }
+  }
+
+  private drawGhostPreview(gp: GhostPreviewState): void {
+    const customIcs = this.lastSyncInput?.customIcs;
+    const desc = getComponentDescriptor(gp.typeId, customIcs);
+    const fp = getRotatedFootprint(desc ?? { gridWidth: 2, gridHeight: 2 }, gp.rotation);
+    const w = fp.gridWidth * UNIT_PX;
+    const h = fp.gridHeight * UNIT_PX;
+
+    if (gp.showLandingOutline) {
+      const lx = gp.landingGridX * UNIT_PX;
+      const ly = gp.landingGridY * UNIT_PX;
+      drawDashedRect(
+        this.interactiveOverlayGfx,
+        lx,
+        ly,
+        w,
+        h,
+        RENDERER_STROKES.ghostDash[0],
+        RENDERER_STROKES.ghostDash[1],
+      );
+      this.interactiveOverlayGfx.stroke({
+        width: RENDERER_STROKES.ghostStrokePx,
+        color: RENDERER_COLORS.accentBright,
+        alpha: 0.4,
+      });
+    }
+
+    this.interactiveOverlayGfx
+      .rect(gp.visualWorldX, gp.visualWorldY, w, h)
+      .fill({ color: RENDERER_COLORS.accentPrimary, alpha: RENDERER_ALPHAS.ghostFill });
+    drawDashedRect(
+      this.interactiveOverlayGfx,
+      gp.visualWorldX,
+      gp.visualWorldY,
+      w,
+      h,
+      RENDERER_STROKES.ghostDash[0],
+      RENDERER_STROKES.ghostDash[1],
+    );
+    this.interactiveOverlayGfx.stroke({
+      width: RENDERER_STROKES.ghostStrokePx,
+      color: RENDERER_COLORS.accentBright,
+      alpha: RENDERER_ALPHAS.ghostStroke,
+    });
+  }
+}
+
+function applyTopLeftRotationTransform(
+  container: Container,
+  baseWPx: number,
+  baseHPx: number,
+  rotation: RotationDeg,
+): void {
+  switch (rotation) {
+    case 0:
+      container.position.set(0, 0);
+      container.rotation = 0;
+      break;
+    case 90:
+      container.position.set(baseHPx, 0);
+      container.rotation = Math.PI / 2;
+      break;
+    case 180:
+      container.position.set(baseWPx, baseHPx);
+      container.rotation = Math.PI;
+      break;
+    case 270:
+      container.position.set(0, baseWPx);
+      container.rotation = -Math.PI / 2;
+      break;
+  }
+}
+
+function getRotatedPinTextAnchor(
+  direction: 'input' | 'output',
+  rotation: RotationDeg,
+): { readonly x: number; readonly y: number } {
+  if (direction === 'input') {
+    switch (rotation) {
+      case 0:
+        return { x: 0.0, y: 0.5 };
+      case 90:
+        return { x: 0.5, y: 0.0 };
+      case 180:
+        return { x: 1.0, y: 0.5 };
+      case 270:
+        return { x: 0.5, y: 1.0 };
+    }
+  }
+  switch (rotation) {
+    case 0:
+      return { x: 1.0, y: 0.5 };
+    case 90:
+      return { x: 0.5, y: 1.0 };
+    case 180:
+      return { x: 0.0, y: 0.5 };
+    case 270:
+      return { x: 0.5, y: 0.0 };
+  }
+}

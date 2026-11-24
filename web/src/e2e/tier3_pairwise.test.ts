@@ -27,8 +27,10 @@ import tsconfigJsonRaw from '../../tsconfig.json?raw';
 import viteConfigRaw from '../../vite.config.ts?raw';
 import { LED_COLOR_TOKENS } from '../core';
 import mainTsRaw from '../main.ts?raw';
+import pixiSchematicRendererRaw from '../renderer/PixiSchematicRenderer.ts?raw';
 import appSvelteRaw from '../ui/App.svelte?raw';
-import placeholderListSvelteRaw from '../ui/components/CanvasPlaceholderList.svelte?raw';
+import pixiCanvasSvelteRaw from '../ui/components/PixiCanvas.svelte?raw';
+import schematicViewportSvelteRaw from '../ui/components/SchematicViewport.svelte?raw';
 
 const coreSources = import.meta.glob('../core/**/*.ts', {
   query: '?raw',
@@ -39,6 +41,7 @@ const coreSources = import.meta.glob('../core/**/*.ts', {
 const prodSources = import.meta.glob(
   [
     '../core/**/*.ts',
+    '../renderer/**/*.ts',
     '../worker/**/*.ts',
     '../storage/**/*.ts',
     '../ui/**/*.ts',
@@ -636,9 +639,21 @@ describe('Tier 3: Pairwise Combinatorial Interaction Tests (T3-01 .. T3-18)', ()
   it('T3-18 (F16+F17): Svelte DOM event bindings + LED tokens + COOP/COEP + build isolation trio', () => {
     expect(appSvelteRaw).toContain('onkeydown={handleGlobalKeyDown}');
     expect(appSvelteRaw).toContain('onblur={() => workspace.handleWindowBlur()}');
-    expect(placeholderListSvelteRaw).toContain('onpointerdown=');
-    expect(placeholderListSvelteRaw).toContain('onpointerup=');
-    expect(placeholderListSvelteRaw).toContain('onpointercancel=');
+    expect(schematicViewportSvelteRaw).toContain('<PixiCanvas {workspace} />');
+    expect(pixiCanvasSvelteRaw).toContain('new PixiSchematicRenderer(');
+    expect(pixiSchematicRendererRaw).toContain(
+      "canvas.addEventListener('pointerdown', onPointerDown)",
+    );
+    expect(pixiSchematicRendererRaw).toContain("canvas.addEventListener('pointerup', onPointerUp)");
+    expect(pixiSchematicRendererRaw).toContain(
+      "canvas.addEventListener('pointercancel', onPointerCancel)",
+    );
+    expect(pixiSchematicRendererRaw).toContain(
+      "globalThis.window.addEventListener('pointerup', onWindowPointerUp)",
+    );
+    expect(pixiSchematicRendererRaw).toContain(
+      "globalThis.window.addEventListener('blur', onWindowBlur)",
+    );
 
     expect(mainTsRaw).toContain("import './ui/styles/tokens.css'");
     expect(LED_COLOR_TOKENS).toEqual({

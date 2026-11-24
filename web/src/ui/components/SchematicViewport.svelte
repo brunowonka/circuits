@@ -1,7 +1,7 @@
 <script lang="ts">
-import { type ComponentTypeId, getComponentDescriptor } from '../../core';
+import { getComponentDescriptor } from '../../core';
 import type { WorkspaceStore } from '../state/workspace.svelte';
-import CanvasPlaceholderList from './CanvasPlaceholderList.svelte';
+import PixiCanvas from './PixiCanvas.svelte';
 
 interface Props {
   workspace: WorkspaceStore;
@@ -15,92 +15,15 @@ const armedDescriptor = $derived(
     : undefined,
 );
 
-const gridPx = $derived(Math.max(8, Math.round((24 * workspace.preferences.zoomPercent) / 100)));
-
-function computeGridCoords(
-  clientX: number,
-  clientY: number,
-  el: HTMLElement,
-): { x: number; y: number } {
-  const rect = el.getBoundingClientRect();
-  const relX = clientX - rect.left;
-  const relY = clientY - rect.top;
-  const step = Math.max(8, gridPx);
-  return {
-    x: Math.round(relX / step),
-    y: Math.round(relY / step),
-  };
-}
-
-function handlePointerMove(event: PointerEvent): void {
-  const el = event.currentTarget as HTMLElement;
-  const coords = computeGridCoords(event.clientX, event.clientY, el);
-  workspace.setCursorGridPos(coords.x, coords.y);
-}
-
-function handleDragOver(event: DragEvent): void {
-  event.preventDefault();
-  if (event.dataTransfer) {
-    event.dataTransfer.dropEffect = 'copy';
-  }
-}
-
-function handleDrop(event: DragEvent): void {
-  event.preventDefault();
-  const rawTypeId =
-    event.dataTransfer?.getData('application/x-circuits-typeid') ||
-    event.dataTransfer?.getData('text/plain') ||
-    '';
-  if (rawTypeId.length === 0) return;
-
-  const typeId = rawTypeId as ComponentTypeId;
-  const desc = getComponentDescriptor(typeId, workspace.customIcRegistry);
-  if (!desc) return;
-
-  const el = event.currentTarget as HTMLElement;
-  const coords = computeGridCoords(event.clientX, event.clientY, el);
-  workspace.placeComponent(typeId, coords);
-}
-
-function isEmptyViewportTarget(target: EventTarget | null, currentTarget: HTMLElement): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return target === currentTarget;
-  }
-  if (target === currentTarget) {
-    return true;
-  }
-  return (
-    target.closest(
-      '.component-card, .armed-dropzone, .placeholder-header, .tool-pill, .armed-pill, .error-banner, .viewport-hud-pill, button, a, input, select, textarea',
-    ) === null
-  );
-}
-
-function handleViewportClick(event: MouseEvent): void {
-  const el = event.currentTarget as HTMLElement;
-  if (!isEmptyViewportTarget(event.target, el)) return;
-  if (workspace.armedComponentTypeId !== null) {
-    const coords = computeGridCoords(event.clientX, event.clientY, el);
-    workspace.placeComponent(workspace.armedComponentTypeId, coords);
-    return;
-  }
-  workspace.clearSelection();
-}
+const peekBreadcrumb = $derived(
+  workspace.peekIcStack.map((id) => workspace.customIcRegistry.get(id)?.name ?? id).join(' › '),
+);
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <main
   class="viewport"
-  class:grid-visible={workspace.preferences.gridVisible}
-  class:pan-cursor={workspace.effectiveToolMode === 'pan'}
-  style:--grid-step={`${gridPx}px`}
+  class:pan-cursor={workspace.effectiveToolMode === 'pan' || workspace.activePeekIc !== null}
   aria-label="Schematic Viewport"
-  onpointermove={handlePointerMove}
-  onpointerleave={() => workspace.clearCursorGridPos()}
-  ondragover={handleDragOver}
-  ondrop={handleDrop}
-  onclick={handleViewportClick}
 >
   <div class="hud-top-left">
     <div class="tool-pill" role="toolbar" aria-label="Canvas Tool Modes">
@@ -116,6 +39,7 @@ function handleViewportClick(event: MouseEvent): void {
         type="button"
         class="pill-btn"
         class:active={workspace.effectiveToolMode === 'wire'}
+        disabled={workspace.activePeekIc !== null}
         onclick={() => workspace.setToolMode('wire')}
       >
         Wire (W)
@@ -133,13 +57,42 @@ function handleViewportClick(event: MouseEvent): void {
         type="button"
         class="pill-btn"
         title="Rotate Selection or Ghost Placement +90° (R)"
+        disabled={workspace.activePeekIc !== null}
         onclick={() => workspace.rotateSelectedOrGhost(90)}
       >
         Rot: R ({workspace.ghostRotation}°)
       </button>
     </div>
 
-    {#if armedDescriptor}
+    {#if workspace.activePeekIc !== null}
+      <div class="peek-pill" role="status" aria-live="polite">
+        <span class="peek-label">
+          Viewing Subcircuit:
+          <strong>
+            {workspace.peekIcStack.length > 1 ? peekBreadcrumb : workspace.activePeekIc.name}
+          </strong>
+          (Read-Only)
+        </span>
+        <button
+          type="button"
+          class="peek-btn"
+          title="Return to previous view (Esc)"
+          onclick={() => workspace.exitIcPeek()}
+        >
+          &larr; Back
+        </button>
+        {#if workspace.peekIcStack.length > 1}
+          <button
+            type="button"
+            class="peek-btn"
+            title="Exit all subcircuit views"
+            onclick={() => workspace.exitAllIcPeek()}
+          >
+            Exit
+          </button>
+        {/if}
+      </div>
+    {:else if armedDescriptor}
       <div class="armed-pill">
         <span>Placing: <strong>{armedDescriptor.name}</strong> (Click canvas or Esc)</span>
         <button
@@ -164,7 +117,7 @@ function handleViewportClick(event: MouseEvent): void {
               ? 'Multi-Driver Short (Compilation Blocked)'
               : 'Netlist Compilation Error (Blocked)'}
           </span>
-          {#if workspace.canUndo}
+          {#if workspace.canUndo && workspace.activePeekIc === null}
             <button type="button" class="banner-undo-btn" onclick={() => workspace.undo()}>
               Undo (Ctrl/Cmd+Z)
             </button>
@@ -184,9 +137,8 @@ function handleViewportClick(event: MouseEvent): void {
     </div>
   {/if}
 
-  <!-- Phase 3 swap boundary: replace <CanvasPlaceholderList> with <PixiCanvas> -->
   <div class="viewport-content-slot">
-    <CanvasPlaceholderList {workspace} />
+    <PixiCanvas {workspace} />
   </div>
 
   <div class="hud-bottom-right">
@@ -228,8 +180,8 @@ function handleViewportClick(event: MouseEvent): void {
       <button
         type="button"
         class="pill-btn"
-        title="Reset Zoom to 100%"
-        onclick={() => workspace.resetZoom()}
+        title="Fit Schematic to View (F)"
+        onclick={() => workspace.fitToView()}
       >
         Fit
       </button>
@@ -247,11 +199,6 @@ function handleViewportClick(event: MouseEvent): void {
     background-color: var(--bg-canvas);
     display: flex;
     flex-direction: column;
-  }
-
-  .viewport.grid-visible {
-    background-image: radial-gradient(circle, rgba(139, 148, 158, 0.25) 1px, transparent 1px);
-    background-size: var(--grid-step) var(--grid-step);
   }
 
   .viewport.pan-cursor {
@@ -280,7 +227,8 @@ function handleViewportClick(event: MouseEvent): void {
 
   .tool-pill,
   .viewport-hud-pill,
-  .armed-pill {
+  .armed-pill,
+  .peek-pill {
     pointer-events: auto;
     display: inline-flex;
     align-items: center;
@@ -300,6 +248,31 @@ function handleViewportClick(event: MouseEvent): void {
     background: var(--accent-tint);
     color: var(--accent-text);
     font-size: 12px;
+  }
+
+  .peek-pill {
+    padding: 4px 8px;
+    gap: 8px;
+    border-color: rgba(245, 158, 11, 0.45);
+    background: rgba(217, 119, 6, 0.16);
+    color: #fcd34d;
+    font-size: 12px;
+  }
+
+  .peek-btn {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(22, 27, 34, 0.85);
+    color: #fde68a;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .peek-btn:hover {
+    background: rgba(245, 158, 11, 0.25);
   }
 
   .armed-cancel {
@@ -324,9 +297,14 @@ function handleViewportClick(event: MouseEvent): void {
     white-space: nowrap;
   }
 
-  .pill-btn:hover {
+  .pill-btn:hover:not(:disabled) {
     background: var(--bg-ctrl);
     color: var(--text-primary);
+  }
+
+  .pill-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 
   .pill-btn.active {
@@ -410,7 +388,9 @@ function handleViewportClick(event: MouseEvent): void {
     flex: 1;
     min-height: 0;
     width: 100%;
-    padding: 60px var(--hud-inset) 62px;
-    overflow-y: auto;
+    height: 100%;
+    position: relative;
+    overflow: hidden;
+    padding: 0;
   }
 </style>

@@ -994,3 +994,557 @@ export function buildOversizedProject(
     }
   }
 }
+
+export function buildTeeJunctionAndCrossoverCircuit(
+  alloc: ComponentIdAllocator,
+): BuiltCircuitFixture {
+  const nextWire = createWireCounter();
+
+  const swA: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_switch',
+    ...makeGridCoords(0, 0),
+    rotation: 0,
+    label: 'SW_A',
+    params: { defaultState: 0 },
+  };
+  const swB: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_switch',
+    ...makeGridCoords(0, 6),
+    rotation: 0,
+    label: 'SW_B',
+    params: { defaultState: 1 },
+  };
+  const notA: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_not',
+    ...makeGridCoords(10, 0),
+    rotation: 0,
+    label: 'NOT_A',
+    params: {},
+  };
+  const notB: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_not',
+    ...makeGridCoords(10, 6),
+    rotation: 0,
+    label: 'NOT_B',
+    params: {},
+  };
+  const andTap: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_and',
+    ...makeGridCoords(10, 12),
+    rotation: 0,
+    label: 'AND_TAP',
+    params: {},
+  };
+  const ledA: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_led',
+    ...makeGridCoords(16, 0),
+    rotation: 0,
+    label: 'LED_A',
+    params: { color: 'green' },
+  };
+  const ledB: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_led',
+    ...makeGridCoords(16, 6),
+    rotation: 0,
+    label: 'LED_B',
+    params: { color: 'blue' },
+  };
+  const ledTap: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_led',
+    ...makeGridCoords(16, 12),
+    rotation: 0,
+    label: 'LED_TAP',
+    params: { color: 'yellow' },
+  };
+
+  const swAOut = getPinWorld(swA, 'out');
+  const swBOut = getPinWorld(swB, 'out');
+  const notAIn = getPinWorld(notA, 'in');
+  const notBIn = getPinWorld(notB, 'in');
+  const andTapA = getPinWorld(andTap, 'a');
+  const andTapB = getPinWorld(andTap, 'b');
+
+  const teeAX = asGridX(6);
+  const teeBX = asGridX(4);
+
+  const wires: WireSegment[] = [
+    // Net A trunk split at T-junction (6, 1) -> vertical drop crosses Net B at (6, 7) unbroken
+    { id: nextWire('tj'), x1: swAOut.x, y1: swAOut.y, x2: teeAX, y2: swAOut.y, bitWidth: 1 },
+    { id: nextWire('tj'), x1: teeAX, y1: swAOut.y, x2: notAIn.x, y2: notAIn.y, bitWidth: 1 },
+    { id: nextWire('tj'), x1: teeAX, y1: swAOut.y, x2: teeAX, y2: andTapA.y, bitWidth: 1 },
+    { id: nextWire('tj'), x1: teeAX, y1: andTapA.y, x2: andTapA.x, y2: andTapA.y, bitWidth: 1 },
+    // Net B trunk split at T-junction (4, 7) -> second segment (4, 7)->(10, 7) crosses Net A at (6, 7)
+    { id: nextWire('tj'), x1: swBOut.x, y1: swBOut.y, x2: teeBX, y2: swBOut.y, bitWidth: 1 },
+    { id: nextWire('tj'), x1: teeBX, y1: swBOut.y, x2: notBIn.x, y2: notBIn.y, bitWidth: 1 },
+    { id: nextWire('tj'), x1: teeBX, y1: swBOut.y, x2: teeBX, y2: andTapB.y, bitWidth: 1 },
+    { id: nextWire('tj'), x1: teeBX, y1: andTapB.y, x2: andTapB.x, y2: andTapB.y, bitWidth: 1 },
+    // Outputs to LEDs
+    ...routeManhattan(() => nextWire('tj'), getPinWorld(notA, 'out'), getPinWorld(ledA, 'in')),
+    ...routeManhattan(() => nextWire('tj'), getPinWorld(notB, 'out'), getPinWorld(ledB, 'in')),
+    ...routeManhattan(() => nextWire('tj'), getPinWorld(andTap, 'out'), getPinWorld(ledTap, 'in')),
+  ];
+
+  return {
+    schematic: {
+      components: [swA, swB, notA, notB, andTap, ledA, ledB, ledTap],
+      wires,
+    },
+    subcircuits: new Map(),
+  };
+}
+
+export function buildRubberBandFixtureCircuit(alloc: ComponentIdAllocator): BuiltCircuitFixture {
+  const nextWire = createWireCounter();
+
+  const swH: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_switch',
+    ...makeGridCoords(0, 6),
+    rotation: 0,
+    label: 'SW_H',
+    params: { defaultState: 0 },
+  };
+  const swV: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_switch',
+    ...makeGridCoords(13, 0),
+    rotation: 90,
+    label: 'SW_V',
+    params: { defaultState: 1 },
+  };
+  const notCluster: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_not',
+    ...makeGridCoords(8, 6),
+    rotation: 0,
+    label: 'CLUSTER_NOT',
+    params: {},
+  };
+  const andCluster: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_and',
+    ...makeGridCoords(14, 6),
+    rotation: 0,
+    label: 'CLUSTER_AND',
+    params: {},
+  };
+  const ledOut: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_led',
+    ...makeGridCoords(24, 6),
+    rotation: 0,
+    label: 'LED_OUT',
+    params: { color: 'green' },
+  };
+
+  const wires: WireSegment[] = [
+    // External horizontal wire anchored to stationary swH
+    ...routeManhattan(() => nextWire('rb'), getPinWorld(swH, 'out'), getPinWorld(notCluster, 'in')),
+    // External vertical wire anchored to stationary rotated swV
+    ...routeManhattan(() => nextWire('rb'), getPinWorld(swV, 'out'), getPinWorld(andCluster, 'a')),
+    // Internal multi-segment wire between movable cluster components
+    ...routeManhattan(
+      () => nextWire('rb'),
+      getPinWorld(notCluster, 'out'),
+      getPinWorld(andCluster, 'b'),
+      12,
+    ),
+    // External horizontal output wire anchored to stationary ledOut
+    ...routeManhattan(
+      () => nextWire('rb'),
+      getPinWorld(andCluster, 'out'),
+      getPinWorld(ledOut, 'in'),
+    ),
+  ];
+
+  return {
+    schematic: {
+      components: [swH, swV, notCluster, andCluster, ledOut],
+      wires,
+    },
+    subcircuits: new Map(),
+  };
+}
+
+export function buildDuplicateClosureCircuit(alloc: ComponentIdAllocator): BuiltCircuitFixture {
+  const nextWire = createWireCounter();
+
+  const swIn: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_switch',
+    ...makeGridCoords(0, 0),
+    rotation: 0,
+    label: 'DUP_SW',
+    params: { defaultState: 1 },
+  };
+  const notIn: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_not',
+    ...makeGridCoords(6, 2),
+    rotation: 0,
+    label: 'DUP_NOT',
+    params: {},
+  };
+  const notExt: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_not',
+    ...makeGridCoords(14, 2),
+    rotation: 0,
+    label: 'EXT_NOT',
+    params: {},
+  };
+  const ledExt: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_led',
+    ...makeGridCoords(20, 2),
+    rotation: 0,
+    label: 'EXT_LED',
+    params: { color: 'red' },
+  };
+
+  const wires: WireSegment[] = [
+    // Internal 3-segment L/Z wire inside the [swIn, notIn] subgraph
+    ...routeManhattan(() => nextWire('dup'), getPinWorld(swIn, 'out'), getPinWorld(notIn, 'in'), 4),
+    // External bridge wire to unselected notExt (must be excluded when duplicating [swIn, notIn])
+    ...routeManhattan(() => nextWire('dup'), getPinWorld(notIn, 'out'), getPinWorld(notExt, 'in')),
+    // Fully unselected wire
+    ...routeManhattan(() => nextWire('dup'), getPinWorld(notExt, 'out'), getPinWorld(ledExt, 'in')),
+  ];
+
+  return {
+    schematic: {
+      components: [swIn, notIn, notExt, ledExt],
+      wires,
+    },
+    subcircuits: new Map(),
+  };
+}
+
+export function buildRotatedCatalogShowcaseCircuit(
+  alloc: ComponentIdAllocator,
+): BuiltCircuitFixture {
+  const nextWire = createWireCounter();
+  const { definition: halfAdderDef } = buildHalfAdderSubcircuit(alloc);
+  const subcircuits = createCustomIcRegistry([halfAdderDef]);
+
+  const not0: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_not',
+    ...makeGridCoords(0, 0),
+    rotation: 0,
+    label: 'NOT_0',
+    params: getDefaultParams('gate_not'),
+  };
+  const and90: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_and',
+    ...makeGridCoords(8, 0),
+    rotation: 90,
+    label: 'AND_90',
+    params: getDefaultParams('gate_and'),
+  };
+  const nand180: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_nand',
+    ...makeGridCoords(16, 0),
+    rotation: 180,
+    label: 'NAND_180',
+    params: getDefaultParams('gate_nand'),
+  };
+  const or270: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_or',
+    ...makeGridCoords(24, 0),
+    rotation: 270,
+    label: 'OR_270',
+    params: getDefaultParams('gate_or'),
+  };
+  const nor90: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_nor',
+    ...makeGridCoords(32, 0),
+    rotation: 90,
+    label: 'NOR_90',
+    params: getDefaultParams('gate_nor'),
+  };
+  const xor180: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'gate_xor',
+    ...makeGridCoords(40, 0),
+    rotation: 180,
+    label: 'XOR_180',
+    params: getDefaultParams('gate_xor'),
+  };
+
+  const btn270: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_button',
+    ...makeGridCoords(0, 6),
+    rotation: 270,
+    label: 'BTN_270',
+    params: getDefaultParams('io_button'),
+  };
+  const sw0: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_switch',
+    ...makeGridCoords(8, 6),
+    rotation: 0,
+    label: 'SW_0',
+    params: { defaultState: 1 },
+  };
+  const clk90: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_clock',
+    ...makeGridCoords(16, 6),
+    rotation: 90,
+    label: 'CLK_90',
+    params: { halfPeriodTicks: 5 },
+  };
+  const led180: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_led',
+    ...makeGridCoords(24, 6),
+    rotation: 180,
+    label: 'LED_180',
+    params: { color: 'blue' },
+  };
+  const led270: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_led',
+    ...makeGridCoords(32, 6),
+    rotation: 270,
+    label: 'LED_270',
+    params: { color: 'yellow' },
+  };
+  const led0: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'io_led',
+    ...makeGridCoords(40, 6),
+    rotation: 0,
+    label: 'LED_0',
+    params: { color: 'green' },
+  };
+
+  const portInLabeled: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'port_input',
+    ...makeGridCoords(0, 12),
+    rotation: 0,
+    label: 'PORT_IN_LBL',
+    params: {},
+  };
+  const portInUnlabeled: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'port_input',
+    ...makeGridCoords(8, 12),
+    rotation: 90,
+    label: '',
+    params: {},
+  };
+  const portOutLabeled: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'port_output',
+    ...makeGridCoords(16, 12),
+    rotation: 180,
+    label: 'PORT_OUT_LBL',
+    params: {},
+  };
+  const portOutUnlabeled: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: 'port_output',
+    ...makeGridCoords(24, 12),
+    rotation: 270,
+    label: '',
+    params: {},
+  };
+
+  const ha0: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: halfAdderDef.typeId,
+    ...makeGridCoords(32, 12),
+    rotation: 0,
+    label: 'HA_0',
+    params: {},
+  };
+  const ha90: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: halfAdderDef.typeId,
+    ...makeGridCoords(40, 12),
+    rotation: 90,
+    label: 'HA_90',
+    params: {},
+  };
+  const ha180: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: halfAdderDef.typeId,
+    ...makeGridCoords(48, 12),
+    rotation: 180,
+    label: 'HA_180',
+    params: {},
+  };
+  const ha270: PlacedComponent = {
+    id: alloc.allocate(),
+    typeId: halfAdderDef.typeId,
+    ...makeGridCoords(56, 12),
+    rotation: 270,
+    label: 'HA_270',
+    params: {},
+  };
+
+  const not0Out = getPinWorld(not0, 'out', subcircuits);
+  const and90A = getPinWorld(and90, 'a', subcircuits);
+  const sw0Out = getPinWorld(sw0, 'out', subcircuits);
+  const led0In = getPinWorld(led0, 'in', subcircuits);
+  const clearRow1To2Y = asGridY(10);
+  const clearTopY = asGridY(-1);
+
+  const wires: WireSegment[] = [
+    // Route above and90 so we never touch and90.b at (8, 0)
+    {
+      id: nextWire('cat'),
+      x1: not0Out.x,
+      y1: not0Out.y,
+      x2: asGridX(5),
+      y2: not0Out.y,
+      bitWidth: 1,
+    },
+    {
+      id: nextWire('cat'),
+      x1: asGridX(5),
+      y1: not0Out.y,
+      x2: asGridX(5),
+      y2: clearTopY,
+      bitWidth: 1,
+    },
+    {
+      id: nextWire('cat'),
+      x1: asGridX(5),
+      y1: clearTopY,
+      x2: and90A.x,
+      y2: clearTopY,
+      bitWidth: 1,
+    },
+    { id: nextWire('cat'), x1: and90A.x, y1: clearTopY, x2: and90A.x, y2: and90A.y, bitWidth: 1 },
+    // Route along clear corridor y = 10 between sw0 (8, 6) and led0 (40, 6)
+    {
+      id: nextWire('cat'),
+      x1: sw0Out.x,
+      y1: sw0Out.y,
+      x2: sw0Out.x,
+      y2: clearRow1To2Y,
+      bitWidth: 1,
+    },
+    {
+      id: nextWire('cat'),
+      x1: sw0Out.x,
+      y1: clearRow1To2Y,
+      x2: led0In.x,
+      y2: clearRow1To2Y,
+      bitWidth: 1,
+    },
+    {
+      id: nextWire('cat'),
+      x1: led0In.x,
+      y1: clearRow1To2Y,
+      x2: led0In.x,
+      y2: led0In.y,
+      bitWidth: 1,
+    },
+  ];
+
+  return {
+    schematic: {
+      components: [
+        not0,
+        and90,
+        nand180,
+        or270,
+        nor90,
+        xor180,
+        btn270,
+        sw0,
+        clk90,
+        led180,
+        led270,
+        led0,
+        portInLabeled,
+        portInUnlabeled,
+        portOutLabeled,
+        portOutUnlabeled,
+        ha0,
+        ha90,
+        ha180,
+        ha270,
+      ],
+      wires,
+    },
+    subcircuits,
+  };
+}
+
+export function buildLargeViewportGridCircuit(
+  alloc: ComponentIdAllocator,
+  cols = 8,
+  rows = 8,
+): BuiltCircuitFixture {
+  if (!Number.isInteger(cols) || cols < 1) {
+    throw new RangeError(`Expected integer cols >= 1, got ${String(cols)}`);
+  }
+  if (!Number.isInteger(rows) || rows < 1) {
+    throw new RangeError(`Expected integer rows >= 1, got ${String(rows)}`);
+  }
+
+  const nextWire = createWireCounter();
+  const components: PlacedComponent[] = [];
+  const wires: WireSegment[] = [];
+
+  for (let r = 0; r < rows; r++) {
+    let prevComp: PlacedComponent | null = null;
+    for (let c = 0; c < cols; c++) {
+      const x = c * 6;
+      const y = r * 4;
+      const comp: PlacedComponent =
+        c === 0
+          ? {
+              id: alloc.allocate(),
+              typeId: 'io_switch',
+              ...makeGridCoords(x, y),
+              rotation: 0,
+              label: `ROW_${r}_SW`,
+              params: { defaultState: (r % 2) as LogicLevel },
+            }
+          : {
+              id: alloc.allocate(),
+              typeId: 'gate_not',
+              ...makeGridCoords(x, y),
+              rotation: 0,
+              label: `G_${r}_${c}`,
+              params: {},
+            };
+      components.push(comp);
+      if (prevComp !== null) {
+        wires.push(
+          ...routeManhattan(
+            () => nextWire('grid'),
+            getPinWorld(prevComp, 'out'),
+            getPinWorld(comp, 'in'),
+          ),
+        );
+      }
+      prevComp = comp;
+    }
+  }
+
+  return {
+    schematic: { components, wires },
+    subcircuits: new Map(),
+  };
+}

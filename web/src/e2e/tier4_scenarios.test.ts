@@ -42,6 +42,7 @@ const coreSources = import.meta.glob('../core/**/*.ts', {
 const prodSources = import.meta.glob(
   [
     '../core/**/*.ts',
+    '../renderer/**/*.ts',
     '../worker/**/*.ts',
     '../storage/**/*.ts',
     '../ui/**/*.ts',
@@ -686,11 +687,15 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
     void makeGridCoords;
   });
 
-  it('T4-10: Full suite coverage count (198 E2E IDs), core purity, tokens & build isolation gate', () => {
+  it('T4-10: Full suite coverage count (198 Phase 1-2 + 116 Phase 3 = 314 Tier 1-4 IDs), core purity, tokens & build isolation gate', () => {
     expect(Object.keys(e2eTestSources).sort()).toEqual([
       './tier1_features.test.ts',
+      './tier1_phase3_features.test.ts',
       './tier2_boundaries.test.ts',
+      './tier2_phase3_boundaries.test.ts',
       './tier3_pairwise.test.ts',
+      './tier3_phase3_pairwise.test.ts',
+      './tier4_phase3_scenarios.test.ts',
       './tier4_scenarios.test.ts',
       './tier5_adversarial.test.ts',
     ]);
@@ -726,6 +731,42 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
     expect(foundIds.size).toBe(198);
     for (const expectedId of expectedIds) {
       expect(foundIds.has(expectedId), `Missing test ID ${expectedId}`).toBe(true);
+    }
+
+    const p3ItDeclarationPattern =
+      /\bit\(\s*['"](T[12]-P3-F(?:0[2-9]|1[01])-0[1-5]|T3-P3-(?:0[1-9]|1[01])|T4-P3-0[1-5])\b/g;
+    const declaredP3Ids: string[] = [];
+    const foundP3Ids = new Set<string>();
+    for (const src of Object.values(e2eTestSources)) {
+      for (const match of src.matchAll(p3ItDeclarationPattern)) {
+        const id = match[1];
+        if (id !== undefined) {
+          declaredP3Ids.push(id);
+          foundP3Ids.add(id);
+        }
+      }
+    }
+
+    const expectedP3Ids: string[] = [];
+    for (let f = 2; f <= 11; f++) {
+      const fStr = String(f).padStart(2, '0');
+      for (let n = 1; n <= 5; n++) {
+        expectedP3Ids.push(`T1-P3-F${fStr}-0${n}`);
+        expectedP3Ids.push(`T2-P3-F${fStr}-0${n}`);
+      }
+    }
+    for (let n = 1; n <= 11; n++) {
+      expectedP3Ids.push(`T3-P3-${String(n).padStart(2, '0')}`);
+    }
+    for (let n = 1; n <= 5; n++) {
+      expectedP3Ids.push(`T4-P3-${String(n).padStart(2, '0')}`);
+    }
+
+    expect(declaredP3Ids).toHaveLength(116);
+    expect(foundP3Ids.size).toBe(116);
+    expect(foundIds.size + foundP3Ids.size).toBe(314);
+    for (const expectedP3Id of expectedP3Ids) {
+      expect(foundP3Ids.has(expectedP3Id), `Missing Phase 3 test ID ${expectedP3Id}`).toBe(true);
     }
 
     const forbidden =

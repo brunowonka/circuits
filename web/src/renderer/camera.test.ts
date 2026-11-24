@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type PlacedComponent,
+  type SchematicDocument,
+  type WireSegment,
+  asComponentId,
+  asGridX,
+  asGridY,
+  asWireId,
+  createEmptySchematic,
+} from '../core';
+import {
+  type CameraState,
+  EMPTY_FIT_CAMERA,
+  MAX_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM,
+  clampZoom,
+  computeFitCamera,
+  computeWheelNextZoomPercent,
+  getCameraLod,
+  getClampedHandleWorldSize,
+  getClampedWireWorldWidth,
+  getViewportWorldBounds,
+  rectsIntersect,
+  screenToContinuousGrid,
+  screenToGrid,
+  screenToWorld,
+  worldToScreen,
+  zoomAtPoint,
+} from './camera';
+import { UNIT_PX } from './theme';
+
+function makeComponent(
+  id: number,
+  typeId: PlacedComponent['typeId'],
+  x: number,
+  y: number,
+  rotation: PlacedComponent['rotation'] = 0,
+): PlacedComponent {
+  return {
+    id: asComponentId(id),
+    typeId,
+    x: asGridX(x),
+    y: asGridY(y),
+    rotation,
+    label: '',
+    params: {},
+  };
+}
+
+function makeWire(id: string, x1: number, y1: number, x2: number, y2: number): WireSegment {
+  return {
+    id: asWireId(id),
+    x1: asGridX(x1),
+    y1: asGridY(y1),
+    x2: asGridX(x2),
+    y2: asGridY(y2),
+    bitWidth: 1,
+  };
+}
+
+describe('camera.ts', () => {
+  it('round-trips worldToScreen and screenToWorld across arbitrary pans and zooms', () => {
+    const cams: CameraState[] = [
+      { panX: 0, panY: 0, zoom: 1 },
+      { panX: 48.5, panY: -120.25, zoom: 0.25 },
+      { panX: -312, panY: 845.75, zoom: 3.75 },
+    ];
+    for (const cam of cams) {
+      const sx = 412.5;
+      const sy = 289.75;
+      const world = screenToWorld(sx, sy, cam);
+      const back = worldToScreen(world.x, world.y, cam);
+      expect(back.x).toBeCloseTo(sx, 9);
+      expect(back.y).toBeCloseTo(sy, 9);
+    }
+  });
+
+  it('snaps screenToGrid to integer coordinates and normalizes -0 to 0', () => {
+    const cam: CameraState = { panX: 0, panY: 0, zoom: 1 };
+    const negZero = screenToGrid(-0.1, -0.2, cam);
+    expect(Object.is(negZero.x, 0)).toBe(true);
+    expect(Object.is(negZero.y, 0)).toBe(true);
+
+    const grid = screenToGrid(UNIT_PX * 3 + 11, UNIT_PX * 2 - 11, cam);
+    expect(grid.x).toBe(3);
+    expect(grid.y).toBe(2);
+
+    const continuous = screenToContinuousGrid(UNIT_PX * 1.5, UNIT_PX * 2.25, cam);
+    expect(continuous.x).toBeCloseTo(1.5, 9);
+    expect(continuous.y).toBeCloseTo(2.25, 9);
+  });
+
+  it('clamps zoom to [0.25, 4.0] and handles non-finite inputs', () => {
+    expect(clampZoom(0.05)).toBe(MIN_CAMERA_ZOOM);
+    expect(clampZoom(10)).toBe(MAX_CAMERA_ZOOM);
+    expect(clampZoom(Number.NaN)).toBe(1.0);
+    expect(clampZoom(Number.POSITIVE_INFINITY)).toBe(1.0);
+    expect(clampZoom(1.75)).toBe(1.75);
+  });
+
+  it('keeps anchor world coordinate stationary under zoomAtPoint', () => {
+    const initial: CameraState = { panX: 120, panY: -45, zoom: 1.0 };
+    const anchorX = 513;
+    const anchorY = 319;
+    const beforeWorld = screenToWorld(anchorX, anchorY, initial);
+
+    const zoomedIn = zoomAtPoint(initial, 2.75, anchorX, anchorY);
+    const afterInWorld = screenToWorld(anchorX, anchorY, zoomedIn);
+    expect(afterInWorld.x).toBeCloseTo(beforeWorld.x, 9);
+    expect(afterInWorld.y).toBeCloseTo(beforeWorld.y, 9);
+
+    const zoomedOut = zoomAtPoint(zoomedIn, 0.35, anchorX, anchorY);
+    const afterOutWorld = screenToWorld(anchorX, anchorY, zoomedOut);
+    expect(afterOutWorld.x).toBeCloseTo(beforeWorld.x, 9);
+    expect(afterOutWorld.y).toBeCloseTo(beforeWorld.y, 9);
+  });
+
+  it('guarantees >= 1% wheel zoom delta on tiny non-zero deltaY and clamps [25, 400]', () => {
+    expect(computeWheelNextZoomPercent(100, 0)).toBe(100);
+    expect(computeWheelNextZoomPercent(100, -1)).toBe(101);
+    expect(computeWheelNextZoomPercent(100, 1)).toBe(99);
+    expect(computeWheelNextZoomPercent(400, -120)).toBe(400);
+    expect(computeWheelNextZoomPercent(25, 120)).toBe(25);
+  });
+
+  it('computes empty fit fallback and bounded non-empty fit framing with HUD padding', () => {
+    const empty = computeFitCamera(createEmptySchematic(), { width: 1000, height: 700 });
+    expect(empty).toEqual(EMPTY_FIT_CAMERA);
+
+    const doc: SchematicDocument = {
+      components: [makeComponent(1, 'gate_and', 2, 2), makeComponent(2, 'io_led', 10, 4)],
+      wires: [makeWire('w1', 5, 3, 10, 5)],
+    };
+    const fit = computeFitCamera(doc, { width: 1000, height: 700 });
+    expect(fit.zoom).toBeGreaterThanOrEqual(0.25);
+    expect(fit.zoom).toBeLessThanOrEqual(1.5);
+
+    // Every component box with +16px margin fits inside HUD-padded viewport
+    const minScreen = worldToScreen(2 * UNIT_PX - 16, 2 * UNIT_PX - 16, fit);
+    const maxScreen = worldToScreen(12 * UNIT_PX + 16, 6 * UNIT_PX + 16, fit);
+    expect(minScreen.x).toBeGreaterThanOrEqual(48 - 1e-6);
+    expect(minScreen.y).toBeGreaterThanOrEqual(68 - 1e-6);
+    expect(maxScreen.x).toBeLessThanOrEqual(1000 - 48 + 1e-6);
+    expect(maxScreen.y).toBeLessThanOrEqual(700 - 68 + 1e-6);
+
+    // Single horizontal wire (height = 0) does not produce NaN/Infinity
+    const wireOnly: SchematicDocument = {
+      components: [],
+      wires: [makeWire('w_flat', 0, 5, 8, 5)],
+    };
+    const wireFit = computeFitCamera(wireOnly, { width: 800, height: 600 });
+    expect(Number.isFinite(wireFit.zoom)).toBe(true);
+    expect(Number.isFinite(wireFit.panX)).toBe(true);
+    expect(Number.isFinite(wireFit.panY)).toBe(true);
+    expect(wireFit.zoom).toBeLessThanOrEqual(1.5);
+  });
+
+  it('computes viewport world bounds and AABB intersection including touching edges', () => {
+    const bounds = getViewportWorldBounds(
+      { panX: 48, panY: 72, zoom: 2 },
+      { width: 800, height: 600 },
+      10,
+    );
+    expect(bounds.minX).toBeCloseTo(-24 - 10, 9);
+    expect(bounds.minY).toBeCloseTo(-36 - 10, 9);
+    expect(bounds.maxX).toBeCloseTo((800 - 48) / 2 + 10, 9);
+    expect(bounds.maxY).toBeCloseTo((600 - 72) / 2 + 10, 9);
+
+    expect(
+      rectsIntersect(
+        { minX: 0, minY: 0, maxX: 10, maxY: 10 },
+        { minX: 10, minY: 5, maxX: 20, maxY: 15 },
+      ),
+    ).toBe(true);
+    expect(
+      rectsIntersect(
+        { minX: 0, minY: 0, maxX: 10, maxY: 10 },
+        { minX: 10.1, minY: 5, maxX: 20, maxY: 15 },
+      ),
+    ).toBe(false);
+  });
+
+  it('classifies all 4 LOD tiers at exact boundary thresholds and clamps wire/handle world sizes', () => {
+    expect(getCameraLod(0.75)).toMatchObject({
+      tier: 1,
+      showMinorGridDots: true,
+      minorGridAlpha: 0.75,
+      showMicroLabels: true,
+      showPinDots: true,
+      showPrimaryLabels: true,
+    });
+    expect(getCameraLod(0.749)).toMatchObject({
+      tier: 2,
+      showMinorGridDots: true,
+      minorGridAlpha: 0.35,
+      showMicroLabels: true,
+      showPinDots: true,
+      showPrimaryLabels: true,
+    });
+    expect(getCameraLod(0.501)).toMatchObject({
+      tier: 2,
+      showMinorGridDots: true,
+      minorGridAlpha: 0.35,
+    });
+    expect(getCameraLod(0.5)).toMatchObject({
+      tier: 3,
+      showMinorGridDots: false,
+      minorGridAlpha: 0,
+      showMicroLabels: true,
+      showPinDots: true,
+      showPrimaryLabels: true,
+    });
+    expect(getCameraLod(0.45)).toMatchObject({
+      tier: 3,
+      showPinDots: true,
+    });
+    expect(getCameraLod(0.44)).toMatchObject({
+      tier: 3,
+      showPinDots: false,
+      showMicroLabels: false,
+      showPrimaryLabels: true,
+    });
+    expect(getCameraLod(0.35)).toMatchObject({
+      tier: 3,
+      showPrimaryLabels: true,
+    });
+    expect(getCameraLod(0.34)).toMatchObject({
+      tier: 4,
+      showMinorGridDots: false,
+      showMicroLabels: false,
+      showPinDots: false,
+      showPrimaryLabels: false,
+    });
+
+    expect(getClampedWireWorldWidth(2, 0.25) * 0.25).toBeCloseTo(1.25, 9);
+    expect(getClampedWireWorldWidth(3, 1.0)).toBe(3);
+    expect(getClampedHandleWorldSize(6, 0.25) * 0.25).toBeCloseTo(5, 9);
+    expect(getClampedHandleWorldSize(6, 1.0)).toBe(6);
+  });
+});

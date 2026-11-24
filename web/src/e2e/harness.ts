@@ -1,4 +1,16 @@
 import { vi } from 'vitest';
+import type {
+  ComponentId,
+  ComponentTypeId,
+  GridX,
+  GridY,
+  LogicLevel,
+  NodeId,
+  RotationDeg,
+  SchematicDocument,
+  WireId,
+  WireSegment,
+} from '../core';
 import {
   DEFAULT_UI_PREFERENCES,
   type ProjectInput,
@@ -13,7 +25,7 @@ import {
   type WorkspaceLogic,
   createWorkspaceLogic,
 } from '../ui/state/workspaceLogic';
-import { SimulationClient } from '../worker';
+import { ArenaReader, SimulationClient } from '../worker';
 import {
   InMemoryWorkerTransport,
   MemoryIDBFactory,
@@ -227,4 +239,128 @@ export async function createE2EWorkspaceHarness(
       vi.unstubAllGlobals();
     },
   };
+}
+
+export interface ComponentTopologyEntry {
+  readonly id: ComponentId;
+  readonly typeId: ComponentTypeId;
+  readonly x: GridX;
+  readonly y: GridY;
+  readonly rotation: RotationDeg;
+  readonly label: string;
+}
+
+export interface WireTopologyEntry {
+  readonly id: WireId;
+  readonly x1: GridX;
+  readonly y1: GridY;
+  readonly x2: GridX;
+  readonly y2: GridY;
+  readonly bitWidth: 1;
+}
+
+export interface SchematicTopologySnapshot {
+  readonly components: readonly ComponentTopologyEntry[];
+  readonly wires: readonly WireTopologyEntry[];
+}
+
+export function snapshotSchematicTopology(schematic: SchematicDocument): SchematicTopologySnapshot {
+  const components: ComponentTopologyEntry[] = schematic.components
+    .map((c) => ({
+      id: c.id,
+      typeId: c.typeId,
+      x: c.x,
+      y: c.y,
+      rotation: c.rotation,
+      label: c.label,
+    }))
+    .sort((a, b) => a.id - b.id);
+
+  const wires: WireTopologyEntry[] = schematic.wires
+    .map((w) => ({
+      id: w.id,
+      x1: w.x1,
+      y1: w.y1,
+      x2: w.x2,
+      y2: w.y2,
+      bitWidth: w.bitWidth,
+    }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  return { components, wires };
+}
+
+export function assertAllWiresOrthogonal(wires: readonly WireSegment[]): void {
+  for (const w of wires) {
+    if (
+      !Number.isInteger(w.x1) ||
+      !Number.isInteger(w.y1) ||
+      !Number.isInteger(w.x2) ||
+      !Number.isInteger(w.y2)
+    ) {
+      throw new Error(
+        `Wire "${w.id}" has non-integer grid coordinates: (${w.x1},${w.y1}) -> (${w.x2},${w.y2}).`,
+      );
+    }
+    if (w.x1 !== w.x2 && w.y1 !== w.y2) {
+      throw new Error(
+        `Wire "${w.id}" is non-orthogonal (diagonal): (${w.x1},${w.y1}) -> (${w.x2},${w.y2}).`,
+      );
+    }
+    if (w.x1 === w.x2 && w.y1 === w.y2) {
+      throw new Error(`Wire "${w.id}" has zero length at (${w.x1},${w.y1}).`);
+    }
+  }
+}
+
+export async function runWorkerTicksAndPoll(
+  harness: E2EWorkspaceHarness,
+  ticks: number,
+  frameTimeMs = 16,
+): Promise<void> {
+  if (!Number.isInteger(ticks) || ticks < 0) {
+    throw new RangeError(`Expected non-negative integer ticks, got ${String(ticks)}`);
+  }
+  await harness.workspace.waitForWorkerSync();
+  for (let i = 0; i < ticks; i++) {
+    await harness.workspace.stepTick();
+  }
+  if (harness.raf.pendingCount() > 0) {
+    harness.tickFrame(frameTimeMs);
+  } else {
+    harness.workspace.pollTelemetryNow();
+  }
+}
+
+export function readSabNodeLogicLevel(
+  harness: E2EWorkspaceHarness,
+  nodeId: NodeId,
+): LogicLevel | null {
+  const sab = harness.getActiveSab();
+  if (sab === null) {
+    return null;
+  }
+  return new ArenaReader(sab).readNodeState(nodeId);
+}
+
+export function assertComponentPinSignals(
+  workspace: WorkspaceLogic,
+  componentId: ComponentId,
+  expected: Readonly<Record<string, LogicLevel>>,
+): void {
+  const actual = workspace.getComponentPinStates(componentId);
+  for (const [pinName, expectedLevel] of Object.entries(expected)) {
+    const actualLevel = actual[pinName];
+    if (actualLevel === undefined) {
+      const available = Object.keys(actual).join(', ') || 'none';
+      throw new Error(
+        `Component #${componentId} is missing pin "${pinName}" in compiled pin states (available: ${available}).`,
+      );
+    }
+    if (actualLevel !== expectedLevel) {
+      throw new Error(
+        `Component #${componentId} pin "${pinName}" expected logic level ${expectedLevel}, got ${actualLevel}.`,
+      );
+    }
+  }
 }

@@ -66,7 +66,7 @@ function handleSearchKeydown(event: KeyboardEvent): void {
 }
 
 function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
-  if (!event.dataTransfer) return;
+  if (workspace.activePeekIc !== null || !event.dataTransfer) return;
   event.dataTransfer.effectAllowed = 'copy';
   event.dataTransfer.setData('application/x-circuits-typeid', typeId);
   event.dataTransfer.setData('text/plain', typeId);
@@ -151,7 +151,8 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                       type="button"
                       class="part-chip"
                       class:armed
-                      draggable="true"
+                      draggable={workspace.activePeekIc === null}
+                      disabled={workspace.activePeekIc !== null}
                       ondragstart={(e) => handleDragStart(e, item.typeId)}
                       onclick={() => workspace.toggleArmPlacement(item.typeId)}
                       ondblclick={() => workspace.placeComponent(item.typeId)}
@@ -170,7 +171,8 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                       type="button"
                       class="part-row"
                       class:armed
-                      draggable="true"
+                      draggable={workspace.activePeekIc === null}
+                      disabled={workspace.activePeekIc !== null}
                       ondragstart={(e) => handleDragStart(e, item.typeId)}
                       onclick={() => workspace.toggleArmPlacement(item.typeId)}
                       ondblclick={() => workspace.placeComponent(item.typeId)}
@@ -209,6 +211,7 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                     <button
                       type="button"
                       class="package-ic-btn"
+                      disabled={workspace.activePeekIc !== null}
                       onclick={() => workspace.openPackageIcModal()}
                     >
                       + Package Current as IC...
@@ -431,10 +434,17 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
     flex-shrink: 0;
   }
 
-  .part-chip:hover,
-  .part-row:hover {
+  .part-chip:hover:not(:disabled),
+  .part-row:hover:not(:disabled) {
     background: var(--bg-ctrl);
     border-color: var(--border-strong);
+  }
+
+  .part-chip:disabled,
+  .part-row:disabled,
+  .package-ic-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
   }
 
   .part-chip.armed,
@@ -472,7 +482,7 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
     text-align: center;
   }
 
-  .package-ic-btn:hover {
+  .package-ic-btn:hover:not(:disabled) {
     background: var(--accent-tint-strong);
   }
 

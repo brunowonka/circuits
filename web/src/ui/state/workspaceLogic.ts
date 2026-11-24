@@ -2,6 +2,8 @@ import {
   AddWiresCommand,
   type CommandHistory,
   CommandHistory as CommandHistoryImpl,
+  CommitWireRouteCommand,
+  type CompiledJunctionPoint,
   type CompilerDiagnostic,
   type ComponentDescriptor,
   type ComponentId,
@@ -15,6 +17,7 @@ import {
   type DuplicateComponentsCommand,
   type ExtractedPort,
   type FlattenedNetlist,
+  type GridPoint,
   type GridX,
   type GridY,
   LED_COLOR_TOKENS,
@@ -38,18 +41,26 @@ import {
   type WireSegment,
   asGridX,
   asGridY,
+  asNodeId,
   asSubcircuitId,
   asWireId,
+  collectInternalWireIds,
   compileSchematic,
+  computeJunctionPoints,
   createCustomIcRegistry,
   createDuplicateComponentsCommand,
   createEmptyProject,
+  createMoveWithRubberBandCommand,
   createPlaceComponentCommand,
   extractSortedPorts,
   getComponentDescriptor,
+  getComponentPinWorldPositions,
   getDefaultParams,
   getMaxComponentId,
+  isCustomComponentTypeId,
   normalizeCustomIcTypeId,
+  planWireSplitCommit,
+  pointsToWireSegments,
   rotateRotationDeg,
   searchCatalog,
   validateCustomIcForPackaging,
@@ -346,8 +357,13 @@ export interface WorkspaceLogic {
   readonly compileDiagnostics: readonly CompilerDiagnostic[];
   readonly lastValidNetlist: FlattenedNetlist | null;
   readonly lastValidComponentNodes: ReadonlyMap<ComponentId, Readonly<Record<string, NodeId>>>;
+  readonly lastValidWireNodes: ReadonlyMap<WireId, NodeId>;
+  readonly lastValidJunctionPoints: readonly CompiledJunctionPoint[];
   readonly lastValidPorts: readonly ExtractedPort[];
   readonly lastValidPrimitiveCount: number;
+  readonly peekIcStack: readonly CustomComponentTypeId[];
+  readonly activePeekIc: SubcircuitDefinition | null;
+  readonly activePeekJunctionPoints: readonly CompiledJunctionPoint[];
   readonly telemetry: TelemetrySnapshot;
   readonly nodeStates: Uint8Array;
   readonly targetHz: number;
@@ -384,6 +400,11 @@ export interface WorkspaceLogic {
   getNodeLogicLevel(nodeId: NodeId): LogicLevel;
   getComponentPinStates(componentId: ComponentId): Readonly<Record<string, LogicLevel>>;
   getLedVisualState(comp: PlacedComponent): LedVisualState;
+  getPendingSwitchLevel(componentId: ComponentId): LogicLevel | undefined;
+  isButtonHeld(componentId: ComponentId): boolean;
+  registerFrameHook(callback: () => void): () => void;
+  registerFitHandler(handler: () => void): () => void;
+  fitToView(): void;
 
   // Schematic & selection commands
   executeCommand(command: SchematicCommand): void;
@@ -400,6 +421,7 @@ export interface WorkspaceLogic {
     },
   ): PlacedComponent | null;
   moveComponents(ids: readonly ComponentId[], dx: number, dy: number): void;
+  moveComponentsWithRubberBand(ids: readonly ComponentId[], dx: number, dy: number): void;
   rotateComponents(ids: readonly ComponentId[], deltaDeg?: 90 | -90 | 180 | 270): void;
   rotateSelectedOrGhost(deltaDeg?: 90 | -90 | 180 | 270): void;
   duplicateSelected(): readonly PlacedComponent[];
@@ -407,10 +429,15 @@ export interface WorkspaceLogic {
   deleteComponents(ids: readonly ComponentId[]): void;
   updateComponentProps(componentId: ComponentId, patch: ComponentPropsPatch): void;
   addWires(wires: readonly WireSegment[]): void;
+  commitWireRoute(points: readonly GridPoint[]): void;
   renameProject(title: string): void;
   selectComponent(id: ComponentId, additive?: boolean): void;
+  selectWire(wireId: WireId, additive?: boolean): void;
   selectComponents(ids: readonly ComponentId[], wireIds?: readonly WireId[]): void;
   clearSelection(): void;
+  enterIcPeek(typeId: ComponentTypeId): void;
+  exitIcPeek(): void;
+  exitAllIcPeek(): void;
 
   // Tool, palette & viewport preferences
   setToolMode(mode: ToolMode): void;
@@ -543,8 +570,15 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     ComponentId,
     Readonly<Record<string, NodeId>>
   > = new Map();
+  let lastValidWireNodes: ReadonlyMap<WireId, NodeId> = new Map();
+  let lastValidJunctionPoints: readonly CompiledJunctionPoint[] = [];
   let lastValidPorts: readonly ExtractedPort[] = [];
   let lastValidPrimitiveCount = 0;
+
+  // Mode A2 read-only subcircuit peek stack
+  let peekIcStack: CustomComponentTypeId[] = [];
+  let cachedPeekIc: SubcircuitDefinition | null = null;
+  let cachedPeekJunctions: readonly CompiledJunctionPoint[] = [];
 
   let telemetry: TelemetrySnapshot = DEFAULT_TELEMETRY;
   let nodeStates = new Uint8Array(64);
@@ -585,6 +619,8 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   let pollingActive = false;
   let rafHandle: number | null = null;
   const listeners = new Set<() => void>();
+  const frameHooks = new Set<() => void>();
+  let fitHandler: (() => void) | null = null;
 
   const notify = (): void => {
     if (disposed) return;
@@ -621,6 +657,25 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
   const getCustomIcRegistry = (): CustomIcRegistry =>
     createCustomIcRegistry(activeProject.customIcs);
+
+  const syncPeekCache = (): void => {
+    const topId = peekIcStack.at(-1);
+    if (topId === undefined) {
+      cachedPeekIc = null;
+      cachedPeekJunctions = [];
+      return;
+    }
+    const def = getCustomIcRegistry().get(topId) ?? null;
+    cachedPeekIc = def;
+    cachedPeekJunctions =
+      def !== null
+        ? computeJunctionPoints(def.schematic.wires).map((jp) => ({
+            x: jp.x,
+            y: jp.y,
+            nodeId: jp.nodeId ?? asNodeId(0),
+          }))
+        : [];
+  };
 
   const pruneSelectionToSchematic = (schematic: SchematicDocument): void => {
     const validCompIds = new Set(schematic.components.map((c) => c.id));
@@ -674,6 +729,8 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     compileDiagnostics = [];
     lastValidNetlist = result.netlist;
     lastValidComponentNodes = result.componentNodes;
+    lastValidWireNodes = result.wireNodes;
+    lastValidJunctionPoints = result.junctionPoints;
     lastValidPorts = result.ports;
     lastValidPrimitiveCount = result.primitiveCount;
     if (mode === 'coldReset') {
@@ -788,6 +845,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     if (changed) {
       notify();
     }
+
+    for (const hook of [...frameHooks]) {
+      if (disposed) break;
+      hook();
+    }
   };
 
   const scheduleNextFrame = (): void => {
@@ -835,8 +897,12 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     selectedComponentIds = [];
     selectedWireIds = [];
     armedComponentTypeId = null;
+    peekIcStack = [];
+    syncPeekCache();
     lastValidNetlist = null;
     lastValidComponentNodes = new Map();
+    lastValidWireNodes = new Map();
+    lastValidJunctionPoints = [];
     lastValidPorts = [];
     lastValidPrimitiveCount = 0;
     nodeStates.fill(0);
@@ -949,7 +1015,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   };
 
   const executeCommand = (command: SchematicCommand): void => {
-    if (disposed) return;
+    if (disposed || peekIcStack.length > 0) return;
 
     const nextProject = commandHistory.execute(command, activeProject);
     releaseRemovedHeldButtons(nextProject);
@@ -968,7 +1034,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   };
 
   const undo = (): boolean => {
-    if (disposed || !commandHistory.canUndo) return false;
+    if (disposed || peekIcStack.length > 0 || !commandHistory.canUndo) return false;
     const prevProject = commandHistory.undo(activeProject);
     if (prevProject === null) return false;
 
@@ -987,7 +1053,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   };
 
   const redo = (): boolean => {
-    if (disposed || !commandHistory.canRedo) return false;
+    if (disposed || peekIcStack.length > 0 || !commandHistory.canRedo) return false;
     const nextProject = commandHistory.redo(activeProject);
     if (nextProject === null) return false;
 
@@ -1218,6 +1284,8 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       simClient.dispose();
       storageService.close();
       listeners.clear();
+      frameHooks.clear();
+      fitHandler = null;
     },
 
     subscribe(listener: () => void): () => void {
@@ -1299,11 +1367,26 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     get lastValidComponentNodes() {
       return lastValidComponentNodes;
     },
+    get lastValidWireNodes() {
+      return lastValidWireNodes;
+    },
+    get lastValidJunctionPoints() {
+      return lastValidJunctionPoints;
+    },
     get lastValidPorts() {
       return lastValidPorts;
     },
     get lastValidPrimitiveCount() {
       return lastValidPrimitiveCount;
+    },
+    get peekIcStack() {
+      return peekIcStack;
+    },
+    get activePeekIc() {
+      return cachedPeekIc;
+    },
+    get activePeekJunctionPoints() {
+      return cachedPeekJunctions;
     },
     get telemetry() {
       return telemetry;
@@ -1411,12 +1494,49 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         hex: level === 1 ? tokens.lit : tokens.unlit,
       };
     },
+    getPendingSwitchLevel(componentId: ComponentId): LogicLevel | undefined {
+      return pendingSwitchTargets.get(componentId)?.level;
+    },
+    isButtonHeld(componentId: ComponentId): boolean {
+      return heldButtons.has(componentId);
+    },
+    registerFrameHook(callback: () => void): () => void {
+      if (disposed) {
+        return () => {};
+      }
+      frameHooks.add(callback);
+      return () => {
+        frameHooks.delete(callback);
+      };
+    },
+    registerFitHandler(handler: () => void): () => void {
+      if (disposed) {
+        return () => {};
+      }
+      fitHandler = handler;
+      return () => {
+        if (fitHandler === handler) {
+          fitHandler = null;
+        }
+      };
+    },
+    fitToView(): void {
+      if (disposed) return;
+      if (fitHandler !== null) {
+        fitHandler();
+        return;
+      }
+      logic.resetZoom();
+    },
 
     executeCommand,
     undo,
     redo,
 
     placeComponent(typeId, position, placeOptions) {
+      if (disposed || peekIcStack.length > 0) {
+        return null;
+      }
       const registry = getCustomIcRegistry();
       const desc = getComponentDescriptor(typeId, registry);
       if (desc === undefined) {
@@ -1456,16 +1576,40 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     moveComponents(ids, dx, dy) {
-      if (ids.length === 0 || (dx === 0 && dy === 0)) return;
+      if (disposed || peekIcStack.length > 0 || ids.length === 0 || (dx === 0 && dy === 0)) return;
       executeCommand(new MoveComponentsCommand(ids, dx, dy));
     },
 
+    moveComponentsWithRubberBand(ids, dx, dy) {
+      if (disposed || peekIcStack.length > 0 || ids.length === 0) return;
+      const gx = Math.round(dx);
+      const gy = Math.round(dy);
+      if (gx === 0 && gy === 0) return;
+      if (Number.isSafeInteger(gx) && Number.isSafeInteger(gy)) {
+        const idSet = new Set(ids);
+        if (!activeProject.schematic.components.some((c) => idSet.has(c.id))) {
+          return;
+        }
+      }
+      executeCommand(
+        createMoveWithRubberBandCommand(
+          activeProject.schematic,
+          ids,
+          gx,
+          gy,
+          getCustomIcRegistry(),
+          () => asWireId(generateId()),
+        ),
+      );
+    },
+
     rotateComponents(ids, deltaDeg = 90) {
-      if (ids.length === 0) return;
+      if (disposed || peekIcStack.length > 0 || ids.length === 0) return;
       executeCommand(new RotateComponentsCommand(ids, deltaDeg));
     },
 
     rotateSelectedOrGhost(deltaDeg = 90) {
+      if (disposed || peekIcStack.length > 0) return;
       if (selectedComponentIds.length > 0) {
         executeCommand(new RotateComponentsCommand(selectedComponentIds, deltaDeg));
       } else {
@@ -1475,36 +1619,50 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     duplicateSelected() {
-      if (selectedComponentIds.length === 0) return [];
+      if (disposed || peekIcStack.length > 0) return [];
+      if (selectedComponentIds.length === 0 && selectedWireIds.length === 0) return [];
       const prevIds = new Set(activeProject.schematic.components.map((c) => c.id));
+      const wireIds = collectInternalWireIds(
+        activeProject.schematic,
+        selectedComponentIds,
+        selectedWireIds,
+        getCustomIcRegistry(),
+      );
       const cmd: DuplicateComponentsCommand = createDuplicateComponentsCommand(
         activeProject.schematic,
         selectedComponentIds,
         allocator,
         () => asWireId(generateId()),
-        { offsetX: 2, offsetY: 2 },
+        { offsetX: 2, offsetY: 2, wireIds },
       );
       executeCommand(cmd);
       const duplicated = activeProject.schematic.components.filter((c) => !prevIds.has(c.id));
-      if (duplicated.length > 0) {
-        selectedComponentIds = duplicated.map((c) => c.id);
-        selectedWireIds = [];
+      if (cmd.duplicatedComponents.length > 0 || cmd.duplicatedWires.length > 0) {
+        selectedComponentIds = cmd.duplicatedComponents.map((c) => c.id);
+        selectedWireIds = cmd.duplicatedWires.map((w) => w.id);
         notify();
       }
       return duplicated;
     },
 
     deleteSelected() {
-      if (selectedComponentIds.length === 0 && selectedWireIds.length === 0) return;
+      if (
+        disposed ||
+        peekIcStack.length > 0 ||
+        (selectedComponentIds.length === 0 && selectedWireIds.length === 0)
+      ) {
+        return;
+      }
       executeCommand(new DeleteComponentsCommand(selectedComponentIds, selectedWireIds));
     },
 
     deleteComponents(ids) {
-      if (ids.length === 0) return;
+      if (disposed || peekIcStack.length > 0 || ids.length === 0) return;
       executeCommand(new DeleteComponentsCommand(ids));
     },
 
     updateComponentProps(componentId, patch) {
+      if (disposed || peekIcStack.length > 0) return;
       if (patch.params?.halfPeriodTicks !== undefined) {
         const ticks = patch.params.halfPeriodTicks;
         if (!Number.isSafeInteger(ticks) || ticks < 1) {
@@ -1515,17 +1673,40 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     addWires(wires) {
-      if (wires.length === 0) return;
+      if (disposed || peekIcStack.length > 0 || wires.length === 0) return;
       executeCommand(new AddWiresCommand(wires));
     },
 
+    commitWireRoute(points) {
+      if (disposed || peekIcStack.length > 0) return;
+      const segs = pointsToWireSegments(points, () => asWireId(generateId()));
+      if (segs.length === 0) return;
+      const registry = getCustomIcRegistry();
+      const pinPoints: readonly GridPoint[] = activeProject.schematic.components.flatMap((comp) =>
+        getComponentPinWorldPositions(comp, registry).map((pin) => ({
+          x: pin.x,
+          y: pin.y,
+        })),
+      );
+      const plan = planWireSplitCommit(
+        activeProject.schematic.wires,
+        segs,
+        () => asWireId(generateId()),
+        { pinPoints },
+      );
+      if (!plan.changed) return;
+      executeCommand(new CommitWireRouteCommand(plan.nextWires));
+    },
+
     renameProject(title) {
+      if (disposed || peekIcStack.length > 0) return;
       const trimmed = title.trim();
       if (trimmed.length === 0 || trimmed === activeProject.title) return;
       executeCommand(new RenameProjectCommand(trimmed));
     },
 
     selectComponent(id, additive = false) {
+      if (disposed || peekIcStack.length > 0) return;
       if (additive) {
         if (selectedComponentIds.includes(id)) {
           selectedComponentIds = selectedComponentIds.filter((x) => x !== id);
@@ -1539,7 +1720,25 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       notify();
     },
 
+    selectWire(wireId, additive = false) {
+      if (disposed || peekIcStack.length > 0) return;
+      const exists = activeProject.schematic.wires.some((w) => w.id === wireId);
+      if (!exists) return;
+      if (additive) {
+        if (selectedWireIds.includes(wireId)) {
+          selectedWireIds = selectedWireIds.filter((id) => id !== wireId);
+        } else {
+          selectedWireIds = [...selectedWireIds, wireId];
+        }
+      } else {
+        selectedComponentIds = [];
+        selectedWireIds = [wireId];
+      }
+      notify();
+    },
+
     selectComponents(ids, wireIds = []) {
+      if (disposed || peekIcStack.length > 0) return;
       const validCompIds = new Set(activeProject.schematic.components.map((c) => c.id));
       const validWireIds = new Set(activeProject.schematic.wires.map((w) => w.id));
       selectedComponentIds = ids.filter((id) => validCompIds.has(id));
@@ -1554,7 +1753,39 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       notify();
     },
 
+    enterIcPeek(typeId) {
+      if (disposed || !isCustomComponentTypeId(typeId)) return;
+      if (!getCustomIcRegistry().has(typeId)) return;
+      if (peekIcStack.at(-1) === typeId) return;
+      peekIcStack = [...peekIcStack, typeId];
+      selectedComponentIds = [];
+      selectedWireIds = [];
+      armedComponentTypeId = null;
+      prePanToolMode = null;
+      if (toolMode === 'wire') {
+        toolMode = 'select';
+      }
+      syncPeekCache();
+      releaseAllButtons();
+      notify();
+    },
+
+    exitIcPeek() {
+      if (disposed || peekIcStack.length === 0) return;
+      peekIcStack = peekIcStack.slice(0, -1);
+      syncPeekCache();
+      notify();
+    },
+
+    exitAllIcPeek() {
+      if (disposed || peekIcStack.length === 0) return;
+      peekIcStack = [];
+      syncPeekCache();
+      notify();
+    },
+
     setToolMode(mode) {
+      if (peekIcStack.length > 0 && mode === 'wire') return;
       toolMode = mode;
       if (mode !== 'select') {
         armedComponentTypeId = null;
@@ -1568,6 +1799,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     armPlacement(typeId) {
+      if (peekIcStack.length > 0 && typeId !== null) return;
       armedComponentTypeId = typeId;
       if (typeId !== null) {
         toolMode = 'select';
@@ -1576,6 +1808,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     toggleArmPlacement(typeId) {
+      if (peekIcStack.length > 0) return;
       armedComponentTypeId = armedComponentTypeId === typeId ? null : typeId;
       if (armedComponentTypeId !== null) {
         toolMode = 'select';
@@ -1708,7 +1941,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     pressButton(componentId) {
-      if (disposed || heldButtons.has(componentId)) return;
+      if (disposed || peekIcStack.length > 0 || heldButtons.has(componentId)) return;
       heldButtons.add(componentId);
       if (simClient.mode !== 'uninitialized') {
         simClient.pokeInput(componentId, 'button', 1);
@@ -1732,7 +1965,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     releaseAllButtons: releaseAllButtons,
 
     toggleSwitch(componentId) {
-      if (disposed) return;
+      if (disposed || peekIcStack.length > 0) return;
       const comp = activeProject.schematic.components.find((c) => c.id === componentId);
       const pinLevel = getComponentPinStates(componentId).out;
       const currentLevel: LogicLevel =
@@ -1779,7 +2012,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     openPackageIcModal() {
-      if (disposed) return;
+      if (disposed || peekIcStack.length > 0) return;
       activeModal = 'package-ic';
       packageIcName = '';
       modalError = null;
@@ -2084,7 +2317,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     confirmPackageIc() {
-      if (disposed) return false;
+      if (disposed || peekIcStack.length > 0) return false;
       const validation = computePackageValidation();
       if (!validation.ok) {
         modalError =
@@ -2286,14 +2519,17 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
       if (mod && !alt) {
         if (lower === 'z' && !shift) {
+          if (peekIcStack.length > 0) return { handled: false, preventDefault: false };
           undo();
           return { handled: true, preventDefault: true };
         }
         if ((lower === 'z' && shift) || (lower === 'y' && !shift)) {
+          if (peekIcStack.length > 0) return { handled: false, preventDefault: false };
           redo();
           return { handled: true, preventDefault: true };
         }
         if (lower === 'd' && !shift) {
+          if (peekIcStack.length > 0) return { handled: false, preventDefault: false };
           logic.duplicateSelected();
           return { handled: true, preventDefault: true };
         }
@@ -2327,11 +2563,20 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           notify();
           return { handled: true, preventDefault: true };
         }
+        if (peekIcStack.length > 0) {
+          logic.exitIcPeek();
+          return { handled: true, preventDefault: true };
+        }
         if (selectedComponentIds.length > 0 || selectedWireIds.length > 0) {
           logic.clearSelection();
           return { handled: true, preventDefault: true };
         }
         return { handled: false, preventDefault: false };
+      }
+
+      if (lower === 'f' && !shift) {
+        logic.fitToView();
+        return { handled: true, preventDefault: true };
       }
 
       if (lower === 'v' && !shift) {
@@ -2340,16 +2585,19 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       }
 
       if (lower === 'w' && !shift) {
+        if (peekIcStack.length > 0) return { handled: false, preventDefault: false };
         logic.setToolMode('wire');
         return { handled: true, preventDefault: true };
       }
 
       if (lower === 'r') {
+        if (peekIcStack.length > 0) return { handled: false, preventDefault: false };
         logic.rotateSelectedOrGhost(shift ? -90 : 90);
         return { handled: true, preventDefault: true };
       }
 
       if (ev.key === 'Delete' || ev.key === 'Backspace') {
+        if (peekIcStack.length > 0) return { handled: false, preventDefault: false };
         logic.deleteSelected();
         return { handled: true, preventDefault: true };
       }

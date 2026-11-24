@@ -10,6 +10,7 @@ import {
   isLogicLevel,
 } from './ids';
 import type { FlattenedNetlist, NetlistComponent, NetlistPinBinding } from './netlist';
+import { type CompiledJunctionPoint, computeJunctionPoints } from './routing';
 import {
   type CustomComponentTypeId,
   type CustomIcRegistry,
@@ -43,6 +44,8 @@ export interface CompilerDiagnostic {
   readonly wireId?: WireId;
   readonly nodeId?: NodeId;
   readonly cycle?: readonly CustomComponentTypeId[];
+  /** Root-level wire IDs belonging to the contended net (`MULTI_DRIVER_CONTENTION`). Omit when empty. */
+  readonly conflictedWireIds?: readonly WireId[];
 }
 
 export interface ExtractedPort {
@@ -61,18 +64,22 @@ export interface ExtractPortsResult {
   readonly diagnostics: readonly CompilerDiagnostic[];
 }
 
-export type CompileResult =
-  | {
-      readonly ok: true;
-      readonly netlist: FlattenedNetlist;
-      readonly componentNodes: ReadonlyMap<ComponentId, Readonly<Record<string, NodeId>>>;
-      readonly ports: readonly ExtractedPort[];
-      readonly primitiveCount: number;
-    }
-  | {
-      readonly ok: false;
-      readonly diagnostics: readonly CompilerDiagnostic[];
-    };
+export interface CompileSuccess {
+  readonly ok: true;
+  readonly netlist: FlattenedNetlist;
+  readonly componentNodes: ReadonlyMap<ComponentId, Readonly<Record<string, NodeId>>>;
+  readonly wireNodes: ReadonlyMap<WireId, NodeId>;
+  readonly junctionPoints: readonly CompiledJunctionPoint[];
+  readonly ports: readonly ExtractedPort[];
+  readonly primitiveCount: number;
+}
+
+export interface CompileFailure {
+  readonly ok: false;
+  readonly diagnostics: readonly CompilerDiagnostic[];
+}
+
+export type CompileResult = CompileSuccess | CompileFailure;
 
 export interface CompileSchematicOptions {
   readonly netlistGeneration: number;
@@ -352,6 +359,7 @@ export function compileSchematic(
   const diagnostics: CompilerDiagnostic[] = [];
   const pendingPrimitives: PendingPrimitive[] = [];
   const topLevelPinTokens = new Map<ComponentId, readonly PendingPinToken[]>();
+  const topLevelWireTokens = new Map<WireId, number>();
   const rootPorts = extractSortedPorts(schematic).ports;
 
   const compileScope = (
@@ -373,7 +381,11 @@ export function compileSchematic(
         });
         continue;
       }
-      wireTokens.push({ wire, token: uf.makeSet() });
+      const token = uf.makeSet();
+      wireTokens.push({ wire, token });
+      if (parentPathIds.length === 0) {
+        topLevelWireTokens.set(wire.id, token);
+      }
     }
 
     for (let i = 0; i < wireTokens.length; i++) {
@@ -558,6 +570,11 @@ export function compileSchematic(
     for (const pin of pinList) resolveNodeId(pin.token);
   }
 
+  const wireNodes = new Map<WireId, NodeId>();
+  for (const [wireId, token] of topLevelWireTokens.entries()) {
+    wireNodes.set(wireId, resolveNodeId(token));
+  }
+
   const componentNodes = new Map<ComponentId, Readonly<Record<string, NodeId>>>();
   for (const [compId, pinList] of topLevelPinTokens.entries()) {
     const record: Record<string, NodeId> = {};
@@ -570,6 +587,22 @@ export function compileSchematic(
   const emittedComponents: NetlistComponent[] = [];
   const driverByNode = new Map<NodeId, ComponentId>();
   const emittedIds = new Set<ComponentId>();
+  let wiresByNode: Map<NodeId, WireId[]> | null = null;
+
+  const getConflictedWires = (nodeId: NodeId): readonly WireId[] | undefined => {
+    if (wiresByNode === null) {
+      wiresByNode = new Map<NodeId, WireId[]>();
+      for (const [wireId, nid] of wireNodes.entries()) {
+        let list = wiresByNode.get(nid);
+        if (list === undefined) {
+          list = [];
+          wiresByNode.set(nid, list);
+        }
+        list.push(wireId);
+      }
+    }
+    return wiresByNode.get(nodeId);
+  };
 
   const toPinBinding = (tok: number): NetlistPinBinding => ({
     bitWidth: 1,
@@ -594,12 +627,16 @@ export function compileSchematic(
       if (outNode === undefined) continue;
       const firstDriver = driverByNode.get(outNode);
       if (firstDriver !== undefined) {
+        const conflicted = getConflictedWires(outNode);
         diagnostics.push({
           code: 'MULTI_DRIVER_CONTENTION',
           message: `Node ${outNode} is driven by multiple outputs (components #${firstDriver} and #${prim.id}).`,
           componentId: firstDriver,
           secondaryComponentId: prim.id,
           nodeId: outNode,
+          ...(conflicted !== undefined && conflicted.length > 0
+            ? { conflictedWireIds: conflicted }
+            : {}),
         });
       } else {
         driverByNode.set(outNode, prim.id);
@@ -660,6 +697,8 @@ export function compileSchematic(
     return { ok: false, diagnostics };
   }
 
+  const junctionPoints = computeJunctionPoints(schematic.wires, wireNodes);
+
   return {
     ok: true,
     netlist: {
@@ -669,6 +708,8 @@ export function compileSchematic(
       components: emittedComponents,
     },
     componentNodes,
+    wireNodes,
+    junctionPoints,
     ports: rootPorts,
     primitiveCount: emittedComponents.length,
   };

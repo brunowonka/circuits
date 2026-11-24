@@ -1,0 +1,578 @@
+import {
+  type ComponentDescriptor,
+  type ComponentId,
+  type CustomIcRegistry,
+  type GridPoint,
+  type PlacedComponent,
+  type ResolvedPinPosition,
+  type RotationDeg,
+  type SchematicDocument,
+  type WireId,
+  type WireSegment,
+  asGridX,
+  asGridY,
+  getComponentDescriptor,
+  getComponentPinWorldPositions,
+} from '../core';
+import { type WorldPoint, type WorldRect, clampZoom, rectsIntersect } from './camera';
+import { RENDERER_METRICS, RENDERER_STROKES, RENDERER_TYPOGRAPHY, UNIT_PX } from './theme';
+
+export function getRotatedFootprint(
+  desc: Pick<ComponentDescriptor, 'gridWidth' | 'gridHeight'>,
+  rotation: RotationDeg,
+): { readonly gridWidth: number; readonly gridHeight: number } {
+  if (rotation === 90 || rotation === 270) {
+    return {
+      gridWidth: desc.gridHeight,
+      gridHeight: desc.gridWidth,
+    };
+  }
+  return {
+    gridWidth: desc.gridWidth,
+    gridHeight: desc.gridHeight,
+  };
+}
+
+export function getComponentWorldBounds(
+  comp: PlacedComponent,
+  customIcs?: CustomIcRegistry,
+  overrideGridPos?: { readonly x: number; readonly y: number },
+): WorldRect {
+  const desc = getComponentDescriptor(comp.typeId, customIcs);
+  const fp = getRotatedFootprint(
+    desc ?? {
+      gridWidth: 2,
+      gridHeight: 2,
+    },
+    comp.rotation,
+  );
+  const gx = overrideGridPos?.x ?? comp.x;
+  const gy = overrideGridPos?.y ?? comp.y;
+  return {
+    minX: gx * UNIT_PX,
+    minY: gy * UNIT_PX,
+    maxX: (gx + fp.gridWidth) * UNIT_PX,
+    maxY: (gy + fp.gridHeight) * UNIT_PX,
+  };
+}
+
+export function transformLocalPoint(
+  localX: number,
+  localY: number,
+  baseW: number,
+  baseH: number,
+  rotation: RotationDeg,
+): WorldPoint {
+  switch (rotation) {
+    case 0:
+      return { x: localX, y: localY };
+    case 90:
+      return { x: baseH - localY, y: localX };
+    case 180:
+      return { x: baseW - localX, y: baseH - localY };
+    case 270:
+      return { x: localY, y: baseW - localX };
+  }
+}
+
+export type ActuatorHitZone =
+  | {
+      readonly kind: 'circle';
+      readonly cx: number;
+      readonly cy: number;
+      readonly r: number;
+      readonly bounds: WorldRect;
+    }
+  | {
+      readonly kind: 'rounded-rect';
+      readonly bounds: WorldRect;
+      readonly rx: number;
+    };
+
+export function getInnerActuatorBounds(
+  comp: PlacedComponent,
+  customIcs?: CustomIcRegistry,
+): ActuatorHitZone | null {
+  if (comp.typeId !== 'io_button' && comp.typeId !== 'io_switch') {
+    return null;
+  }
+  const desc = getComponentDescriptor(comp.typeId, customIcs);
+  const baseW = (desc?.gridWidth ?? 2) * UNIT_PX;
+  const baseH = (desc?.gridHeight ?? 2) * UNIT_PX;
+  const originX = comp.x * UNIT_PX;
+  const originY = comp.y * UNIT_PX;
+
+  if (comp.typeId === 'io_button') {
+    const rot = transformLocalPoint(22, 24, baseW, baseH, comp.rotation);
+    const cx = originX + rot.x;
+    const cy = originY + rot.y;
+    const r = RENDERER_METRICS.buttonPlungerRadiusPx;
+    return {
+      kind: 'circle',
+      cx,
+      cy,
+      r,
+      bounds: {
+        minX: cx - r,
+        minY: cy - r,
+        maxX: cx + r,
+        maxY: cy + r,
+      },
+    };
+  }
+
+  // io_switch local rocker: x: [6..38], y: [14..34] (32x20, rx=10, centered at (22, 24))
+  const c0 = transformLocalPoint(6, 14, baseW, baseH, comp.rotation);
+  const c1 = transformLocalPoint(38, 34, baseW, baseH, comp.rotation);
+  const minX = originX + Math.min(c0.x, c1.x);
+  const maxX = originX + Math.max(c0.x, c1.x);
+  const minY = originY + Math.min(c0.y, c1.y);
+  const maxY = originY + Math.max(c0.y, c1.y);
+  return {
+    kind: 'rounded-rect',
+    bounds: { minX, minY, maxX, maxY },
+    rx: RENDERER_METRICS.switchRockerRxPx,
+  };
+}
+
+export function pointInActuatorZone(
+  worldX: number,
+  worldY: number,
+  zone: ActuatorHitZone,
+): boolean {
+  if (zone.kind === 'circle') {
+    const dx = worldX - zone.cx;
+    const dy = worldY - zone.cy;
+    return dx * dx + dy * dy <= zone.r * zone.r;
+  }
+
+  const { minX, minY, maxX, maxY } = zone.bounds;
+  if (worldX < minX || worldX > maxX || worldY < minY || worldY > maxY) {
+    return false;
+  }
+  const rx = Math.min(zone.rx, (maxX - minX) / 2, (maxY - minY) / 2);
+  const innerMinX = minX + rx;
+  const innerMaxX = maxX - rx;
+  const innerMinY = minY + rx;
+  const innerMaxY = maxY - rx;
+
+  if (
+    (worldX >= innerMinX && worldX <= innerMaxX) ||
+    (worldY >= innerMinY && worldY <= innerMaxY)
+  ) {
+    return true;
+  }
+
+  const cornerX = worldX < innerMinX ? innerMinX : innerMaxX;
+  const cornerY = worldY < innerMinY ? innerMinY : innerMaxY;
+  const dx = worldX - cornerX;
+  const dy = worldY - cornerY;
+  return dx * dx + dy * dy <= rx * rx;
+}
+
+export function getPinHitRadiusWorld(zoom: number): number {
+  const z = clampZoom(zoom);
+  return Math.max(
+    RENDERER_METRICS.pinSnapRadiusUnits * UNIT_PX,
+    RENDERER_STROKES.pinSnapMinScreenPx / z,
+  );
+}
+
+export function getWireHitToleranceWorld(zoom: number): number {
+  const z = clampZoom(zoom);
+  return Math.max(RENDERER_METRICS.hitTolerancePx / 2, RENDERER_METRICS.hitTolerancePx / z);
+}
+
+export function distanceToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): { readonly distance: number; readonly nearestX: number; readonly nearestY: number } {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) {
+    return {
+      distance: Math.hypot(px - x1, py - y1),
+      nearestX: x1,
+      nearestY: y1,
+    };
+  }
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  const nearestX = x1 + t * dx;
+  const nearestY = y1 + t * dy;
+  return {
+    distance: Math.hypot(px - nearestX, py - nearestY),
+    nearestX,
+    nearestY,
+  };
+}
+
+export function normalizeWorldRect(rect: WorldRect): WorldRect {
+  return {
+    minX: Math.min(rect.minX, rect.maxX),
+    minY: Math.min(rect.minY, rect.maxY),
+    maxX: Math.max(rect.minX, rect.maxX),
+    maxY: Math.max(rect.minY, rect.maxY),
+  };
+}
+
+export function segmentIntersectsRect(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  rawRect: WorldRect,
+): boolean {
+  const rect = normalizeWorldRect(rawRect);
+  const segMinX = Math.min(x1, x2);
+  const segMaxX = Math.max(x1, x2);
+  const segMinY = Math.min(y1, y2);
+  const segMaxY = Math.max(y1, y2);
+
+  if (segMaxX < rect.minX || segMinX > rect.maxX || segMaxY < rect.minY || segMinY > rect.maxY) {
+    return false;
+  }
+
+  // Exact for axis-aligned segments once AABB overlaps
+  if (x1 === x2 || y1 === y2) {
+    return true;
+  }
+
+  // General Liang-Barsky check for completeness
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  const checks: readonly [number, number][] = [
+    [-dx, x1 - rect.minX],
+    [dx, rect.maxX - x1],
+    [-dy, y1 - rect.minY],
+    [dy, rect.maxY - y1],
+  ];
+  for (const [p, q] of checks) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return false;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return false;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+export type CanvasHitResult =
+  | {
+      readonly kind: 'inner-actuator';
+      readonly component: PlacedComponent;
+      readonly actuator: ActuatorHitZone;
+    }
+  | {
+      readonly kind: 'pin';
+      readonly component: PlacedComponent;
+      readonly pin: ResolvedPinPosition;
+      readonly worldX: number;
+      readonly worldY: number;
+      readonly distance: number;
+    }
+  | {
+      readonly kind: 'component';
+      readonly component: PlacedComponent;
+      readonly bounds: WorldRect;
+    }
+  | {
+      readonly kind: 'wire';
+      readonly wire: WireSegment;
+      readonly distance: number;
+      readonly nearestX: number;
+      readonly nearestY: number;
+    };
+
+export function hitTestCanvasPoint(
+  worldX: number,
+  worldY: number,
+  schematic: SchematicDocument,
+  zoom: number,
+  customIcs?: CustomIcRegistry,
+): CanvasHitResult | null {
+  // 1. Inner actuator zone (highest priority, top-most first)
+  for (let i = schematic.components.length - 1; i >= 0; i--) {
+    const comp = schematic.components[i];
+    if (comp === undefined) continue;
+    const actuator = getInnerActuatorBounds(comp, customIcs);
+    if (actuator !== null && pointInActuatorZone(worldX, worldY, actuator)) {
+      return {
+        kind: 'inner-actuator',
+        component: comp,
+        actuator,
+      };
+    }
+  }
+
+  // 2. Pin terminal (nearest within pin hit radius; strict `<` keeps top-most tie-break)
+  const pinRadius = getPinHitRadiusWorld(zoom);
+  let bestPin: Extract<CanvasHitResult, { readonly kind: 'pin' }> | null = null;
+  for (let i = schematic.components.length - 1; i >= 0; i--) {
+    const comp = schematic.components[i];
+    if (comp === undefined) continue;
+    const pins = getComponentPinWorldPositions(comp, customIcs);
+    for (const pin of pins) {
+      const px = pin.x * UNIT_PX;
+      const py = pin.y * UNIT_PX;
+      const d = Math.hypot(worldX - px, worldY - py);
+      if (d <= pinRadius && (bestPin === null || d < bestPin.distance)) {
+        bestPin = {
+          kind: 'pin',
+          component: comp,
+          pin,
+          worldX: px,
+          worldY: py,
+          distance: d,
+        };
+      }
+    }
+  }
+  if (bestPin !== null) {
+    return bestPin;
+  }
+
+  // 3. Component outer body box (top-most first)
+  for (let i = schematic.components.length - 1; i >= 0; i--) {
+    const comp = schematic.components[i];
+    if (comp === undefined) continue;
+    const bounds = getComponentWorldBounds(comp, customIcs);
+    if (
+      worldX >= bounds.minX &&
+      worldX <= bounds.maxX &&
+      worldY >= bounds.minY &&
+      worldY <= bounds.maxY
+    ) {
+      return {
+        kind: 'component',
+        component: comp,
+        bounds,
+      };
+    }
+  }
+
+  // 4. Wire segment (closest within wire hit tolerance, top-most tie-break)
+  const wireTol = getWireHitToleranceWorld(zoom);
+  let bestWire: Extract<CanvasHitResult, { readonly kind: 'wire' }> | null = null;
+  for (let i = schematic.wires.length - 1; i >= 0; i--) {
+    const wire = schematic.wires[i];
+    if (wire === undefined) continue;
+    const res = distanceToSegment(
+      worldX,
+      worldY,
+      wire.x1 * UNIT_PX,
+      wire.y1 * UNIT_PX,
+      wire.x2 * UNIT_PX,
+      wire.y2 * UNIT_PX,
+    );
+    if (res.distance <= wireTol && (bestWire === null || res.distance < bestWire.distance)) {
+      bestWire = {
+        kind: 'wire',
+        wire,
+        distance: res.distance,
+        nearestX: res.nearestX,
+        nearestY: res.nearestY,
+      };
+    }
+  }
+  return bestWire;
+}
+
+export type WireSnapTarget =
+  | {
+      readonly kind: 'pin';
+      readonly gridPoint: GridPoint;
+      readonly worldX: number;
+      readonly worldY: number;
+      readonly componentId: ComponentId;
+      readonly pinName: string;
+    }
+  | {
+      readonly kind: 'wire';
+      readonly gridPoint: GridPoint;
+      readonly worldX: number;
+      readonly worldY: number;
+      readonly wireId: WireId;
+    }
+  | {
+      readonly kind: 'grid';
+      readonly gridPoint: GridPoint;
+      readonly worldX: number;
+      readonly worldY: number;
+    };
+
+export function resolveWireSnapTarget(
+  worldX: number,
+  worldY: number,
+  schematic: SchematicDocument,
+  zoom: number,
+  customIcs?: CustomIcRegistry,
+): WireSnapTarget {
+  const snapRadius = getPinHitRadiusWorld(zoom);
+
+  // 1. Pin priority
+  let bestPinDist = Number.POSITIVE_INFINITY;
+  let bestPinTarget: Extract<WireSnapTarget, { readonly kind: 'pin' }> | null = null;
+  for (let i = schematic.components.length - 1; i >= 0; i--) {
+    const comp = schematic.components[i];
+    if (comp === undefined) continue;
+    const pins = getComponentPinWorldPositions(comp, customIcs);
+    for (const pin of pins) {
+      const px = pin.x * UNIT_PX;
+      const py = pin.y * UNIT_PX;
+      const d = Math.hypot(worldX - px, worldY - py);
+      if (d <= snapRadius && d < bestPinDist) {
+        bestPinDist = d;
+        bestPinTarget = {
+          kind: 'pin',
+          gridPoint: { x: pin.x, y: pin.y },
+          worldX: px,
+          worldY: py,
+          componentId: comp.id,
+          pinName: pin.name,
+        };
+      }
+    }
+  }
+  if (bestPinTarget !== null) {
+    return bestPinTarget;
+  }
+
+  // 2. Wire segment priority (project & clamp integer grid coordinates onto segment span)
+  let bestWireDist = Number.POSITIVE_INFINITY;
+  let bestWireTarget: Extract<WireSnapTarget, { readonly kind: 'wire' }> | null = null;
+  for (let i = schematic.wires.length - 1; i >= 0; i--) {
+    const wire = schematic.wires[i];
+    if (wire === undefined) continue;
+    const res = distanceToSegment(
+      worldX,
+      worldY,
+      wire.x1 * UNIT_PX,
+      wire.y1 * UNIT_PX,
+      wire.x2 * UNIT_PX,
+      wire.y2 * UNIT_PX,
+    );
+    if (res.distance <= snapRadius && res.distance < bestWireDist) {
+      const minGx = Math.min(wire.x1, wire.x2);
+      const maxGx = Math.max(wire.x1, wire.x2);
+      const minGy = Math.min(wire.y1, wire.y2);
+      const maxGy = Math.max(wire.y1, wire.y2);
+      const gx = asGridX(Math.max(minGx, Math.min(maxGx, Math.round(res.nearestX / UNIT_PX))));
+      const gy = asGridY(Math.max(minGy, Math.min(maxGy, Math.round(res.nearestY / UNIT_PX))));
+      bestWireDist = res.distance;
+      bestWireTarget = {
+        kind: 'wire',
+        gridPoint: { x: gx, y: gy },
+        worldX: gx * UNIT_PX,
+        worldY: gy * UNIT_PX,
+        wireId: wire.id,
+      };
+    }
+  }
+  if (bestWireTarget !== null) {
+    return bestWireTarget;
+  }
+
+  // 3. Empty integer grid fallback
+  const gx = asGridX(Math.round(worldX / UNIT_PX));
+  const gy = asGridY(Math.round(worldY / UNIT_PX));
+  return {
+    kind: 'grid',
+    gridPoint: { x: gx, y: gy },
+    worldX: gx * UNIT_PX,
+    worldY: gy * UNIT_PX,
+  };
+}
+
+export interface MarqueeSelectionResult {
+  readonly componentIds: readonly ComponentId[];
+  readonly wireIds: readonly WireId[];
+}
+
+export function marqueeSelect(
+  rawRect: WorldRect,
+  schematic: SchematicDocument,
+  customIcs?: CustomIcRegistry,
+): MarqueeSelectionResult {
+  const norm = normalizeWorldRect(rawRect);
+  const componentIds: ComponentId[] = [];
+  const wireIds: WireId[] = [];
+
+  for (const comp of schematic.components) {
+    const bounds = getComponentWorldBounds(comp, customIcs);
+    if (rectsIntersect(bounds, norm)) {
+      componentIds.push(comp.id);
+    }
+  }
+
+  for (const wire of schematic.wires) {
+    if (
+      segmentIntersectsRect(
+        wire.x1 * UNIT_PX,
+        wire.y1 * UNIT_PX,
+        wire.x2 * UNIT_PX,
+        wire.y2 * UNIT_PX,
+        norm,
+      )
+    ) {
+      wireIds.push(wire.id);
+    }
+  }
+
+  return { componentIds, wireIds };
+}
+
+export interface ComponentLabelAnchor {
+  readonly x: number;
+  readonly y: number;
+  readonly anchorX: number;
+  readonly anchorY: number;
+  readonly rotation: 0;
+}
+
+export function getComponentLabelAnchor(
+  comp: PlacedComponent,
+  isSelected: boolean,
+  customIcs?: CustomIcRegistry,
+): ComponentLabelAnchor {
+  const bounds = getComponentWorldBounds(comp, customIcs);
+  const boxW = bounds.maxX - bounds.minX;
+  const boxH = bounds.maxY - bounds.minY;
+  const margin =
+    comp.typeId === 'io_led'
+      ? RENDERER_TYPOGRAPHY.labelMarginLedPx
+      : isSelected
+        ? RENDERER_TYPOGRAPHY.labelMarginSelectedPx
+        : RENDERER_TYPOGRAPHY.labelMarginDefaultPx;
+
+  if (comp.rotation === 90 || comp.rotation === 270) {
+    return {
+      x: bounds.maxX + margin,
+      y: bounds.minY + boxH / 2,
+      anchorX: 0.0,
+      anchorY: 0.5,
+      rotation: 0,
+    };
+  }
+
+  return {
+    x: bounds.minX + boxW / 2,
+    y: bounds.minY - margin,
+    anchorX: 0.5,
+    anchorY: 1.0,
+    rotation: 0,
+  };
+}

@@ -1,7 +1,9 @@
+import { Container, Graphics } from 'pixi.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CommandHistory,
   ComponentIdAllocator,
+  type CustomComponentTypeId,
   MoveComponentsCommand,
   type PlacedComponent,
   type ProjectDocument,
@@ -15,12 +17,39 @@ import {
   asNodeId,
   asSubcircuitId,
   asWireId,
+  buildManhattanPath,
+  collectInternalWireIds,
   compileSchematic,
+  computeJunctionPoints,
+  computeRubberBandPlan,
   createCustomIcRegistry,
+  createDuplicateComponentsCommand,
   createEmptyProject,
+  createMoveWithRubberBandCommand,
   createPlaceComponentCommand,
   getComponentPinWorldPositions,
+  normalizeWireSegments,
+  planWireSplitCommit,
+  pointsToWireSegments,
 } from '../core';
+import {
+  type PixiApplicationLike,
+  PixiSchematicRenderer,
+  RENDERER_ALPHAS,
+  RENDERER_COLORS,
+  RENDERER_LED_COLORS,
+  type SchematicRendererCallbacks,
+  type SchematicRendererState,
+  SchematicScene,
+  UNIT_PX,
+  computeGridLod,
+  createCanvasInteractionController,
+  createRendererAssets,
+  destroyRendererAssets,
+  getComponentWorldBounds,
+  getInnerActuatorBounds,
+  hitTestCanvasPoint,
+} from '../renderer';
 import {
   LocalStorageProjectStore,
   createProjectStorageService,
@@ -50,7 +79,10 @@ import { type E2EWorkspaceHarness, createE2EWorkspaceHarness } from './harness';
 import { MemoryIDBFactory, MemoryStorage } from './mocks';
 
 import partsPaletteSourceRaw from '../ui/components/PartsPalette.svelte?raw';
+import pixiCanvasSourceRaw from '../ui/components/PixiCanvas.svelte?raw';
 import propertyInspectorSourceRaw from '../ui/components/PropertyInspector.svelte?raw';
+import schematicViewportSourceRaw from '../ui/components/SchematicViewport.svelte?raw';
+import topBarSourceRaw from '../ui/components/TopBar.svelte?raw';
 import packageIcModalSourceRaw from '../ui/modals/PackageIcModal.svelte?raw';
 import projectManagerModalSourceRaw from '../ui/modals/ProjectManagerModal.svelte?raw';
 import quotaExceededModalSourceRaw from '../ui/modals/QuotaExceededModal.svelte?raw';
@@ -1223,5 +1255,966 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
     expect(h.workspace.getComponentPinStates(asComponentId(1))).toEqual({});
     expect(h.workspace.telemetry.activeNodeCount).toBe(0);
     expect(h.workspace.telemetry.appliedNetlistGen).toBe(h.workspace.netlistGeneration);
+  });
+});
+
+describe('Tier 5 Phase 3: Rendering, Routing, Rubber-Banding & Viewport Adversarial Suite', () => {
+  it('T5-P3-01: interaction.ts multi-button chord (BUTTON_MIDDLE during BUTTON_LEFT) cleans up button, drag, and marquee on shared pointerId', () => {
+    const btn: PlacedComponent = {
+      id: asComponentId(1),
+      typeId: 'io_button',
+      x: asGridX(1),
+      y: asGridY(1),
+      rotation: 0,
+      label: 'B1',
+      params: {},
+    };
+    const gate: PlacedComponent = {
+      id: asComponentId(2),
+      typeId: 'gate_not',
+      x: asGridX(8),
+      y: asGridY(1),
+      rotation: 0,
+      label: 'N1',
+      params: {},
+    };
+    const baseCtx = {
+      schematic: { components: [btn, gate], wires: [] },
+      toolMode: 'select' as const,
+      armedComponentTypeId: null,
+      ghostRotation: 0 as const,
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      snapToGrid: true,
+      readOnly: false,
+      camera: { panX: 0, panY: 0, zoom: 1.0 },
+      viewport: { width: 800, height: 600 },
+    };
+
+    // 1. Left-hold io_button + middle-pan on same pointerId=1, releasing LEFT first
+    const ctrlBtn = createCanvasInteractionController(baseCtx);
+    expect(
+      ctrlBtn.handlePointerDown({ pointerId: 1, button: 0, screenX: 46, screenY: 48 }),
+    ).toEqual([{ type: 'press-button', componentId: btn.id }]);
+    ctrlBtn.handlePointerDown({ pointerId: 1, button: 1, screenX: 46, screenY: 48 });
+    const leftUpEff = ctrlBtn.handlePointerUp({
+      pointerId: 1,
+      button: 0,
+      screenX: 46,
+      screenY: 48,
+    });
+    const midUpEff = ctrlBtn.handlePointerUp({ pointerId: 1, button: 1, screenX: 60, screenY: 60 });
+    expect([...leftUpEff, ...midUpEff]).toContainEqual({
+      type: 'release-button',
+      componentId: btn.id,
+    });
+    expect(ctrlBtn.getSnapshot().mode).toBe('idle');
+
+    // 2. Left-drag component + middle-pan on same pointerId=1, releasing LEFT first
+    const ctrlDrag = createCanvasInteractionController(baseCtx);
+    ctrlDrag.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 8 * UNIT_PX + 24,
+      screenY: UNIT_PX + 24,
+    });
+    ctrlDrag.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 8 * UNIT_PX + 48,
+      screenY: UNIT_PX + 24,
+    });
+    ctrlDrag.handlePointerDown({
+      pointerId: 1,
+      button: 1,
+      screenX: 8 * UNIT_PX + 48,
+      screenY: UNIT_PX + 24,
+    });
+    ctrlDrag.handlePointerUp({
+      pointerId: 1,
+      button: 0,
+      screenX: 8 * UNIT_PX + 48,
+      screenY: UNIT_PX + 24,
+    });
+    ctrlDrag.handlePointerUp({
+      pointerId: 1,
+      button: 1,
+      screenX: 8 * UNIT_PX + 60,
+      screenY: UNIT_PX + 36,
+    });
+    expect(ctrlDrag.getSnapshot().mode).toBe('idle');
+    expect(ctrlDrag.getSnapshot().dragPreview).toBeNull();
+
+    // 3. Left-marquee + middle-pan on same pointerId=1, releasing LEFT first
+    const ctrlMarquee = createCanvasInteractionController(baseCtx);
+    ctrlMarquee.handlePointerDown({ pointerId: 1, button: 0, screenX: 400, screenY: 400 });
+    ctrlMarquee.handlePointerMove({ pointerId: 1, button: 0, screenX: 460, screenY: 460 });
+    ctrlMarquee.handlePointerDown({ pointerId: 1, button: 1, screenX: 460, screenY: 460 });
+    ctrlMarquee.handlePointerUp({ pointerId: 1, button: 0, screenX: 460, screenY: 460 });
+    ctrlMarquee.handlePointerUp({ pointerId: 1, button: 1, screenX: 470, screenY: 470 });
+    expect(ctrlMarquee.getSnapshot().mode).toBe('idle');
+    expect(ctrlMarquee.getSnapshot().marqueeRect).toBeNull();
+  });
+
+  it('T5-P3-02: SchematicScene contention overlay highlights all shorted driver pins even with stale lastValidComponentNodes, 3-driver shorts, and zero-wire shorts', async () => {
+    const h = await makeHarness({ manualStepping: true });
+    const sw1 = h.workspace.placeComponent('io_switch', { x: 0, y: 0 });
+    const sw2 = h.workspace.placeComponent('io_switch', { x: 8, y: 0 });
+    expect(sw1 && sw2).toBeTruthy();
+    if (!sw1 || !sw2) return;
+    await h.workspace.waitForWorkerSync();
+
+    // Short sw1.out (2,1) to sw2.out (10,1): lastValidComponentNodes stays stale (sw1->0, sw2->1)
+    h.workspace.commitWireRoute([
+      { x: asGridX(2), y: asGridY(1) },
+      { x: asGridX(10), y: asGridY(1) },
+    ]);
+    expect(h.workspace.hasCompileErrors).toBe(true);
+
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    try {
+      scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1200, height: 800 });
+      scene.syncState({
+        components: h.workspace.activeProject.schematic.components,
+        wires: h.workspace.activeProject.schematic.wires,
+        customIcs: h.workspace.customIcRegistry,
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: h.workspace.compileDiagnostics,
+        componentNodes: h.workspace.lastValidComponentNodes,
+        wireNodes: h.workspace.lastValidWireNodes,
+        junctionPoints: h.workspace.lastValidJunctionPoints,
+        gridVisible: true,
+      });
+
+      const contentionContainer = scene.overlayLayer.children[0] as Container;
+      const dotsGfx = contentionContainer.children[1] as Graphics;
+      // sw2.out is at x = 10 * 24 = 240; its contention driver pin ring must be drawn
+      expect(dotsGfx.getBounds().maxX).toBeGreaterThan(230);
+    } finally {
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+
+    // Zero-wire pin-to-pin contention omits conflictedWireIds; 3-driver contention reports both pairs
+    const zeroWireFail = compileSchematic(
+      {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_switch',
+            x: asGridX(0),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'S1',
+            params: { defaultState: 0 },
+          },
+          {
+            id: asComponentId(2),
+            typeId: 'io_switch',
+            x: asGridX(0),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'S2',
+            params: { defaultState: 1 },
+          },
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 1 },
+    );
+    expect(zeroWireFail.ok).toBe(false);
+    if (!zeroWireFail.ok) {
+      const d = zeroWireFail.diagnostics[0];
+      expect(d?.code).toBe('MULTI_DRIVER_CONTENTION');
+      expect(Object.hasOwn(d ?? {}, 'conflictedWireIds')).toBe(false);
+    }
+
+    const threeDrvFail = compileSchematic(
+      {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_switch',
+            x: asGridX(0),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'S1',
+            params: { defaultState: 0 },
+          },
+          {
+            id: asComponentId(2),
+            typeId: 'io_switch',
+            x: asGridX(4),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'S2',
+            params: { defaultState: 0 },
+          },
+          {
+            id: asComponentId(3),
+            typeId: 'io_switch',
+            x: asGridX(8),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'S3',
+            params: { defaultState: 1 },
+          },
+        ],
+        wires: [mkWire('w1', 2, 1, 6, 1), mkWire('w2', 6, 1, 10, 1)],
+      },
+      { netlistGeneration: 2 },
+    );
+    expect(threeDrvFail.ok).toBe(false);
+    if (!threeDrvFail.ok) {
+      const conts = threeDrvFail.diagnostics.filter((d) => d.code === 'MULTI_DRIVER_CONTENTION');
+      expect(conts).toHaveLength(2);
+      expect(conts[0]?.conflictedWireIds).toEqual([asWireId('w1'), asWireId('w2')]);
+    }
+  });
+
+  it('T5-P3-03: PixiSchematicRenderer clears overlay on window.pointerup (effects=[]), suppresses post-destroy fitToView callbacks, guards NaN resize, and shares concurrent init', async () => {
+    const winListeners = new Map<string, Set<(ev: unknown) => void>>();
+    const canvasListeners = new Map<string, Set<(ev: unknown) => void>>();
+    vi.stubGlobal('window', {
+      addEventListener: (t: string, cb: (ev: unknown) => void) => {
+        let set = winListeners.get(t);
+        if (!set) {
+          set = new Set();
+          winListeners.set(t, set);
+        }
+        set.add(cb);
+      },
+      removeEventListener: (t: string, cb: (ev: unknown) => void) => {
+        winListeners.get(t)?.delete(cb);
+      },
+    });
+
+    try {
+      const stage = new Container();
+      const resizeSpy = vi.fn();
+      let resolveInit!: () => void;
+      let initCalls = 0;
+      const app: PixiApplicationLike = {
+        stage,
+        canvas: {
+          style: {} as CSSStyleDeclaration,
+          addEventListener: (t: string, cb: (ev: unknown) => void) => {
+            let set = canvasListeners.get(t);
+            if (!set) {
+              set = new Set();
+              canvasListeners.set(t, set);
+            }
+            set.add(cb);
+          },
+          removeEventListener: (t: string, cb: (ev: unknown) => void) => {
+            canvasListeners.get(t)?.delete(cb);
+          },
+          getBoundingClientRect: () => ({
+            left: 0,
+            top: 0,
+            width: 800,
+            height: 600,
+            right: 800,
+            bottom: 600,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          }),
+        } as unknown as HTMLCanvasElement,
+        renderer: { resize: resizeSpy },
+        init: () => {
+          initCalls += 1;
+          return new Promise<void>((resolve) => {
+            resolveInit = resolve;
+          });
+        },
+        render: vi.fn(),
+        destroy: vi.fn(),
+      };
+
+      const onZoomPercentChange = vi.fn();
+      const callbacks: SchematicRendererCallbacks = {
+        onZoomPercentChange,
+        onCursorGridPos: vi.fn(),
+        onSelect: vi.fn(),
+        onClearSelection: vi.fn(),
+        onPlaceArmedComponent: vi.fn(),
+        onCancelArmedPlacement: vi.fn(),
+        onMoveComponentsRubberBand: vi.fn(),
+        onCommitWireRoute: vi.fn(),
+        onPressButton: vi.fn(),
+        onReleaseButton: vi.fn(),
+        onReleaseAllButtons: vi.fn(),
+        onToggleSwitch: vi.fn(),
+      };
+
+      const renderer = new PixiSchematicRenderer(callbacks, { createApplication: () => app });
+      const host = {
+        clientWidth: 800,
+        clientHeight: 600,
+        appendChild: vi.fn(),
+      } as unknown as HTMLElement;
+
+      const p1 = renderer.init(host);
+      const p2 = renderer.init(host);
+      let p2DoneBeforeResolve = false;
+      void p2.then(() => {
+        p2DoneBeforeResolve = true;
+      });
+      await Promise.resolve();
+      expect(initCalls).toBe(1);
+      expect(p2DoneBeforeResolve).toBe(false);
+      resolveInit();
+      await Promise.all([p1, p2]);
+
+      const state: SchematicRendererState = {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_led',
+            x: asGridX(2),
+            y: asGridY(2),
+            rotation: 0,
+            label: 'L1',
+            params: { color: 'red' },
+          },
+        ],
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        nodeStates: new Uint8Array(4),
+        activeNodeCount: 0,
+        heldButtons: new Set(),
+        getPendingSwitchLevel: () => undefined,
+        toolMode: 'select',
+        armedTypeId: null,
+        ghostRotation: 0,
+        gridVisible: true,
+        snapToGrid: true,
+        zoomPercent: 100,
+      };
+      renderer.syncState(state);
+
+      // NaN resize must be ignored cleanly
+      renderer.resize(Number.NaN, 400);
+      expect(renderer.getViewport()).toEqual({ width: 800, height: 600 });
+      expect(resizeSpy).not.toHaveBeenCalled();
+
+      // Window pointerup with effects=[] must clear marquee overlay
+      for (const cb of canvasListeners.get('pointerdown') ?? []) {
+        cb({ pointerId: 1, button: 0, clientX: 200, clientY: 200, detail: 1 });
+      }
+      for (const cb of canvasListeners.get('pointermove') ?? []) {
+        cb({ pointerId: 1, button: 0, clientX: 350, clientY: 350, detail: 1 });
+      }
+      const overlayLayer = stage.children[1]?.children[4] as Container;
+      const interactiveOverlayGfx = overlayLayer.children[3] as Graphics;
+      expect(interactiveOverlayGfx.getBounds().width).toBeGreaterThan(50);
+
+      for (const cb of winListeners.get('pointerup') ?? []) {
+        cb({ pointerId: 1, button: 0, clientX: 900, clientY: 900, detail: 1 });
+      }
+      expect(interactiveOverlayGfx.getBounds().width).toBe(0);
+
+      // Post-destroy fitToView() must not invoke onZoomPercentChange
+      renderer.setZoomPercent(200);
+      onZoomPercentChange.mockClear();
+      renderer.destroy();
+      renderer.fitToView();
+      expect(onZoomPercentChange).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('T5-P3-04: core rubberband + commands handle duplicate wires, collinear flip past T-junction, crossover isolation, dense obstacle detour, and exact Undo/Redo', () => {
+    let seq = 0;
+    const nextW = (): ReturnType<typeof asWireId> => asWireId(`adv_${++seq}`);
+
+    // 1. Dense obstacle corridor forces detour without shorting stationary obstacle wires
+    const obsComps: PlacedComponent[] = [
+      {
+        id: asComponentId(1),
+        typeId: 'io_switch',
+        x: asGridX(0),
+        y: asGridY(0),
+        rotation: 0,
+        label: '',
+        params: {},
+      },
+      {
+        id: asComponentId(2),
+        typeId: 'io_led',
+        x: asGridX(6),
+        y: asGridY(0),
+        rotation: 0,
+        label: '',
+        params: {},
+      },
+    ];
+    const obsWires: WireSegment[] = [mkWire('w_target', 2, 1, 6, 1)];
+    for (let x = 2; x <= 6; x++) {
+      obsComps.push({
+        id: asComponentId(10 + x),
+        typeId: 'io_switch',
+        x: asGridX(x - 2),
+        y: asGridY(1),
+        rotation: 0,
+        label: '',
+        params: {},
+      });
+      obsComps.push({
+        id: asComponentId(20 + x),
+        typeId: 'io_led',
+        x: asGridX(x),
+        y: asGridY(3),
+        rotation: 0,
+        label: '',
+        params: {},
+      });
+      obsWires.push(mkWire(`obs_${x}`, x, 2, x, 4));
+    }
+    const detourPlan = computeRubberBandPlan(
+      { components: obsComps, wires: obsWires },
+      [asComponentId(1)],
+      0,
+      4,
+      undefined,
+      nextW,
+    );
+    const detourCompiled = compileSchematic(
+      { components: detourPlan.nextComponents, wires: detourPlan.nextWires },
+      { netlistGeneration: 1 },
+    );
+    expect(detourCompiled.ok).toBe(true);
+    if (detourCompiled.ok) {
+      const swNode = detourCompiled.componentNodes.get(asComponentId(1))?.out;
+      const ledNode = detourCompiled.componentNodes.get(asComponentId(2))?.in;
+      expect(swNode).toBeDefined();
+      expect(swNode).toBe(ledNode);
+      expect(detourCompiled.componentNodes.get(asComponentId(12))?.out).not.toBe(swNode);
+    }
+
+    // 2. Duplicate overlapping wire + collinear flip past T-junction + Undo/Redo exact WireId restoration
+    const hist = new CommandHistory(20);
+    let proj = createEmptyProject('p-rb', 'RBEdge', '2026-11-23T00:00:00Z');
+    proj = {
+      ...proj,
+      schematic: {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_switch',
+            x: asGridX(0),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'S',
+            params: { defaultState: 0 },
+          },
+          {
+            id: asComponentId(2),
+            typeId: 'io_led',
+            x: asGridX(10),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'L1',
+            params: {},
+          },
+          {
+            id: asComponentId(3),
+            typeId: 'io_led',
+            x: asGridX(6),
+            y: asGridY(5),
+            rotation: 0,
+            label: 'L2',
+            params: {},
+          },
+        ],
+        wires: [mkWire('w1', 2, 1, 6, 1), mkWire('w2', 6, 1, 10, 1), mkWire('w3', 6, 1, 6, 6)],
+      },
+    };
+    const origSnapshot = structuredClone(proj.schematic);
+    proj = hist.execute(
+      createMoveWithRubberBandCommand(proj.schematic, [asComponentId(1)], 6, 0, undefined, nextW),
+      proj,
+    );
+    const flippedCompiled = compileSchematic(proj.schematic, { netlistGeneration: 2 });
+    expect(flippedCompiled.ok).toBe(true);
+    if (flippedCompiled.ok) {
+      const sNode = flippedCompiled.componentNodes.get(asComponentId(1))?.out;
+      expect(sNode).toBe(flippedCompiled.componentNodes.get(asComponentId(2))?.in);
+      expect(sNode).toBe(flippedCompiled.componentNodes.get(asComponentId(3))?.in);
+    }
+    proj = hist.undo(proj) ?? proj;
+    expect(proj.schematic).toEqual(origSnapshot);
+    proj = hist.redo(proj) ?? proj;
+    expect(proj.schematic.components[0]?.x).toBe(6);
+  });
+
+  it('T5-P3-05: core routing + collectInternalWireIds handle 180-deg backtrack, pinPoints split, idempotency, abutted pins, and crossover isolation', () => {
+    let seq = 0;
+    const nextW = (): ReturnType<typeof asWireId> => asWireId(`rt_${++seq}`);
+
+    // 180-deg backtrack preserves reach then merges cleanly; zero-length degenerates to []
+    const backtrack = buildManhattanPath(
+      { x: asGridX(2), y: asGridY(2) },
+      { x: asGridX(4), y: asGridY(2) },
+      [{ x: asGridX(8), y: asGridY(2) }],
+    );
+    expect(backtrack).toEqual([
+      { x: asGridX(2), y: asGridY(2) },
+      { x: asGridX(8), y: asGridY(2) },
+      { x: asGridX(4), y: asGridY(2) },
+    ]);
+    const segs = pointsToWireSegments(backtrack, nextW);
+    expect(segs).toHaveLength(1);
+    expect(pointsToWireSegments([{ x: asGridX(1), y: asGridY(1) }], nextW)).toEqual([]);
+
+    // Split with pinPoints + crossover preservation + strict idempotency (zero allocations)
+    const splitPlan = planWireSplitCommit(
+      [mkWire('v_cross', 5, 0, 5, 10), mkWire('h_bus', 0, 4, 10, 4)],
+      [mkWire('tap', 3, 4, 3, 8)],
+      nextW,
+      { pinPoints: [{ x: asGridX(7), y: asGridY(4) }] },
+    );
+    expect(splitPlan.changed).toBe(true);
+    expect(splitPlan.nextWires.some((w) => w.id === 'v_cross')).toBe(true);
+    expect(computeJunctionPoints(splitPlan.nextWires)).toEqual([{ x: asGridX(3), y: asGridY(4) }]);
+    const idemp = normalizeWireSegments(
+      splitPlan.nextWires,
+      () => {
+        throw new Error('Expected zero WireId allocations on normalized wires');
+      },
+      { pinPoints: [{ x: asGridX(7), y: asGridY(4) }] },
+    );
+    expect(idemp).toEqual(splitPlan.nextWires);
+
+    // collectInternalWireIds excludes wire touching co-located unselected pin and isolates unbroken crossover
+    const doc: SchematicDocument = {
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_switch',
+          x: asGridX(0),
+          y: asGridY(0),
+          rotation: 0,
+          label: '',
+          params: {},
+        }, // out (2,1) - selected
+        {
+          id: asComponentId(2),
+          typeId: 'io_led',
+          x: asGridX(2),
+          y: asGridY(0),
+          rotation: 0,
+          label: '',
+          params: {},
+        }, // in (2,1) - UNSELECTED abutted!
+        {
+          id: asComponentId(3),
+          typeId: 'io_switch',
+          x: asGridX(3),
+          y: asGridY(2),
+          rotation: 90,
+          label: '',
+          params: {},
+        }, // out (4,4) - selected
+        {
+          id: asComponentId(4),
+          typeId: 'io_led',
+          x: asGridX(3),
+          y: asGridY(8),
+          rotation: 90,
+          label: '',
+          params: {},
+        }, // in (4,8) - selected
+      ],
+      wires: [
+        mkWire('w_abut', 2, 1, 6, 1),
+        mkWire('w_cross_sel', 4, 4, 4, 8),
+        mkWire('w_cross_ext', 0, 6, 8, 6),
+      ],
+    };
+    expect(
+      collectInternalWireIds(doc, [asComponentId(1), asComponentId(3), asComponentId(4)]),
+    ).toEqual([asWireId('w_cross_sel')]);
+
+    // Pure-wire DuplicateComponentsCommand + Undo
+    const alloc = new ComponentIdAllocator();
+    const proj = {
+      ...createEmptyProject('p-dup', 'Dup', '2026-11-23T00:00:00Z'),
+      schematic: doc,
+    };
+    const dupCmd = createDuplicateComponentsCommand(proj.schematic, [], alloc, nextW, {
+      offsetX: 2,
+      offsetY: 2,
+      wireIds: [asWireId('w_cross_ext')],
+    });
+    const afterDup = dupCmd.execute(proj);
+    expect(afterDup.schematic.wires).toHaveLength(4);
+    expect(dupCmd.undo(afterDup).schematic.wires).toEqual(doc.wires);
+  });
+
+  it('T5-P3-06: SchematicScene updateLiveSignals is strictly zero-allocation, OOB-safe, pan-back refreshed, and preserves shared assets on removal', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    try {
+      scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 400, height: 300 });
+      scene.syncState({
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_led',
+            x: asGridX(25),
+            y: asGridY(2),
+            rotation: 0,
+            label: 'FAR',
+            params: { color: 'green' },
+          },
+        ],
+        wires: [
+          mkWire('w_far', 22, 3, 25, 3),
+          mkWire('w_j1', 1, 1, 5, 1),
+          mkWire('w_j2', 3, 1, 3, 4),
+        ],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map([[asComponentId(1), { in: asNodeId(0) }]]),
+        wireNodes: new Map([
+          [asWireId('w_far'), asNodeId(0)],
+          [asWireId('w_j1'), asNodeId(99)], // out-of-bounds NodeId
+        ]),
+        junctionPoints: [{ x: 3, y: 1, nodeId: asNodeId(99) }],
+        gridVisible: true,
+      });
+
+      const spies = [
+        vi.spyOn(Graphics.prototype, 'clear'),
+        vi.spyOn(Graphics.prototype, 'moveTo'),
+        vi.spyOn(Graphics.prototype, 'lineTo'),
+        vi.spyOn(Graphics.prototype, 'rect'),
+        vi.spyOn(Graphics.prototype, 'circle'),
+        vi.spyOn(Graphics.prototype, 'stroke'),
+        vi.spyOn(Graphics.prototype, 'fill'),
+        vi.spyOn(Container.prototype, 'addChild'),
+      ];
+      try {
+        const states = new Uint8Array([1]);
+        scene.updateLiveSignals(states, 1, new Set(), () => undefined);
+        for (const spy of spies) {
+          expect(spy).not.toHaveBeenCalled();
+        }
+      } finally {
+        vi.restoreAllMocks();
+      }
+
+      // Off-screen wire stayed culled Low; panning onto it refreshes immediately to High
+      const farWireCore = (scene.wireLayer.children[0] as Container).children[1];
+      expect(farWireCore?.tint).toBe(RENDERER_COLORS.signalLow);
+
+      scene.setCamera({ panX: -450, panY: 0, zoom: 1.0 }, { width: 400, height: 300 });
+      scene.updateLiveSignals(new Uint8Array([1]), 1, new Set(), () => undefined);
+      expect(farWireCore?.tint).toBe(RENDERER_COLORS.signalHigh);
+
+      // Removing wires/junctions must never destroy shared GraphicsContexts or textures
+      scene.syncState({
+        components: [],
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+      });
+      expect(assets.unitWireContext.destroyed).toBe(false);
+      expect(assets.junctionDotContext.destroyed).toBe(false);
+      expect(assets.ledHaloTexture.destroyed).toBe(false);
+    } finally {
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+  });
+
+  it('T5-P3-07: LOD boundaries, 4-rotation Custom IC / port / LED / clock geometry, whitespace port warning pill, and low-zoom actuator hit priority', () => {
+    expect(computeGridLod(0.34, true).showUnselectedPrimaryLabels).toBe(false);
+    expect(computeGridLod(0.35, true).showUnselectedPrimaryLabels).toBe(true);
+    expect(computeGridLod(0.44, true).showPinDots).toBe(false);
+    expect(computeGridLod(0.45, true).showPinDots).toBe(true);
+    expect(computeGridLod(0.5, true)).toMatchObject({
+      showMinorDots: false,
+      showMicroLabels: true,
+    });
+    expect(computeGridLod(0.75, true)).toMatchObject({
+      showMinorDots: true,
+      minorDotAlpha: RENDERER_ALPHAS.gridMinorFull,
+    });
+
+    const icTypeId = 'custom_rotcheck' as CustomComponentTypeId;
+    const subDef: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-rot'),
+      typeId: icTypeId,
+      name: 'ROT',
+      inputs: [
+        { name: 'a', direction: 'input', x: asGridX(0), y: asGridY(0), bitWidth: 1 },
+        { name: 'b', direction: 'input', x: asGridX(0), y: asGridY(2), bitWidth: 1 },
+      ],
+      outputs: [{ name: 'y', direction: 'output', x: asGridX(4), y: asGridY(0), bitWidth: 1 }],
+      schematic: { components: [], wires: [] },
+      updatedAt: '2026-11-23T00:00:00Z',
+    };
+    const registry = createCustomIcRegistry([subDef]);
+
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    try {
+      scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1200, height: 900 });
+      const comps: PlacedComponent[] = [];
+      let cid = 1;
+      for (const rot of [0, 90, 180, 270] as const) {
+        comps.push({
+          id: asComponentId(cid++),
+          typeId: icTypeId,
+          x: asGridX(rot / 10),
+          y: asGridY(1),
+          rotation: rot,
+          label: `U${rot}`,
+          params: {},
+        });
+        comps.push({
+          id: asComponentId(cid++),
+          typeId: 'port_input',
+          x: asGridX(rot / 10),
+          y: asGridY(7),
+          rotation: rot,
+          label: '   ',
+          params: {},
+        });
+        comps.push({
+          id: asComponentId(cid++),
+          typeId: 'io_led',
+          x: asGridX(rot / 10),
+          y: asGridY(11),
+          rotation: rot,
+          label: `L${rot}`,
+          params: { color: 'blue' },
+        });
+        comps.push({
+          id: asComponentId(cid++),
+          typeId: 'io_clock',
+          x: asGridX(rot / 10),
+          y: asGridY(15),
+          rotation: rot,
+          label: `C${rot}`,
+          params: { halfPeriodTicks: 25 },
+        });
+      }
+      const ledIds = comps.filter((c) => c.typeId === 'io_led').map((c) => c.id);
+      scene.syncState({
+        components: comps,
+        wires: [],
+        customIcs: registry,
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(ledIds.map((id) => [id, { in: asNodeId(0) }])),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+      });
+      scene.updateLiveSignals(new Uint8Array([1]), 1, new Set(), () => undefined);
+      expect(scene.getComponentCount()).toBe(16);
+
+      // Verify rotated LED lens & halo lit at all 4 rotations
+      for (let i = 0; i < comps.length; i++) {
+        if (comps[i]?.typeId !== 'io_led') continue;
+        const body = scene.componentLayer.children[i]?.children[0];
+        expect(body?.children[1]?.tint).toBe(RENDERER_LED_COLORS.blue.lit);
+        expect(body?.children[3]?.visible).toBe(true);
+        expect(body?.children[3]?.alpha).toBe(RENDERER_ALPHAS.ledHaloLit);
+      }
+    } finally {
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+
+    // Even at minimum zoom (0.25) where pin hit radius is 40px, inner-actuator beats pin at button center
+    const btn90: PlacedComponent = {
+      id: asComponentId(99),
+      typeId: 'io_button',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 90,
+      label: '',
+      params: {},
+    };
+    const bounds = getComponentWorldBounds(btn90);
+    const zone = getInnerActuatorBounds(btn90);
+    expect(zone?.kind).toBe('circle');
+    if (zone?.kind === 'circle') {
+      expect(zone.cx).toBeGreaterThan(bounds.minX);
+      expect(zone.cx).toBeLessThan(bounds.maxX);
+      const hit = hitTestCanvasPoint(zone.cx, zone.cy, { components: [btn90], wires: [] }, 0.25);
+      expect(hit?.kind).toBe('inner-actuator');
+    }
+  });
+
+  it('T5-P3-08: Mode A2 peek enforces total edit/shortcut isolation, releases held buttons on entry, and Escape clears search before popping peek', async () => {
+    const h = await makeHarness({ manualStepping: true });
+    const btn = h.workspace.placeComponent('io_button', { x: 0, y: 0 });
+    const sw = h.workspace.placeComponent('io_switch', { x: 4, y: 0 });
+    const pIn = h.workspace.placeComponent('port_input', { x: 0, y: 4 }, { label: 'a' });
+    const pOut = h.workspace.placeComponent('port_output', { x: 6, y: 4 }, { label: 'y' });
+    expect(btn && sw && pIn && pOut).toBeTruthy();
+    if (!btn || !sw || !pIn || !pOut) return;
+
+    const pInPos = getComponentPinWorldPositions(pIn)[0];
+    const pOutPos = getComponentPinWorldPositions(pOut)[0];
+    expect(pInPos && pOutPos).toBeTruthy();
+    if (!pInPos || !pOutPos) return;
+    h.workspace.commitWireRoute([
+      { x: pInPos.x, y: pInPos.y },
+      { x: pOutPos.x, y: pOutPos.y },
+    ]);
+    h.workspace.openPackageIcModal();
+    h.workspace.setPackageIcName('AdversarialBuf');
+    expect(h.workspace.confirmPackageIc()).toBe(true);
+    await h.workspace.waitForWorkerSync();
+
+    h.workspace.pressButton(btn.id);
+    expect(h.workspace.isButtonHeld(btn.id)).toBe(true);
+    h.workspace.setToolMode('wire');
+    h.workspace.setPaletteSearchQuery('nand');
+
+    h.workspace.enterIcPeek('custom_adversarialbuf' as CustomComponentTypeId);
+    expect(h.workspace.isButtonHeld(btn.id)).toBe(false);
+    expect(h.workspace.toolMode).toBe('select');
+    expect(h.workspace.selectedComponentIds).toEqual([]);
+
+    const beforeCount = h.workspace.activeProject.schematic.components.length;
+    h.workspace.placeComponent('gate_not', { x: 10, y: 10 });
+    h.workspace.moveComponents([btn.id], 2, 2);
+    h.workspace.moveComponentsWithRubberBand([btn.id], 2, 2);
+    h.workspace.rotateComponents([btn.id], 90);
+    h.workspace.rotateSelectedOrGhost(90);
+    h.workspace.duplicateSelected();
+    h.workspace.deleteSelected();
+    h.workspace.deleteComponents([btn.id]);
+    h.workspace.updateComponentProps(btn.id, { label: 'NOPE' });
+    h.workspace.commitWireRoute([
+      { x: asGridX(0), y: asGridY(0) },
+      { x: asGridX(5), y: asGridY(0) },
+    ]);
+    h.workspace.renameProject('NOPE');
+    h.workspace.selectComponent(btn.id);
+    h.workspace.selectComponents([btn.id]);
+    h.workspace.openPackageIcModal();
+    h.workspace.pressButton(btn.id);
+    h.workspace.toggleSwitch(sw.id);
+    h.workspace.armPlacement('gate_and');
+    h.workspace.setToolMode('wire');
+    expect(h.workspace.undo()).toBe(false);
+    expect(h.workspace.redo()).toBe(false);
+
+    for (const ev of [
+      { key: 'w' },
+      { key: 'r' },
+      { key: 'Delete' },
+      { key: 'Backspace' },
+      { key: 'z', ctrlKey: true },
+      { key: 'y', ctrlKey: true },
+      { key: 'd', ctrlKey: true },
+    ]) {
+      expect(h.dispatchKeydown({ ...ev, targetTagName: 'BODY' }).handled).toBe(false);
+    }
+
+    expect(h.workspace.activeProject.schematic.components).toHaveLength(beforeCount);
+    expect(h.workspace.activeProject.title).toBe('Untitled Circuit');
+    expect(h.workspace.activeModal).toBe('none');
+    expect(h.workspace.isButtonHeld(btn.id)).toBe(false);
+    expect(h.workspace.getPendingSwitchLevel(sw.id)).toBeUndefined();
+
+    // First Escape clears paletteSearchQuery, second Escape pops peekIcStack
+    expect(h.dispatchKeydown({ key: 'Escape', targetTagName: 'BODY' }).handled).toBe(true);
+    expect(h.workspace.paletteSearchQuery).toBe('');
+    expect(h.workspace.activePeekIc).not.toBeNull();
+    expect(h.dispatchKeydown({ key: 'Escape', targetTagName: 'BODY' }).handled).toBe(true);
+    expect(h.workspace.activePeekIc).toBeNull();
+  });
+
+  it('T5-P3-09: workspaceLogic maintains single-rAF polling, stops frameHooks on dispose(), and skips dirty/undo pollution on no-op routes & moves', async () => {
+    const h = await makeHarness({ autoStartPolling: false, manualStepping: true });
+    let hookCalls = 0;
+    h.workspace.registerFrameHook(() => {
+      hookCalls += 1;
+    });
+
+    h.workspace.startPolling();
+    h.workspace.startPolling(); // duplicate start must not schedule a second rAF loop
+    expect(h.raf.pendingCount()).toBe(1);
+    h.tickFrame(16);
+    expect(hookCalls).toBe(1);
+    expect(h.raf.pendingCount()).toBe(1);
+
+    // No-op commitWireRoute (1-point, zero-length, redundant overlapping) & nonexistent-ID rubberband
+    const sw = h.workspace.placeComponent('io_switch', { x: 0, y: 0 });
+    const led = h.workspace.placeComponent('io_led', { x: 6, y: 0 });
+    expect(sw && led).toBeTruthy();
+    if (!sw || !led) return;
+    h.workspace.commitWireRoute([
+      { x: asGridX(2), y: asGridY(1) },
+      { x: asGridX(6), y: asGridY(1) },
+    ]);
+    await h.workspace.saveActiveProject();
+    expect(h.workspace.isDirty).toBe(false);
+
+    h.workspace.commitWireRoute([{ x: asGridX(2), y: asGridY(1) }]);
+    h.workspace.commitWireRoute([
+      { x: asGridX(2), y: asGridY(1) },
+      { x: asGridX(2), y: asGridY(1) },
+    ]);
+    h.workspace.commitWireRoute([
+      { x: asGridX(2), y: asGridY(1) },
+      { x: asGridX(6), y: asGridY(1) },
+    ]);
+    h.workspace.moveComponentsWithRubberBand([asComponentId(99999)], 3, 2);
+    h.workspace.moveComponentsWithRubberBand([sw.id], 0, 0);
+    expect(h.workspace.isDirty).toBe(false);
+
+    const callsAtDispose = hookCalls;
+    h.dispose();
+    expect(h.raf.pendingCount()).toBe(0);
+    h.tickFrame(32);
+    expect(hookCalls).toBe(callsAtDispose);
+  });
+
+  it('T5-P3-10: PixiCanvas, SchematicViewport, TopBar, PartsPalette, and PropertyInspector enforce peek locks, single-rAF cleanup, and Mode A3 copy', () => {
+    expect(pixiCanvasSourceRaw).toContain('workspace.registerFrameHook');
+    expect(pixiCanvasSourceRaw).toContain('if (workspace.activePeekIc !== null) return;');
+    expect(pixiCanvasSourceRaw).toContain('resizeObserver?.disconnect()');
+    expect(pixiCanvasSourceRaw).toContain('renderer.destroy()');
+    expect(schematicViewportSourceRaw).toContain('disabled={workspace.activePeekIc !== null}');
+    expect(schematicViewportSourceRaw).toContain('workspace.fitToView()');
+    expect(topBarSourceRaw).toContain('workspace.activePeekIc !== null');
+    expect(partsPaletteSourceRaw).toContain('draggable={workspace.activePeekIc === null}');
+    expect(partsPaletteSourceRaw).toContain('disabled={workspace.activePeekIc !== null}');
+    expect(propertyInspectorSourceRaw).toContain('workspace.enterIcPeek(selectedComp.typeId)');
+    expect(propertyInspectorSourceRaw).toContain(
+      'disabled={totalSelectedCount === 0 || workspace.activePeekIc !== null}',
+    );
   });
 });

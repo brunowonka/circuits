@@ -9,7 +9,7 @@
 
 ## Current Focus
 
-- **Active Phase**: **Phase 2 Complete (Svelte 5 UI Shell, Catalog, Persistence & Phase 1 Step 3 SAB/Mock Worker Bridge) → Transitioning to Phase 3 (PixiJS v8 Renderer, Manhattan Router & Rubber-Banding)**
+- **Active Phase**: **Phase 3 — PixiJS v8 Renderer, Interactive Canvas Wiring & Rubber-Banding (Complete — M4 Phase 2 Tier 5 Hardening Done; Phase 4 Rust/Wasm Engine Next)**
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -17,7 +17,13 @@
      - Dual persistence (`indexedDbStore.ts`, `localStorageStore.ts` with atomic rollback & `QuotaExceededStorageError`, `preferences.ts`, `bundle.ts` transitive custom IC `.json` export/import, `manager.ts`).
      - Full Svelte 5 dark hardware CAD shell (`tokens.css`, pure TS `workspaceLogic.ts` + thin `$state` `workspace.svelte.ts` adapter, `TopBar.svelte`, `PartsPalette.svelte`, `SchematicViewport.svelte` wrapping `<CanvasPlaceholderList>` at the Phase 3 swap boundary, `PropertyInspector.svelte`, `StatusStrip.svelte`, and wireframed modals `ProjectManagerModal`, `PackageIcModal`, `QuotaExceededModal`).
   3. **Verification & Documentation**: Recorded all resolved ambiguities and boundaries in [decision-log/001-svelte-ui-shell.md](decision-log/001-svelte-ui-shell.md) (indexed in [decision-log/README.md](decision-log/README.md)), updated [STATUS.md](STATUS.md) (`21 [x]`, `48 [~]`, `17 [ ]`), and verified `317/317` Vitest tests across `21` files (`98` unit + `219` E2E Tiers 1–5) + `2/2` Rust tests + `vite build` + `audit-codebase.sh` + `audit-status.sh` + `validate-wireframes.py`.
-- **Next Actionable Step**: Begin **Phase 3** — implement interactive Manhattan orthogonal wiring (`REQ-EDIT-004`), wire rubber-banding (`REQ-EDIT-006`), interactive wire splitting / junction dot rendering (`REQ-EDIT-005`), and the PixiJS v8 WebGL2 renderer (`web/src/renderer/`, `ARCH-005`, `REQ-REND-001`–`003`, `005`, `COMP-001`–`010` `Render/UX (P3)`), swapping `<CanvasPlaceholderList>` for `<PixiCanvas>` inside `web/src/ui/components/SchematicViewport.svelte`.
+  4. **Phase 3 M0 Alignment Complete (`decision-log/002-rendering-engine.md`, `docs/wireframes/`)**: Installed `web/node_modules` (`npm ci`), authored the Designer Phase 3 visual/interaction addendum ([04-component-catalog-sheet.md](docs/wireframes/04-component-catalog-sheet.md), [05-renderer-theme-and-canvas-spec.md](docs/wireframes/05-renderer-theme-and-canvas-spec.md)), resolved all 12 technical/UX ambiguities in [decision-log/002-rendering-engine.md](decision-log/002-rendering-engine.md), and verified baseline gates (`./scripts/check.sh`, `audit-codebase.sh`, `audit-status.sh`, `validate-wireframes.py`).
+  5. **Milestone 3A Complete (`web/src/core/`)**: Implemented `routing.ts` (Manhattan orthogonal router, wire splitting, collinear normalization, ray-degree T-junction detection), `rubberband.ts` (Z-dogleg stretching + rigid internal translation), `compiler.ts` (`wireNodes`, `junctionPoints`, `conflictedWireIds`), and `commands.ts` (`CommitWireRouteCommand`, `MoveWithRubberBandCommand`, `collectInternalWireIds`), verified with headless Vitest unit suites.
+  6. **Milestone 3B Complete (`web/src/renderer/`)**: Implemented PixiJS v8 cached-geometry renderer (`theme.ts`, `camera.ts`, `hitTest.ts`, `assets.ts`, `SchematicScene.ts`, `interaction.ts`, `PixiSchematicRenderer.ts`) supporting `1u = 24px` dark-CAD visuals, `COMP-001`–`010` + `port_input`/`port_output` + `custom_*` DIP ICs, zero-alloc `.tint` updates, `±48px` viewport culling, 4-tier zoom LOD, contention overlays, hybrid hit-testing, and Vitest unit suites.
+  7. **Milestone 3C Complete (`web/src/ui/`, `scripts/check.sh`, `decision-log/003-viewport-ui-integration.md`, `STATUS.md`)**: Swapped `<CanvasPlaceholderList>` for `<PixiCanvas>` in `SchematicViewport.svelte` (retaining `CanvasPlaceholderList.svelte` on disk for M4 E2E migration per [decision-log/003-viewport-ui-integration.md](decision-log/003-viewport-ui-integration.md)), wired `WorkspaceLogic` / `WorkspaceStore` single-`rAF` `registerFrameHook`, `fitToView`/`f`, `commitWireRoute`, `moveComponentsWithRubberBand`, `selectWire`, internal-wire `duplicateSelected`, and Mode A2 `peekIcStack` (`Inspect Internal Circuit` + read-only subcircuit banner + `Mode A3` retirement in `PropertyInspector.svelte`), bumped `scripts/check.sh` / `DEVELOPMENT.md` `NODE_OPTIONS` to `512` MB, updated [STATUS.md](STATUS.md) (`37 [x]`, `37 [~]`, `12 [ ]`), and verified `391/391` Vitest across `30` files + `2/2` Rust tests + `vite build` + all audit/wireframe gates.
+  8. **Milestone M4 Phase 1 Complete (`web/src/e2e/`, `web/src/ui/`, `STATUS.md`, `PLAN.md`)**: Removed obsolete `web/src/ui/components/CanvasPlaceholderList.svelte` (`10` `.svelte` files remaining in `web/src/ui/`, zero importers), passed all E2E Tiers 1–4 (`314/314`) and full `src/e2e` (`335/335` across `9` files), aligned [STATUS.md](STATUS.md) and [PLAN.md](PLAN.md) evidence counts, and verified `507/507` Vitest across `34` files + `85` Biome-checked files + `2/2` Rust tests + `vite build` + all audit/wireframe gates.
+  9. **Milestone M4 Phase 2 Complete (`web/src/renderer/`, `web/src/ui/`, `web/src/e2e/tier5_adversarial.test.ts`, `STATUS.md`, `PLAN.md`)**: Remediated all 5 white-box Tier 5 defects (`interaction.ts` multi-button chord cleanup on shared `pointerId`, `SchematicScene.ts` stale `lastValidComponentNodes` contention pin highlighting, `PixiSchematicRenderer.ts` zero-effect `onWindowPointerUp` overlay clear + post-`destroy` `fitToView`/`setZoomPercent` guards + `NaN` `resize` guard + shared `initPromise`, and `PropertyInspector.svelte` `clockValidationErrorState` selection reset), integrated `T5-P3-01`..`T5-P3-10` into `web/src/e2e/tier5_adversarial.test.ts` (`31/31` Tier 5 tests), and verified `520/520` Vitest across `34` files (`345/345` E2E across `9` files) + `85` Biome-checked files + `2/2` Rust tests + `vite build` + all audit/wireframe gates.
+- **Next Actionable Step**: Execute **Phase 4 (`crates/sim-core/`, `crates/sim-wasm/`, `web/src/worker/`)** to implement the zero-dependency Rust/Wasm event-driven simulation engine and `proptest` suites, replacing `MockSimEngine` inside `sim.worker.ts`.
 
 ---
 
@@ -27,8 +33,8 @@ We build **outside-in from a rock-solid boundary contract**:
 
 1. **Phase 1 — Spec UI ↔ Rust Simulation Communication (+ Workspace Skeleton)** *(Completed)*
 2. **Phase 2 — Build Out the Basic Svelte 5 UI, Catalog & Persistence** *(Completed with `<CanvasPlaceholderList>` viewport boundary)*
-3. **Phase 3 — Build the PixiJS v8 Renderer, Interactive Canvas Wiring & Rubber-Banding** *(Next)*
-4. **Phase 4 — Build the Rust/Wasm Simulation Engine & End-to-End Integration** *(Pending)*
+3. **Phase 3 — Build the PixiJS v8 Renderer, Interactive Canvas Wiring & Rubber-Banding** *(Completed — M4 Phases 1 & 2 E2E Tiers 1–5 Complete)*
+4. **Phase 4 — Build the Rust/Wasm Simulation Engine & End-to-End Integration** *(Next)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -96,26 +102,27 @@ We build **outside-in from a rock-solid boundary contract**:
 
 ---
 
-### Phase 3: Build the PixiJS Renderer, Interactive Canvas Wiring & Netlist Compiler *(Next — Core Compiler Completed, Canvas/Routing Remaining)*
+### Phase 3: Build the PixiJS Renderer, Interactive Canvas Wiring & Netlist Compiler *(Completed — Milestones 3A–3C & M4 Phases 1–2 Complete)*
 **Objective**: Complete interactive schematic manipulation/routing and build the GPU-accelerated PixiJS v8 interactive schematic canvas, swapping out `<CanvasPlaceholderList>`.
 
 #### How to Tackle It
-1. **Headless Schematic & Compiler Core (`web/src/core/`)**:
-   - **Schematic Graph & Undo/Redo (`REQ-EDIT-003`, `REQ-EDIT-008`)** *(Completed)*: Immutable/command-driven mutations (`PlaceComponent`, `MoveComponents`, `RotateComponents`, `DuplicateComponents`, `AddWires`, `DeleteComponents`, `UpdateComponentProps`, `RenameProject`, `SaveCustomIc`) with bounded `CommandHistory` (`100`) preserving `ComponentId`.
-   - **Netlist Compiler & Subcircuit Flattener (`REQ-NET-001` – `007`)** *(Completed)*: Union-find net extraction into `0..N-1` `NodeId`s, multi-driver contention check (`REQ-NET-002`), zero-simulation schematic `port_input`/`port_output` marker resolution (`REQ-NET-007`), and cycle-checked recursive custom IC flattening with monotonic 53-bit instance-path `ComponentId` interning (`REQ-NET-005`, `REQ-NET-006`).
-   - **Manhattan Router, Interactive Wire Splitting & Rubber-Banding (`REQ-EDIT-004` – `006`)** *(Remaining)*: Interactive grid-snapped orthogonal segment builder/router, collinear normalization & interactive wire splitting on canvas drop, and orthogonal dogleg stretching when dragging connected components.
-2. **PixiJS v8 WebGL2 Renderer & Viewport Interaction (`web/src/renderer/` + `SchematicViewport.svelte`)** *(Remaining)*:
-   - **Camera & Grid (`REQ-EDIT-001`, `REQ-REND-005`)**: Cursor-centered zoom, middle-drag / Space-drag pan, bounding-box `Fit`, dynamic dot/line schematic grid, and viewport culling.
-   - **Cached Component & Wire Visuals (`ARCH-005`, `REQ-REND-001` – `003`)**: Build white/tintable IEEE gate vectors (`COMP-001` – `006`), tactile button/switch visuals (`COMP-007` – `008`), clock block (`COMP-009`), domed LED + additive glow sprite (`COMP-010`), wires, junction dots, and labels once on edit; update `.tint` from `SharedArrayBuffer` `node_states` every animation frame.
-   - **Interactive Tools & Hybrid Hit-Testing (`REQ-EDIT-002`, `REQ-EDIT-007`)**: Ghost preview on placement, click/drag pin-to-pin & pin-to-wire orthogonal wiring, marquee box-selection, inner-actuator click/hold handling on `io_button` and `io_switch` pushing straight into the `Atomics` input queue, live netlist hot-reload on drag, deferred Inspector `Open Source Project` / `Snap Group to Grid` actions, and swapping `<CanvasPlaceholderList>` for `<PixiCanvas>` in `SchematicViewport.svelte:187-190`.
+1. **Headless Schematic & Compiler Core (`web/src/core/`)** *(Completed)*:
+   - **Schematic Graph & Undo/Redo (`REQ-EDIT-003`, `REQ-EDIT-008`)** *(Completed)*: Immutable/command-driven mutations (`PlaceComponent`, `MoveComponents`, `RotateComponents`, `DuplicateComponents` with `collectInternalWireIds`, `AddWires`, `CommitWireRoute`, `MoveWithRubberBand`, `DeleteComponents`, `UpdateComponentProps`, `RenameProject`, `SaveCustomIc`) with bounded `CommandHistory` (`100`) preserving `ComponentId`.
+   - **Netlist Compiler & Subcircuit Flattener (`REQ-NET-001` – `007`)** *(Completed)*: Union-find net extraction into `0..N-1` `NodeId`s, `wireNodes` & `junctionPoints`, multi-driver contention check + `conflictedWireIds` (`REQ-NET-002`), zero-simulation schematic `port_input`/`port_output` marker resolution (`REQ-NET-007`), and cycle-checked recursive custom IC flattening with monotonic 53-bit instance-path `ComponentId` interning (`REQ-NET-005`, `REQ-NET-006`).
+   - **Manhattan Router, Interactive Wire Splitting & Rubber-Banding (`REQ-EDIT-004` – `006`)** *(Completed)*: Interactive grid-snapped orthogonal segment builder/router (`routing.ts`), collinear normalization & interactive wire splitting on canvas drop, ray-degree T-junction emission, and orthogonal Z-dogleg stretching when dragging connected components (`rubberband.ts`).
+2. **PixiJS v8 WebGL2 Renderer & Viewport Interaction (`web/src/renderer/` + `SchematicViewport.svelte`)** *(Completed)*:
+   - **Camera & Grid (`REQ-EDIT-001`, `REQ-REND-005`)**: Cursor-centered zoom, middle-drag / Space-drag pan, bounding-box `Fit` (`f`), dynamic 4-tier LOD schematic grid, and `±48px` viewport culling (`camera.ts`).
+   - **Cached Component & Wire Visuals (`ARCH-005`, `REQ-REND-001` – `003`)**: Static white/tintable IEEE gate vectors (`COMP-001` – `006`), tactile button/switch visuals (`COMP-007` – `008`), clock block (`COMP-009`), domed LED + additive glow sprite (`COMP-010`), `port_input`/`port_output`, `custom_*` DIP ICs, wires, junction dots, contention overlays, and upright `0°` labels cached once on edit (`assets.ts`, `SchematicScene.ts`); `.tint`/`.alpha`/`.visible` mutated on a single `rAF` via `registerFrameHook` (`PixiSchematicRenderer.ts`).
+   - **Interactive Tools, Inspector Mode A2/A3 & `<PixiCanvas>` Swap (`REQ-EDIT-002`, `REQ-EDIT-007`, `REQ-UI-003`)**: Ghost preview on placement, click/drag pin-to-pin & pin-to-wire orthogonal wiring, marquee box-selection, inner-actuator click/hold handling on `io_button` and `io_switch` pushing straight into the `Atomics` input queue, live netlist hot-reload on drag, Inspector Mode A2 read-only subcircuit peek (`Inspect Internal Circuit`, `peekIcStack`) + Mode A3 `Snap Group to Grid` retirement (`PropertyInspector.svelte`), and swapping `<CanvasPlaceholderList>` for `<PixiCanvas>` in `SchematicViewport.svelte`.
 
 #### Targeted Requirements
-- `REQ-EDIT-001` – `REQ-EDIT-008`
+- `REQ-EDIT-001`, `003`–`008` *(Verified `[x]`)*; `REQ-EDIT-002` *(Phase 4 Rust hot-reload remaining)*
 - `REQ-NET-001` – `REQ-NET-007` *(Verified `[x]`)*
-- `REQ-REND-001` – `REQ-REND-003`, `REQ-REND-005`
-- `ARCH-004`, `ARCH-005`
-- Render/UX portion of `COMP-001` – `COMP-010`
-- `STYLE-TS-002` *(Verified `[x]`)*, `STYLE-TS-003`, `STYLE-TS-004`, `STYLE-TEST-003`
+- `REQ-REND-001` – `REQ-REND-003`, `REQ-REND-005` *(Verified `[x]`)*
+- `REQ-COMP-004` *(Verified `[x]`)*
+- `ARCH-004`, `ARCH-005` *(Verified `[x]`)*
+- Render/UX portion of `COMP-001` – `COMP-010` *(Verified `[x]`)*
+- `STYLE-TS-002` – `004`, `STYLE-TEST-003` *(Verified `[x]`)*
 
 #### Exit Criteria
 - Users can place, rotate, wire, box-select, drag (with rubber-banding wires), undo/redo, and package subcircuits smoothly at 60fps on the PixiJS v8 canvas.

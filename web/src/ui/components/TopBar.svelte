@@ -71,7 +71,7 @@ function handleTargetSlider(event: Event): void {
       class="ctrl-btn icon-btn"
       aria-label="Undo"
       title="Undo (Ctrl/Cmd+Z)"
-      disabled={!workspace.canUndo}
+      disabled={!workspace.canUndo || workspace.activePeekIc !== null}
       onclick={() => workspace.undo()}
     >
       &#8630;
@@ -81,7 +81,7 @@ function handleTargetSlider(event: Event): void {
       class="ctrl-btn icon-btn"
       aria-label="Redo"
       title="Redo (Ctrl/Cmd+Shift+Z)"
-      disabled={!workspace.canRedo}
+      disabled={!workspace.canRedo || workspace.activePeekIc !== null}
       onclick={() => workspace.redo()}
     >
       &#8631;

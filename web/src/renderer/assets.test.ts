@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createRendererAssets,
+  destroyRendererAssets,
+  getOrCreateCustomIcBodyContext,
+} from './assets';
+
+describe('assets.ts', () => {
+  it('creates all shared textures, component contexts, and text styles in Node without DOM canvas', () => {
+    const assets = createRendererAssets();
+    expect(assets.destroyed).toBe(false);
+    expect(assets.ledHaloTexture.destroyed).toBe(false);
+    expect(assets.ledHaloTexture.width).toBe(64);
+    expect(assets.ledHaloTexture.height).toBe(64);
+    expect(assets.gridDotTexture.destroyed).toBe(false);
+    expect(assets.gridDotTexture.width).toBe(24);
+    expect(assets.gridDotTexture.height).toBe(24);
+
+    // Verify all COMP-001..010 + port + unit contexts exist and are not destroyed
+    const sharedContexts = [
+      assets.unitWireContext,
+      assets.junctionDotContext,
+      assets.contentionJunctionContext,
+      assets.pinDotFillContext,
+      assets.pinDotRingContext,
+      assets.selectionCornerContext,
+      assets.gateNotBody,
+      assets.gateAndBody,
+      assets.gateNandBody,
+      assets.gateOrBody,
+      assets.gateNorBody,
+      assets.gateXorBody,
+      assets.buttonHousing,
+      assets.buttonPlungerZone,
+      assets.buttonCap,
+      assets.switchHousing,
+      assets.switchRockerBorder,
+      assets.switchThumb,
+      assets.clockHousing,
+      assets.clockWaveGlyph,
+      assets.ledBezel,
+      assets.ledLens,
+      assets.ledSpecular,
+      assets.portInputFill,
+      assets.portInputOutline,
+      assets.portOutputFill,
+      assets.portOutputOutline,
+      assets.unknownFallback,
+    ];
+    for (const ctx of sharedContexts) {
+      expect(ctx.destroyed).toBe(false);
+    }
+
+    // Custom IC body cache reuses identical height contexts
+    const ic3a = getOrCreateCustomIcBodyContext(assets, 3);
+    const ic3b = getOrCreateCustomIcBodyContext(assets, 3);
+    const ic5 = getOrCreateCustomIcBodyContext(assets, 5);
+    expect(ic3a).toBe(ic3b);
+    expect(ic5).not.toBe(ic3a);
+
+    destroyRendererAssets(assets);
+    expect(assets.destroyed).toBe(true);
+    expect(assets.ledHaloTexture.destroyed).toBe(true);
+    expect(assets.gridDotTexture.destroyed).toBe(true);
+    for (const ctx of sharedContexts) {
+      expect(ctx.destroyed).toBe(true);
+    }
+    expect(ic3a.destroyed).toBe(true);
+    expect(ic5.destroyed).toBe(true);
+
+    // Idempotent second destroy call
+    expect(() => destroyRendererAssets(assets)).not.toThrow();
+  });
+});

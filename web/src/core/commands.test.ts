@@ -8,13 +8,26 @@ import {
   RotateComponentsCommand,
   SaveCustomIcCommand,
   UpdateComponentPropsCommand,
+  collectInternalWireIds,
+  createCommitWireRouteCommand,
   createDuplicateComponentsCommand,
+  createMoveWithRubberBandCommand,
   createPlaceComponentCommand,
 } from './commands';
-import { ComponentIdAllocator, asGridX, asGridY, asSubcircuitId, asWireId } from './ids';
+import { compileSchematic } from './compiler';
+import {
+  ComponentIdAllocator,
+  asComponentId,
+  asGridX,
+  asGridY,
+  asSubcircuitId,
+  asWireId,
+} from './ids';
 import {
   type ProjectDocument,
   type SubcircuitDefinition,
+  type WireSegment,
+  createCustomIcRegistry,
   createEmptyProject,
   createEmptySchematic,
 } from './schematic';
@@ -259,5 +272,499 @@ describe('core commands & bounded CommandHistory', () => {
     // Redo re-adds w-new without duplicating w-existing
     project = history.redo(project) as ProjectDocument;
     expect(project.schematic.wires.map((w) => w.id)).toEqual(['w-existing', 'w-new']);
+  });
+
+  it('commits wire splits/merges atomically via CommitWireRouteCommand and restores exact WireIds on Undo/Redo', () => {
+    const history = new CommandHistory();
+    let seq = 0;
+    const nextWireId = () => asWireId(`cw-${++seq}`);
+
+    let project = createEmptyProject('p1', 'RouteCmd', '2026-11-23T00:00:00Z');
+    project = {
+      ...project,
+      schematic: {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_switch',
+            x: asGridX(4),
+            y: asGridY(0), // out at (6, 1)
+            rotation: 0,
+            label: '',
+            params: {},
+          },
+        ],
+        wires: [
+          {
+            id: asWireId('w-orig'),
+            x1: asGridX(2),
+            y1: asGridY(1),
+            x2: asGridX(10),
+            y2: asGridY(1),
+            bitWidth: 1,
+          },
+        ],
+      },
+    };
+
+    const branchSeg: WireSegment = {
+      id: nextWireId(),
+      x1: asGridX(8),
+      y1: asGridY(1),
+      x2: asGridX(8),
+      y2: asGridY(5),
+      bitWidth: 1,
+    };
+
+    const cmd = createCommitWireRouteCommand(project.schematic, [branchSeg], nextWireId);
+    const seqAfterCreate = seq;
+    project = history.execute(cmd, project);
+
+    // w-orig splits at component pin (6,1) AND T-junction (8,1) -> 3 horizontal segments + branchSeg
+    expect(project.schematic.wires).toHaveLength(4);
+    expect(project.schematic.wires.some((w) => w.id === 'w-orig')).toBe(false);
+    const postCommitWires = project.schematic.wires;
+
+    // Undo restores exact original [w-orig]
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.wires).toEqual([
+      {
+        id: asWireId('w-orig'),
+        x1: asGridX(2),
+        y1: asGridY(1),
+        x2: asGridX(10),
+        y2: asGridY(1),
+        bitWidth: 1,
+      },
+    ]);
+
+    // Redo restores identical postCommitWires without calling createWireId again
+    project = history.redo(project) as ProjectDocument;
+    expect(project.schematic.wires).toEqual(postCommitWires);
+    expect(seq).toBe(seqAfterCreate);
+  });
+
+  it('executes MoveWithRubberBandCommand with exact Undo/Redo restoration and delta guards', () => {
+    const history = new CommandHistory();
+    let seq = 0;
+    const nextWireId = () => asWireId(`rb-${++seq}`);
+
+    const baseProject = createEmptyProject('p1', 'RubberCmd', '2026-11-23T00:00:00Z');
+    const initialWires: WireSegment[] = [
+      {
+        id: asWireId('w_int'),
+        x1: asGridX(2),
+        y1: asGridY(1),
+        x2: asGridX(6),
+        y2: asGridY(1),
+        bitWidth: 1,
+      },
+      {
+        id: asWireId('w_ext'),
+        x1: asGridX(8),
+        y1: asGridY(1),
+        x2: asGridX(12),
+        y2: asGridY(1),
+        bitWidth: 1,
+      },
+    ];
+    let project: ProjectDocument = {
+      ...baseProject,
+      schematic: {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_switch',
+            x: asGridX(0),
+            y: asGridY(0), // out at (2, 1)
+            rotation: 0,
+            label: '',
+            params: {},
+          },
+          {
+            id: asComponentId(2),
+            typeId: 'gate_not',
+            x: asGridX(6),
+            y: asGridY(0), // in (6,1), out (8,1)
+            rotation: 0,
+            label: '',
+            params: {},
+          },
+          {
+            id: asComponentId(3),
+            typeId: 'io_led',
+            x: asGridX(12),
+            y: asGridY(0), // in (12,1)
+            rotation: 0,
+            label: '',
+            params: {},
+          },
+        ],
+        wires: initialWires,
+      },
+    };
+
+    expect(() =>
+      createMoveWithRubberBandCommand(
+        project.schematic,
+        [asComponentId(1)],
+        1.5,
+        0,
+        undefined,
+        nextWireId,
+      ),
+    ).toThrow(RangeError);
+
+    const noopCmd = createMoveWithRubberBandCommand(
+      project.schematic,
+      [asComponentId(1)],
+      0,
+      0,
+      undefined,
+      nextWireId,
+    );
+    expect(history.execute(noopCmd, project)).toBe(project);
+
+    const moveCmd = createMoveWithRubberBandCommand(
+      project.schematic,
+      [asComponentId(1), asComponentId(2)],
+      0,
+      3,
+      undefined,
+      nextWireId,
+    );
+    const seqAfterPlan = seq;
+    project = history.execute(moveCmd, project);
+    expect(project.schematic.components[0]).toMatchObject({ x: 0, y: 3 });
+    expect(project.schematic.components[1]).toMatchObject({ x: 6, y: 3 });
+    expect(project.schematic.components[2]).toMatchObject({ x: 12, y: 0 });
+    expect(project.schematic.wires.some((w) => w.id === 'w_int' && w.y1 === 4 && w.y2 === 4)).toBe(
+      true,
+    );
+    const movedWires = project.schematic.wires;
+
+    // Undo restores exact pre-move components and original WireIds/coords
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components[0]).toMatchObject({ x: 0, y: 0 });
+    expect(project.schematic.components[1]).toMatchObject({ x: 6, y: 0 });
+    expect(project.schematic.wires).toEqual(initialWires);
+
+    // Redo reproduces exact moved components and wires without allocating new WireIds
+    project = history.redo(project) as ProjectDocument;
+    expect(project.schematic.wires).toEqual(movedWires);
+    expect(seq).toBe(seqAfterPlan);
+  });
+
+  it('collects internal wires safely for Duplicate without crossing or abutment leakage', () => {
+    const customIc: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-1'),
+      typeId: 'custom_buf',
+      name: 'Buf',
+      inputs: [{ name: 'a', direction: 'input', x: asGridX(0), y: asGridY(0), bitWidth: 1 }],
+      outputs: [{ name: 'y', direction: 'output', x: asGridX(4), y: asGridY(0), bitWidth: 1 }],
+      schematic: createEmptySchematic(),
+      updatedAt: '2026-11-23T00:00:00Z',
+    };
+    const registry = createCustomIcRegistry([customIc]);
+
+    const schematic = {
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_switch' as const,
+          x: asGridX(0),
+          y: asGridY(0), // out (2, 1) - selected
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        },
+        {
+          id: asComponentId(2),
+          typeId: 'custom_buf' as const,
+          x: asGridX(6),
+          y: asGridY(0), // in 'a' (6, 1), out 'y' (10, 1) - selected
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        },
+        {
+          id: asComponentId(3),
+          typeId: 'io_led' as const,
+          x: asGridX(14),
+          y: asGridY(0), // in (14, 1) - unselected
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        },
+        {
+          id: asComponentId(4),
+          typeId: 'io_switch' as const,
+          x: asGridX(1),
+          y: asGridY(3), // out (3, 4) - unselected
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        },
+        {
+          id: asComponentId(5),
+          typeId: 'io_led' as const,
+          x: asGridX(3),
+          y: asGridY(-2), // in (3, -1) - unselected
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        },
+      ],
+      wires: [
+        // Internal L-chain between selected comp 1 (2,1) and selected comp 2 (6,1)
+        {
+          id: asWireId('w_int1'),
+          x1: asGridX(2),
+          y1: asGridY(1),
+          x2: asGridX(4),
+          y2: asGridY(1),
+          bitWidth: 1 as const,
+        },
+        {
+          id: asWireId('w_int2'),
+          x1: asGridX(4),
+          y1: asGridY(1),
+          x2: asGridX(6),
+          y2: asGridY(1),
+          bitWidth: 1 as const,
+        },
+        // Unbroken perpendicular crossover at x=3 between unselected comp 4 (3,4) and comp 5 (3,-1)
+        {
+          id: asWireId('w_cross'),
+          x1: asGridX(3),
+          y1: asGridY(-1),
+          x2: asGridX(3),
+          y2: asGridY(4),
+          bitWidth: 1 as const,
+        },
+        // External wire between selected comp 2 out (10,1) and unselected comp 3 in (14,1)
+        {
+          id: asWireId('w_ext'),
+          x1: asGridX(10),
+          y1: asGridY(1),
+          x2: asGridX(14),
+          y2: asGridY(1),
+          bitWidth: 1 as const,
+        },
+        // Floating wire
+        {
+          id: asWireId('w_float'),
+          x1: asGridX(20),
+          y1: asGridY(20),
+          x2: asGridX(24),
+          y2: asGridY(20),
+          bitWidth: 1 as const,
+        },
+      ],
+    };
+
+    const internalIds = collectInternalWireIds(
+      schematic,
+      [asComponentId(1), asComponentId(2)],
+      [],
+      registry,
+    );
+    expect(internalIds).toEqual(['w_int1', 'w_int2']);
+
+    // Explicit wire selection merges cleanly without duplicates
+    const withExplicit = collectInternalWireIds(
+      schematic,
+      [asComponentId(1), asComponentId(2)],
+      [asWireId('w_float'), asWireId('w_int1')],
+      registry,
+    );
+    expect(withExplicit).toEqual(['w_int1', 'w_int2', 'w_float']);
+
+    // Wire-only duplication (sourceIds = [])
+    const allocator = new ComponentIdAllocator();
+    allocator.advancePast(asComponentId(10));
+    let wSeq = 0;
+    const dupWireOnly = createDuplicateComponentsCommand(
+      schematic,
+      [],
+      allocator,
+      () => asWireId(`dup-${++wSeq}`),
+      {
+        offsetX: 2,
+        offsetY: 2,
+        wireIds: collectInternalWireIds(schematic, [], [asWireId('w_float')], registry),
+      },
+    );
+    const history = new CommandHistory();
+    let proj: ProjectDocument = {
+      ...createEmptyProject('p1', 'Dup', '2026-11-23T00:00:00Z'),
+      schematic,
+    };
+    proj = history.execute(dupWireOnly, proj);
+    expect(proj.schematic.components).toHaveLength(5);
+    expect(proj.schematic.wires).toHaveLength(6);
+    expect(proj.schematic.wires[5]).toEqual({
+      id: asWireId('dup-1'),
+      x1: asGridX(22),
+      y1: asGridY(22),
+      x2: asGridX(26),
+      y2: asGridY(22),
+      bitWidth: 1,
+    });
+    proj = history.undo(proj) as ProjectDocument;
+    expect(proj.schematic.wires).toHaveLength(5);
+
+    // Pin-to-pin abutment between selected and unselected components excludes shared wire
+    const abutSchematic = {
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_switch' as const,
+          x: asGridX(0),
+          y: asGridY(0), // out (2, 1) - selected
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        },
+        {
+          id: asComponentId(2),
+          typeId: 'io_led' as const,
+          x: asGridX(2),
+          y: asGridY(0), // in (2, 1) - unselected!
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        },
+        {
+          id: asComponentId(3),
+          typeId: 'io_led' as const,
+          x: asGridX(6),
+          y: asGridY(0), // in (6, 1) - selected
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        },
+      ],
+      wires: [
+        {
+          id: asWireId('w_abut'),
+          x1: asGridX(2),
+          y1: asGridY(1),
+          x2: asGridX(6),
+          y2: asGridY(1),
+          bitWidth: 1 as const,
+        },
+      ],
+    };
+    expect(collectInternalWireIds(abutSchematic, [asComponentId(1), asComponentId(3)])).toEqual([]);
+  });
+
+  it('MoveWithRubberBandCommand preserves net isolation for multi-input gates across execute, undo, and redo', () => {
+    let proj = createEmptyProject('RubberBand Multi-Input Gate');
+    const history = new CommandHistory();
+
+    let wireSeq = 0;
+    const nextWireId = () => asWireId(`cmd_rb_${++wireSeq}`);
+
+    proj = {
+      ...proj,
+      schematic: {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_switch',
+            x: asGridX(0),
+            y: asGridY(9), // out (2, 10)
+            rotation: 0,
+            label: '',
+            params: { defaultState: 0 },
+          },
+          {
+            id: asComponentId(2),
+            typeId: 'io_switch',
+            x: asGridX(0),
+            y: asGridY(11), // out (2, 12)
+            rotation: 0,
+            label: '',
+            params: { defaultState: 1 },
+          },
+          {
+            id: asComponentId(3),
+            typeId: 'gate_and',
+            x: asGridX(10),
+            y: asGridY(10), // a=(10,10), b=(10,12), out=(13,11)
+            rotation: 0,
+            label: '',
+            params: {},
+          },
+          {
+            id: asComponentId(4),
+            typeId: 'io_led',
+            x: asGridX(16),
+            y: asGridY(10), // in (16, 11)
+            rotation: 0,
+            label: '',
+            params: {},
+          },
+        ],
+        wires: [
+          {
+            id: asWireId('wa'),
+            x1: asGridX(2),
+            y1: asGridY(10),
+            x2: asGridX(10),
+            y2: asGridY(10),
+            bitWidth: 1,
+          },
+          {
+            id: asWireId('wb'),
+            x1: asGridX(2),
+            y1: asGridY(12),
+            x2: asGridX(10),
+            y2: asGridY(12),
+            bitWidth: 1,
+          },
+          {
+            id: asWireId('wo'),
+            x1: asGridX(13),
+            y1: asGridY(11),
+            x2: asGridX(16),
+            y2: asGridY(11),
+            bitWidth: 1,
+          },
+        ],
+      },
+    };
+
+    const beforeSnapshot = structuredClone(proj.schematic);
+    const cmd = createMoveWithRubberBandCommand(
+      proj.schematic,
+      [asComponentId(3)],
+      0,
+      3,
+      undefined,
+      nextWireId,
+    );
+    proj = history.execute(cmd, proj);
+    const afterExecuteSnapshot = structuredClone(proj.schematic);
+    const seqAfterExecute = wireSeq;
+
+    const compiledAfter = compileSchematic(proj.schematic, { netlistGeneration: 1 });
+    expect(compiledAfter.ok).toBe(true);
+    if (compiledAfter.ok) {
+      const gatePins = compiledAfter.componentNodes.get(asComponentId(3));
+      expect(gatePins?.a).not.toBe(gatePins?.b);
+      expect(gatePins?.a).toBe(compiledAfter.componentNodes.get(asComponentId(1))?.out);
+      expect(gatePins?.b).toBe(compiledAfter.componentNodes.get(asComponentId(2))?.out);
+      expect(gatePins?.out).toBe(compiledAfter.componentNodes.get(asComponentId(4))?.in);
+    }
+
+    proj = history.undo(proj) as ProjectDocument;
+    expect(proj.schematic).toEqual(beforeSnapshot);
+    expect(wireSeq).toBe(seqAfterExecute);
+
+    proj = history.redo(proj) as ProjectDocument;
+    expect(proj.schematic).toEqual(afterExecuteSnapshot);
+    expect(wireSeq).toBe(seqAfterExecute);
   });
 });

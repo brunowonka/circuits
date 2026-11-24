@@ -1,12 +1,15 @@
 import type {
+  CompiledJunctionPoint,
   ComponentDescriptor,
   ComponentId,
   ComponentParams,
   ComponentPropsPatch,
   ComponentTypeId,
+  CustomComponentTypeId,
   CustomIcRegistry,
   ExtractedPort,
   FlattenedNetlist,
+  GridPoint,
   GridX,
   GridY,
   LogicLevel,
@@ -15,6 +18,7 @@ import type {
   ProjectDocument,
   RotationDeg,
   SchematicCommand,
+  SubcircuitDefinition,
   WireId,
   WireSegment,
 } from '../../core';
@@ -163,6 +167,14 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       void revision;
       return logic.lastValidComponentNodes;
     },
+    get lastValidWireNodes() {
+      void revision;
+      return logic.lastValidWireNodes;
+    },
+    get lastValidJunctionPoints(): readonly CompiledJunctionPoint[] {
+      void revision;
+      return logic.lastValidJunctionPoints;
+    },
     get lastValidPorts(): readonly ExtractedPort[] {
       void revision;
       return logic.lastValidPorts;
@@ -170,6 +182,18 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     get lastValidPrimitiveCount(): number {
       void revision;
       return logic.lastValidPrimitiveCount;
+    },
+    get peekIcStack(): readonly CustomComponentTypeId[] {
+      void revision;
+      return logic.peekIcStack;
+    },
+    get activePeekIc(): SubcircuitDefinition | null {
+      void revision;
+      return logic.activePeekIc;
+    },
+    get activePeekJunctionPoints(): readonly CompiledJunctionPoint[] {
+      void revision;
+      return logic.activePeekJunctionPoints;
     },
     get telemetry(): TelemetrySnapshot {
       void revision;
@@ -297,6 +321,21 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       void revision;
       return logic.getLedVisualState(comp);
     },
+    getPendingSwitchLevel(componentId: ComponentId): LogicLevel | undefined {
+      return logic.getPendingSwitchLevel(componentId);
+    },
+    isButtonHeld(componentId: ComponentId): boolean {
+      return logic.isButtonHeld(componentId);
+    },
+    registerFrameHook(callback: () => void): () => void {
+      return logic.registerFrameHook(callback);
+    },
+    registerFitHandler(handler: () => void): () => void {
+      return logic.registerFitHandler(handler);
+    },
+    fitToView(): void {
+      logic.fitToView();
+    },
 
     // Mutations & Actions
     executeCommand(command: SchematicCommand): void {
@@ -323,6 +362,9 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     moveComponents(ids: readonly ComponentId[], dx: number, dy: number): void {
       logic.moveComponents(ids, dx, dy);
     },
+    moveComponentsWithRubberBand(ids: readonly ComponentId[], dx: number, dy: number): void {
+      logic.moveComponentsWithRubberBand(ids, dx, dy);
+    },
     rotateComponents(ids: readonly ComponentId[], deltaDeg?: 90 | -90 | 180 | 270): void {
       logic.rotateComponents(ids, deltaDeg);
     },
@@ -344,17 +386,32 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     addWires(wires: readonly WireSegment[]): void {
       logic.addWires(wires);
     },
+    commitWireRoute(points: readonly GridPoint[]): void {
+      logic.commitWireRoute(points);
+    },
     renameProject(title: string): void {
       logic.renameProject(title);
     },
     selectComponent(id: ComponentId, additive = false): void {
       logic.selectComponent(id, additive);
     },
+    selectWire(wireId: WireId, additive = false): void {
+      logic.selectWire(wireId, additive);
+    },
     selectComponents(ids: readonly ComponentId[], wireIds?: readonly WireId[]): void {
       logic.selectComponents(ids, wireIds);
     },
     clearSelection(): void {
       logic.clearSelection();
+    },
+    enterIcPeek(typeId: ComponentTypeId): void {
+      logic.enterIcPeek(typeId);
+    },
+    exitIcPeek(): void {
+      logic.exitIcPeek();
+    },
+    exitAllIcPeek(): void {
+      logic.exitAllIcPeek();
     },
 
     setToolMode(mode: ToolMode): void {

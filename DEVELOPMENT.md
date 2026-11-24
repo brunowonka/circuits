@@ -12,7 +12,7 @@
 
 - **Rust (Stable)**: `rustc`, `cargo`, `rustfmt`, `clippy`, target `wasm32-unknown-unknown`, and `wasm-bindgen` CLI (`$HOME/.cargo/bin` and `$HOME/.local/bin` are automatically prepended by `./scripts/*.sh`).
 - **Frontend**: Node.js LTS and `npm` (dependencies managed in `web/`).
-- **Resource Defaults**: Top-level scripts default to `CARGO_BUILD_JOBS=1` and `NODE_OPTIONS=--max-old-space-size=256` (override via environment variables when desired).
+- **Resource Defaults**: Top-level scripts default to `CARGO_BUILD_JOBS=1` and `NODE_OPTIONS=--max-old-space-size=512` (override via environment variables when desired).
 - **Cross-Origin Isolation (`ARCH-006`)**: `SharedArrayBuffer` requires `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`. Both `web/vite.config.ts` (dev & preview) and `scripts/serve-static.py` emit these headers automatically.
 
 ---

@@ -15,6 +15,11 @@ import {
 } from '../../storage';
 import { MemoryIDBFactory } from '../../storage/storageTestHelpers';
 import { SIM_STATUS_PAUSED, SIM_STATUS_RUNNING, SimulationClient } from '../../worker';
+import partsPaletteSvelteRaw from '../components/PartsPalette.svelte?raw';
+import pixiCanvasSvelteRaw from '../components/PixiCanvas.svelte?raw';
+import propertyInspectorSvelteRaw from '../components/PropertyInspector.svelte?raw';
+import schematicViewportSvelteRaw from '../components/SchematicViewport.svelte?raw';
+import topBarSvelteRaw from '../components/TopBar.svelte?raw';
 import { createWorkspaceStore } from './workspace.svelte';
 import {
   type ExportDownloadPayload,
@@ -893,5 +898,380 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect((await storageService.listProjects()).some((p) => p.title === 'Oversized Import')).toBe(
       true,
     );
+  });
+
+  it('tracks wireNodes/junctionPoints, commits split wire routes, rubber-bands moves, and duplicates internal/standalone wires', async () => {
+    const pt = (x: number, y: number) => ({ x: asGridX(x), y: asGridY(y) });
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const sw = logic.placeComponent('io_switch', { x: 0, y: 0 }); // out at (2, 1)
+    const led1 = logic.placeComponent('io_led', { x: 6, y: 0 }); // in at (6, 1)
+    const led2 = logic.placeComponent('io_led', { x: 4, y: 3 }); // in at (4, 4)
+    expect(sw).not.toBeNull();
+    expect(led1).not.toBeNull();
+    expect(led2).not.toBeNull();
+    if (!sw || !led1 || !led2) return;
+
+    // 1. Commit straight horizontal route -> wireNodes populated, no junctions
+    logic.commitWireRoute([pt(2, 1), pt(6, 1)]);
+    expect(logic.activeProject.schematic.wires).toHaveLength(1);
+    const firstWire = logic.activeProject.schematic.wires[0];
+    expect(firstWire).toBeDefined();
+    if (!firstWire) return;
+    expect(logic.lastValidWireNodes.get(firstWire.id)).toBe(logic.getComponentPinNodes(sw.id)?.out);
+    expect(logic.lastValidJunctionPoints).toHaveLength(0);
+
+    // 2. Commit T-junction branch -> splits horizontal wire at (4, 1) and emits junction point
+    logic.commitWireRoute([pt(4, 1), pt(4, 4)]);
+    expect(logic.activeProject.schematic.wires).toHaveLength(3);
+    expect(logic.lastValidJunctionPoints).toEqual([
+      {
+        x: 4,
+        y: 1,
+        nodeId: logic.getComponentPinNodes(sw.id)?.out,
+      },
+    ]);
+
+    // 3. selectWire (single & additive)
+    const w0 = logic.activeProject.schematic.wires[0];
+    const w1 = logic.activeProject.schematic.wires[1];
+    expect(w0 && w1).toBeTruthy();
+    if (!w0 || !w1) return;
+    logic.selectWire(w0.id);
+    expect(logic.selectedComponentIds).toEqual([]);
+    expect(logic.selectedWireIds).toEqual([w0.id]);
+    expect(logic.inspectorMode).toBe('multi');
+
+    logic.selectWire(w1.id, true);
+    expect(logic.selectedWireIds).toEqual([w0.id, w1.id]);
+    logic.selectWire(w0.id, true);
+    expect(logic.selectedWireIds).toEqual([w1.id]);
+
+    // 4. Undo/Redo of wire split restores exact pre-split wire and junction state
+    expect(logic.undo()).toBe(true);
+    expect(logic.activeProject.schematic.wires).toHaveLength(1);
+    expect(logic.lastValidJunctionPoints).toHaveLength(0);
+    expect(logic.redo()).toBe(true);
+    expect(logic.activeProject.schematic.wires).toHaveLength(3);
+    expect(logic.lastValidJunctionPoints).toHaveLength(1);
+
+    // 5. Rubber-band move keeps LED1 electrically connected to SW across Undo/Redo
+    logic.moveComponentsWithRubberBand([led1.id], 0, 2);
+    const movedLed1 = logic.activeProject.schematic.components.find((c) => c.id === led1.id);
+    expect(movedLed1?.y).toBe(2);
+    expect(logic.getComponentPinNodes(led1.id)?.in).toBe(logic.getComponentPinNodes(sw.id)?.out);
+
+    expect(logic.undo()).toBe(true);
+    expect(logic.activeProject.schematic.components.find((c) => c.id === led1.id)?.y).toBe(0);
+    expect(logic.getComponentPinNodes(led1.id)?.in).toBe(logic.getComponentPinNodes(sw.id)?.out);
+    expect(logic.redo()).toBe(true);
+    expect(logic.activeProject.schematic.components.find((c) => c.id === led1.id)?.y).toBe(2);
+
+    // 6. Add standalone wire & test duplicateSelected() for pure-wire selection and component+internal-wire closure
+    logic.addWires([
+      {
+        id: asWireId('standalone-w'),
+        x1: asGridX(10),
+        y1: asGridY(10),
+        x2: asGridX(12),
+        y2: asGridY(10),
+        bitWidth: 1,
+      },
+    ]);
+    logic.selectWire(asWireId('standalone-w'));
+    const pureWireDupComps = logic.duplicateSelected();
+    expect(pureWireDupComps).toHaveLength(0);
+    expect(logic.selectedWireIds).toHaveLength(1);
+    const dupWire = logic.activeProject.schematic.wires.find(
+      (w) => w.id === logic.selectedWireIds[0],
+    );
+    expect(dupWire).toMatchObject({ x1: 12, y1: 12, x2: 14, y2: 12 });
+
+    // Selecting all 3 components duplicates internal wires connecting them without duplicating standalone wire
+    const wireCountBeforeGroupDup = logic.activeProject.schematic.wires.length;
+    logic.selectComponents([sw.id, led1.id, led2.id]);
+    const dupGroup = logic.duplicateSelected();
+    expect(dupGroup).toHaveLength(3);
+    expect(logic.selectedComponentIds).toHaveLength(3);
+    expect(logic.selectedWireIds.length).toBeGreaterThanOrEqual(3);
+    expect(logic.activeProject.schematic.wires.length).toBeGreaterThan(wireCountBeforeGroupDup);
+  });
+
+  it('supports frameHook, fitToView/registerFitHandler, f shortcut, getPendingSwitchLevel, and isButtonHeld', async () => {
+    const { logic, raf } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const sw = logic.placeComponent('io_switch', { x: 2, y: 2 });
+    const btn = logic.placeComponent('io_button', { x: 6, y: 2 });
+    expect(sw && btn).toBeTruthy();
+    if (!sw || !btn) return;
+    await logic.waitForWorkerSync();
+
+    // Frame hook fires at end of pollTelemetryNow() and stops when unregistered
+    let frameHookCalls = 0;
+    const unregisterHook = logic.registerFrameHook(() => {
+      frameHookCalls += 1;
+    });
+    logic.pollTelemetryNow();
+    expect(frameHookCalls).toBe(1);
+    raf.flushNext();
+    expect(frameHookCalls).toBe(2);
+    unregisterHook();
+    logic.pollTelemetryNow();
+    expect(frameHookCalls).toBe(2);
+
+    // Optimistic switch & button live queries (before init(), pending switch stays optimistic)
+    const { logic: pendingLogic } = createTestWorkspace();
+    disposables.push(pendingLogic);
+    const pendingSw = pendingLogic.placeComponent('io_switch', { x: 2, y: 2 });
+    expect(pendingSw).not.toBeNull();
+    if (!pendingSw) return;
+    pendingLogic.toggleSwitch(pendingSw.id);
+    expect(pendingLogic.getPendingSwitchLevel(pendingSw.id)).toBe(1);
+    pendingLogic.toggleSwitch(pendingSw.id);
+    expect(pendingLogic.getPendingSwitchLevel(pendingSw.id)).toBe(0);
+    await pendingLogic.init();
+    expect(pendingLogic.getPendingSwitchLevel(pendingSw.id)).toBeUndefined();
+
+    expect(logic.isButtonHeld(btn.id)).toBe(false);
+    logic.pressButton(btn.id);
+    expect(logic.isButtonHeld(btn.id)).toBe(true);
+    logic.releaseButton(btn.id);
+    expect(logic.isButtonHeld(btn.id)).toBe(false);
+
+    // fitToView fallback vs registered handler + 'f' shortcut
+    logic.setZoomPercent(200);
+    logic.fitToView();
+    expect(logic.preferences.zoomPercent).toBe(100);
+
+    const fitSpy = vi.fn();
+    const unregisterFit = logic.registerFitHandler(fitSpy);
+    const fRes = logic.handleKeyDown({ key: 'f' });
+    expect(fRes).toEqual({ handled: true, preventDefault: true });
+    expect(fitSpy).toHaveBeenCalledTimes(1);
+    unregisterFit();
+    logic.setZoomPercent(150);
+    logic.fitToView();
+    expect(logic.preferences.zoomPercent).toBe(100);
+  });
+
+  it('implements Mode A2 read-only subcircuit peek stack, Esc pop, mutation guards, and WorkspaceStore parity', async () => {
+    const pt = (x: number, y: number) => ({ x: asGridX(x), y: asGridY(y) });
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    // Build and package a Custom IC with an internal T-junction
+    const pIn = logic.placeComponent('port_input', { x: 0, y: 0 }, { label: 'A' }); // out at (2, 1)
+    const gate = logic.placeComponent('gate_not', { x: 4, y: 0 }); // in at (4, 1), out at (7, 1)
+    const pOut = logic.placeComponent('port_output', { x: 9, y: 0 }, { label: 'Y' }); // in at (9, 1)
+    expect(pIn && gate && pOut).toBeTruthy();
+    if (!pIn || !gate || !pOut) return;
+
+    logic.commitWireRoute([pt(2, 1), pt(4, 1)]);
+    logic.commitWireRoute([pt(7, 1), pt(9, 1)]);
+    logic.commitWireRoute([pt(8, 1), pt(8, 3)]);
+    logic.openPackageIcModal();
+    logic.setPackageIcName('InvPeek');
+    expect(logic.confirmPackageIc()).toBe(true);
+    const icDef = logic.activeProject.customIcs[0];
+    expect(icDef).toBeDefined();
+    if (!icDef) return;
+
+    // Package a second IC containing the first IC so we can test nested peek depth 2
+    logic.selectComponents(
+      logic.activeProject.schematic.components.map((c) => c.id),
+      logic.activeProject.schematic.wires.map((w) => w.id),
+    );
+    logic.deleteSelected();
+    const placedA = logic.placeComponent(icDef.typeId, { x: 2, y: 2 });
+    const pIn2 = logic.placeComponent('port_input', { x: 0, y: 0 }, { label: 'X' });
+    const pOut2 = logic.placeComponent('port_output', { x: 10, y: 0 }, { label: 'Z' });
+    expect(placedA && pIn2 && pOut2).toBeTruthy();
+    logic.openPackageIcModal();
+    logic.setPackageIcName('OuterPeek');
+    expect(logic.confirmPackageIc()).toBe(true);
+    const outerDef = logic.activeProject.customIcs.find((c) => c.name === 'OuterPeek');
+    expect(outerDef).toBeDefined();
+    if (!outerDef) return;
+
+    const btn = logic.placeComponent('io_button', { x: 14, y: 2 });
+    expect(btn).not.toBeNull();
+    if (!btn) return;
+    logic.pressButton(btn.id);
+    logic.armPlacement('gate_and');
+    logic.setToolMode('wire');
+
+    const revCountBeforePeek = logic.activeProject.schematic.components.length;
+    expect(logic.selectedComponentIds).toEqual([btn.id]);
+    logic.enterIcPeek(outerDef.typeId);
+    expect(logic.peekIcStack).toEqual([outerDef.typeId]);
+    expect(logic.activePeekIc?.typeId).toBe(outerDef.typeId);
+    expect(logic.selectedComponentIds).toEqual([]);
+    expect(logic.selectedWireIds).toEqual([]);
+    expect(logic.inspectorMode).toBe('empty');
+    expect(logic.armedComponentTypeId).toBeNull();
+    expect(logic.toolMode).toBe('select');
+    expect(logic.isButtonHeld(btn.id)).toBe(false);
+
+    // Push nested IC onto peek stack -> verifies T-junction calculation on inner schematic
+    logic.enterIcPeek(icDef.typeId);
+    expect(logic.peekIcStack).toEqual([outerDef.typeId, icDef.typeId]);
+    expect(logic.activePeekIc?.typeId).toBe(icDef.typeId);
+    expect(logic.activePeekJunctionPoints).toHaveLength(1);
+    expect(logic.activePeekJunctionPoints[0]).toMatchObject({ x: 8, y: 1 });
+
+    // Read-only guards block all schematic mutations, selection, package modal, and editing shortcuts
+    logic.openPackageIcModal();
+    expect(logic.activeModal).toBe('none');
+    logic.selectComponent(btn.id);
+    expect(logic.selectedComponentIds).toEqual([]);
+    expect(logic.placeComponent('gate_and', { x: 20, y: 20 })).toBeNull();
+    logic.moveComponentsWithRubberBand([btn.id], 2, 2);
+    logic.rotateSelectedOrGhost(90);
+    expect(logic.duplicateSelected()).toEqual([]);
+    logic.deleteSelected();
+    logic.renameProject('Blocked During Peek');
+    expect(logic.undo()).toBe(false);
+    expect(logic.redo()).toBe(false);
+    expect(logic.confirmPackageIc()).toBe(false);
+    logic.pressButton(btn.id);
+    expect(logic.isButtonHeld(btn.id)).toBe(false);
+    expect(logic.activeProject.schematic.components).toHaveLength(revCountBeforePeek);
+    expect(logic.activeProject.title).not.toBe('Blocked During Peek');
+
+    expect(logic.handleKeyDown({ key: 'w' })).toEqual({ handled: false, preventDefault: false });
+    expect(logic.handleKeyDown({ key: 'r' })).toEqual({ handled: false, preventDefault: false });
+    expect(logic.handleKeyDown({ key: 'Delete' })).toEqual({
+      handled: false,
+      preventDefault: false,
+    });
+    expect(logic.handleKeyDown({ key: 'z', ctrlKey: true })).toEqual({
+      handled: false,
+      preventDefault: false,
+    });
+    expect(logic.toolMode).toBe('select');
+
+    // Escape pops one level; exitAllIcPeek clears remaining stack
+    expect(logic.handleKeyDown({ key: 'Escape' })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.peekIcStack).toEqual([outerDef.typeId]);
+    logic.enterIcPeek(icDef.typeId);
+    logic.exitAllIcPeek();
+    expect(logic.peekIcStack).toEqual([]);
+    expect(logic.activePeekIc).toBeNull();
+    expect(logic.activePeekJunctionPoints).toEqual([]);
+
+    // WorkspaceStore wrapper exposes all M3 properties and methods
+    const store = createWorkspaceStore({
+      autoStartPolling: false,
+      simClient: new SimulationClient({
+        strictIsolation: false,
+        initialMaxNodes: 64,
+        ringCapacity: 64,
+      }),
+    });
+    try {
+      await store.init();
+      const s1 = store.placeComponent('io_switch', { x: 0, y: 0 });
+      const l1 = store.placeComponent('io_led', { x: 4, y: 0 });
+      expect(s1 && l1).toBeTruthy();
+      if (!s1 || !l1) return;
+      store.commitWireRoute([pt(2, 1), pt(4, 1)]);
+      expect(store.lastValidWireNodes.size).toBe(1);
+      expect(store.lastValidJunctionPoints).toEqual([]);
+      store.moveComponentsWithRubberBand([l1.id], 2, 0);
+      expect(store.project.schematic.components.find((c) => c.id === l1.id)?.x).toBe(6);
+      const wireId = store.project.schematic.wires[0]?.id;
+      if (wireId) {
+        store.selectWire(wireId);
+        expect(store.selectedWireIds).toEqual([wireId]);
+      }
+      store.toggleSwitch(s1.id);
+      expect(store.getPendingSwitchLevel(s1.id)).toBeUndefined();
+      const b1 = store.placeComponent('io_button', { x: 0, y: 4 });
+      if (b1) {
+        store.pressButton(b1.id);
+        expect(store.isButtonHeld(b1.id)).toBe(true);
+        store.releaseButton(b1.id);
+        expect(store.isButtonHeld(b1.id)).toBe(false);
+      }
+      const storeFitSpy = vi.fn();
+      const unregStoreFit = store.registerFitHandler(storeFitSpy);
+      store.fitToView();
+      expect(storeFitSpy).toHaveBeenCalledTimes(1);
+      unregStoreFit();
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('wires SchematicViewport to PixiCanvas and PropertyInspector Mode A2/A3 without breaking E2E invariants', () => {
+    expect(schematicViewportSvelteRaw).toContain("import PixiCanvas from './PixiCanvas.svelte';");
+    expect(schematicViewportSvelteRaw).toContain('<PixiCanvas {workspace} />');
+    expect(schematicViewportSvelteRaw).not.toContain('CanvasPlaceholderList');
+    expect(schematicViewportSvelteRaw).toContain('workspace.fitToView()');
+    expect(schematicViewportSvelteRaw).toContain('workspace.exitIcPeek()');
+    expect(schematicViewportSvelteRaw).toContain('workspace.exitAllIcPeek()');
+
+    expect(pixiCanvasSvelteRaw).toContain('new PixiSchematicRenderer(');
+    expect(pixiCanvasSvelteRaw).toContain('workspace.registerFrameHook(');
+    expect(pixiCanvasSvelteRaw).toContain('workspace.registerFitHandler(');
+    expect(pixiCanvasSvelteRaw).toContain('renderer.updateLiveSignals(');
+    expect(pixiCanvasSvelteRaw).toContain('readOnly: true');
+
+    expect(propertyInspectorSvelteRaw).toContain('Inspect Internal Circuit');
+    expect(propertyInspectorSvelteRaw).toContain('workspace.enterIcPeek(selectedComp.typeId)');
+    expect(propertyInspectorSvelteRaw).toContain('on the canvas to toggle live.');
+    expect(propertyInspectorSvelteRaw).toContain(
+      'disabled={totalSelectedCount === 0 || workspace.activePeekIc !== null}',
+    );
+    expect(propertyInspectorSvelteRaw).toContain('disabled={workspace.activePeekIc !== null}');
+    expect(topBarSvelteRaw).toContain(
+      'disabled={!workspace.canUndo || workspace.activePeekIc !== null}',
+    );
+    expect(topBarSvelteRaw).toContain(
+      'disabled={!workspace.canRedo || workspace.activePeekIc !== null}',
+    );
+    expect(partsPaletteSvelteRaw).toContain('disabled={workspace.activePeekIc !== null}');
+  });
+
+  it('does not pollute undo history or isDirty on no-op commitWireRoute or nonexistent-ID moveComponentsWithRubberBand', async () => {
+    const pt = (x: number, y: number) => ({ x: asGridX(x), y: asGridY(y) });
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    logic.placeComponent('io_switch', { x: 0, y: 0 });
+    logic.placeComponent('io_led', { x: 6, y: 0 });
+    logic.commitWireRoute([pt(2, 1), pt(6, 1)]);
+    expect(await logic.saveActiveProject()).toBe(true);
+    expect(logic.isDirty).toBe(false);
+
+    const genBefore = logic.netlistGeneration;
+    // Duplicate / identical wire route over existing segment is a no-op
+    logic.commitWireRoute([pt(2, 1), pt(6, 1)]);
+    expect(logic.isDirty).toBe(false);
+    expect(logic.netlistGeneration).toBe(genBefore);
+
+    // Subsegment completely overlapped by existing wire is also a no-op
+    logic.commitWireRoute([pt(3, 1), pt(5, 1)]);
+    expect(logic.isDirty).toBe(false);
+    expect(logic.netlistGeneration).toBe(genBefore);
+
+    // Moving nonexistent component IDs with rubber-band is a no-op
+    logic.moveComponentsWithRubberBand([asComponentId(99999)], 2, 0);
+    expect(logic.isDirty).toBe(false);
+    expect(logic.netlistGeneration).toBe(genBefore);
+
+    // Undo after no-op calls reverts the saved wire route, not a phantom no-op entry
+    const wireCountBeforeUndo = logic.activeProject.schematic.wires.length;
+    expect(logic.undo()).toBe(true);
+    expect(logic.activeProject.schematic.wires.length).toBeLessThan(wireCountBeforeUndo);
   });
 });

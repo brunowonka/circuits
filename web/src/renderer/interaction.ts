@@ -1,0 +1,1141 @@
+import {
+  type ComponentId,
+  type ComponentTypeId,
+  type CustomIcRegistry,
+  type GridPoint,
+  type GridX,
+  type GridY,
+  type OrientationPreference,
+  type RotationDeg,
+  type RubberBandPlan,
+  type SchematicDocument,
+  type WireId,
+  asGridX,
+  asGridY,
+  asWireId,
+  buildManhattanPath,
+  computeRubberBandPlan,
+  getComponentDescriptor,
+} from '../core';
+import {
+  type CameraState,
+  type ViewportSize,
+  type WorldRect,
+  clampZoom,
+  computeWheelNextZoomPercent,
+  percentToZoom,
+  screenToWorld,
+  zoomAtPoint,
+  zoomToPercent,
+} from './camera';
+import {
+  type WireSnapTarget,
+  getRotatedFootprint,
+  hitTestCanvasPoint,
+  marqueeSelect,
+  normalizeWorldRect,
+  resolveWireSnapTarget,
+} from './hitTest';
+import { UNIT_PX } from './theme';
+
+export const DRAG_THRESHOLD_SCREEN_PX = 4 as const;
+
+const BUTTON_LEFT = 0;
+const BUTTON_MIDDLE = 1;
+const BUTTON_RIGHT = 2;
+
+export type RendererToolMode = 'select' | 'wire' | 'pan';
+
+export type InteractionMode =
+  | 'idle'
+  | 'panning'
+  | 'marquee'
+  | 'dragging-components'
+  | 'wiring'
+  | 'pressing-button'
+  | 'placing-ghost';
+
+export type InteractionCursor = 'default' | 'pointer' | 'grab' | 'grabbing' | 'crosshair' | 'move';
+
+export interface InteractionContext {
+  readonly schematic: SchematicDocument;
+  readonly customIcs?: CustomIcRegistry;
+  readonly toolMode: RendererToolMode;
+  readonly armedComponentTypeId: ComponentTypeId | null;
+  readonly ghostRotation: RotationDeg;
+  readonly selectedComponentIds: readonly ComponentId[];
+  readonly selectedWireIds: readonly WireId[];
+  readonly snapToGrid: boolean;
+  readonly readOnly: boolean;
+  readonly camera: CameraState;
+  readonly viewport: ViewportSize;
+}
+
+export interface PointerInputEvent {
+  readonly pointerId: number;
+  readonly button: number;
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly shiftKey?: boolean;
+  readonly ctrlKey?: boolean;
+  readonly metaKey?: boolean;
+  readonly detail?: number;
+}
+
+export interface WheelInputEvent {
+  readonly screenX: number;
+  readonly screenY: number;
+  readonly deltaY: number;
+}
+
+export interface KeyInputEvent {
+  readonly key: string;
+  readonly code?: string;
+}
+
+export type InteractionEffect =
+  | { readonly type: 'camera-changed'; readonly camera: CameraState }
+  | {
+      readonly type: 'zoom-percent-changed';
+      readonly zoomPercent: number;
+      readonly camera: CameraState;
+    }
+  | {
+      readonly type: 'select';
+      readonly componentIds: readonly ComponentId[];
+      readonly wireIds: readonly WireId[];
+    }
+  | { readonly type: 'clear-selection' }
+  | {
+      readonly type: 'place-component';
+      readonly typeId: ComponentTypeId;
+      readonly x: GridX;
+      readonly y: GridY;
+      readonly rotation: RotationDeg;
+    }
+  | { readonly type: 'cancel-armed-placement' }
+  | {
+      readonly type: 'move-components-rubberband';
+      readonly componentIds: readonly ComponentId[];
+      readonly dx: number;
+      readonly dy: number;
+    }
+  | { readonly type: 'commit-wire-route'; readonly points: readonly GridPoint[] }
+  | { readonly type: 'press-button'; readonly componentId: ComponentId }
+  | { readonly type: 'release-button'; readonly componentId: ComponentId }
+  | { readonly type: 'toggle-switch'; readonly componentId: ComponentId };
+
+export interface InteractionHoverState {
+  readonly kind: 'none' | 'component' | 'pin' | 'wire' | 'inner-actuator';
+  readonly componentId?: ComponentId;
+  readonly wireId?: WireId;
+  readonly pinName?: string;
+  readonly pinWorldX?: number;
+  readonly pinWorldY?: number;
+}
+
+export interface DragPreviewState {
+  readonly componentIds: readonly ComponentId[];
+  readonly visualOffsetX: number;
+  readonly visualOffsetY: number;
+  readonly landingGridDx: number;
+  readonly landingGridDy: number;
+  readonly showLandingOutline: boolean;
+  readonly rubberBandPlan: RubberBandPlan | null;
+}
+
+export interface WiringPreviewState {
+  readonly start: GridPoint;
+  readonly currentEnd: GridPoint;
+  readonly waypoints: readonly GridPoint[];
+  readonly previewPoints: readonly GridPoint[];
+  readonly snapTarget: WireSnapTarget;
+  readonly orientation: OrientationPreference;
+}
+
+export interface GhostPreviewState {
+  readonly typeId: ComponentTypeId;
+  readonly rotation: RotationDeg;
+  readonly visualWorldX: number;
+  readonly visualWorldY: number;
+  readonly landingGridX: GridX;
+  readonly landingGridY: GridY;
+  readonly showLandingOutline: boolean;
+}
+
+export interface InteractionSnapshot {
+  readonly mode: InteractionMode;
+  readonly cursor: InteractionCursor;
+  readonly hover: InteractionHoverState;
+  readonly marqueeRect: WorldRect | null;
+  readonly dragPreview: DragPreviewState | null;
+  readonly wiringPreview: WiringPreviewState | null;
+  readonly ghostPreview: GhostPreviewState | null;
+}
+
+interface InternalPanState {
+  readonly pointerId: number;
+  readonly button: number;
+  readonly lastScreenX: number;
+  readonly lastScreenY: number;
+}
+
+interface InternalMarqueeState {
+  readonly pointerId: number;
+  readonly startScreenX: number;
+  readonly startScreenY: number;
+  readonly startWorldX: number;
+  readonly startWorldY: number;
+  readonly currentWorldX: number;
+  readonly currentWorldY: number;
+  readonly thresholdExceeded: boolean;
+  readonly additive: boolean;
+}
+
+interface InternalDragState {
+  readonly pointerId: number;
+  readonly componentIds: readonly ComponentId[];
+  readonly startScreenX: number;
+  readonly startScreenY: number;
+  readonly startWorldX: number;
+  readonly startWorldY: number;
+  readonly thresholdExceeded: boolean;
+  readonly pendingAdditiveDeselectId: ComponentId | null;
+  readonly visualOffsetX: number;
+  readonly visualOffsetY: number;
+  readonly gridDx: number;
+  readonly gridDy: number;
+  readonly lastPlanDx: number;
+  readonly lastPlanDy: number;
+  readonly rubberBandPlan: RubberBandPlan | null;
+}
+
+interface InternalWiringState {
+  readonly start: GridPoint;
+  readonly currentEnd: GridPoint;
+  readonly waypoints: readonly GridPoint[];
+  readonly orientation: OrientationPreference;
+  readonly snapTarget: WireSnapTarget;
+  readonly activePointerId: number | null;
+  readonly pressStartScreenX: number;
+  readonly pressStartScreenY: number;
+  readonly dragMovedBeyondThreshold: boolean;
+}
+
+export interface CanvasInteractionController {
+  updateContext(nextCtx: InteractionContext): InteractionEffect[];
+  handlePointerDown(ev: PointerInputEvent): InteractionEffect[];
+  handlePointerMove(ev: PointerInputEvent): InteractionEffect[];
+  handlePointerUp(ev: PointerInputEvent, outside?: boolean): InteractionEffect[];
+  handlePointerCancel(ev: PointerInputEvent): InteractionEffect[];
+  handleWheel(ev: WheelInputEvent): InteractionEffect[];
+  handleKeyDown(ev: KeyInputEvent): InteractionEffect[];
+  toggleWiringOrientation(): InteractionSnapshot;
+  handleWindowBlur(): InteractionEffect[];
+  dispose(): InteractionEffect[];
+  getSnapshot(): InteractionSnapshot;
+}
+
+const NO_HOVER: InteractionHoverState = { kind: 'none' };
+
+function samePoint(a: GridPoint, b: GridPoint): boolean {
+  return a.x === b.x && a.y === b.y;
+}
+
+function normalizeZero(n: number): number {
+  return n === 0 ? 0 : n;
+}
+
+export function createCanvasInteractionController(
+  initialContext: InteractionContext,
+): CanvasInteractionController {
+  let ctx: InteractionContext = initialContext;
+  let panState: InternalPanState | null = null;
+  let marqueeState: InternalMarqueeState | null = null;
+  let dragState: InternalDragState | null = null;
+  let wiringState: InternalWiringState | null = null;
+  let suspendedWiringState: InternalWiringState | null = null;
+  let pressingButton: { readonly pointerId: number; readonly componentId: ComponentId } | null =
+    null;
+  let swallowedPointerId: number | null = null;
+  let preferredOrientation: OrientationPreference = 'horizontal-first';
+  let hoverState: InteractionHoverState = NO_HOVER;
+  let lastPointerScreen: { readonly x: number; readonly y: number } | null = null;
+
+  const buildRubberBandPreview = (
+    componentIds: readonly ComponentId[],
+    dx: number,
+    dy: number,
+  ): RubberBandPlan | null => {
+    if (dx === 0 && dy === 0) {
+      return null;
+    }
+    let counter = 0;
+    return computeRubberBandPlan(ctx.schematic, componentIds, dx, dy, ctx.customIcs, () => {
+      counter += 1;
+      return asWireId(`__rb_preview_${counter}`);
+    });
+  };
+
+  const computeGhostPreview = (): GhostPreviewState | null => {
+    if (
+      ctx.readOnly ||
+      ctx.armedComponentTypeId === null ||
+      ctx.toolMode === 'pan' ||
+      panState !== null ||
+      lastPointerScreen === null
+    ) {
+      return null;
+    }
+    const world = screenToWorld(lastPointerScreen.x, lastPointerScreen.y, ctx.camera);
+    const desc = getComponentDescriptor(ctx.armedComponentTypeId, ctx.customIcs);
+    const fp = getRotatedFootprint(desc ?? { gridWidth: 2, gridHeight: 2 }, ctx.ghostRotation);
+    // Align component center or top-left cleanly so landing grid matches Math.round
+    const rawGridX = world.x / UNIT_PX - fp.gridWidth / 2;
+    const rawGridY = world.y / UNIT_PX - fp.gridHeight / 2;
+    const landingGridX = asGridX(Math.round(rawGridX));
+    const landingGridY = asGridY(Math.round(rawGridY));
+
+    return {
+      typeId: ctx.armedComponentTypeId,
+      rotation: ctx.ghostRotation,
+      visualWorldX: ctx.snapToGrid ? landingGridX * UNIT_PX : rawGridX * UNIT_PX,
+      visualWorldY: ctx.snapToGrid ? landingGridY * UNIT_PX : rawGridY * UNIT_PX,
+      landingGridX,
+      landingGridY,
+      showLandingOutline: !ctx.snapToGrid,
+    };
+  };
+
+  const releaseActiveButtonIfAny = (effects: InteractionEffect[]): void => {
+    if (pressingButton !== null) {
+      const id = pressingButton.componentId;
+      pressingButton = null;
+      effects.push({ type: 'release-button', componentId: id });
+    }
+  };
+
+  const updateHoverAtScreen = (screenX: number, screenY: number): void => {
+    if (ctx.readOnly || ctx.toolMode === 'pan' || panState !== null) {
+      hoverState = NO_HOVER;
+      return;
+    }
+    const world = screenToWorld(screenX, screenY, ctx.camera);
+    if (ctx.toolMode === 'wire' && ctx.armedComponentTypeId === null) {
+      const snap = resolveWireSnapTarget(
+        world.x,
+        world.y,
+        ctx.schematic,
+        ctx.camera.zoom,
+        ctx.customIcs,
+      );
+      if (snap.kind === 'pin') {
+        hoverState = {
+          kind: 'pin',
+          componentId: snap.componentId,
+          pinName: snap.pinName,
+          pinWorldX: snap.worldX,
+          pinWorldY: snap.worldY,
+        };
+      } else if (snap.kind === 'wire') {
+        hoverState = { kind: 'wire', wireId: snap.wireId };
+      } else {
+        hoverState = NO_HOVER;
+      }
+      return;
+    }
+
+    if (ctx.armedComponentTypeId !== null) {
+      hoverState = NO_HOVER;
+      return;
+    }
+
+    const hit = hitTestCanvasPoint(world.x, world.y, ctx.schematic, ctx.camera.zoom, ctx.customIcs);
+    if (hit === null) {
+      hoverState = NO_HOVER;
+    } else if (hit.kind === 'inner-actuator') {
+      hoverState = { kind: 'inner-actuator', componentId: hit.component.id };
+    } else if (hit.kind === 'pin') {
+      hoverState = {
+        kind: 'pin',
+        componentId: hit.component.id,
+        pinName: hit.pin.name,
+        pinWorldX: hit.worldX,
+        pinWorldY: hit.worldY,
+      };
+    } else if (hit.kind === 'component') {
+      hoverState = { kind: 'component', componentId: hit.component.id };
+    } else {
+      hoverState = { kind: 'wire', wireId: hit.wire.id };
+    }
+  };
+
+  const getCursor = (mode: InteractionMode): InteractionCursor => {
+    if (mode === 'panning') return 'grabbing';
+    if (ctx.readOnly || ctx.toolMode === 'pan') return 'grab';
+    if (mode === 'dragging-components') return 'move';
+    if (mode === 'wiring' || mode === 'placing-ghost' || ctx.toolMode === 'wire') {
+      return 'crosshair';
+    }
+    if (hoverState.kind === 'inner-actuator' || hoverState.kind === 'wire') {
+      return 'pointer';
+    }
+    if (hoverState.kind === 'component' || hoverState.kind === 'pin') {
+      return 'move';
+    }
+    return 'default';
+  };
+
+  const getSnapshot = (): InteractionSnapshot => {
+    let mode: InteractionMode = 'idle';
+    if (panState !== null) {
+      mode = 'panning';
+    } else if (pressingButton !== null) {
+      mode = 'pressing-button';
+    } else if (dragState !== null) {
+      mode = 'dragging-components';
+    } else if (marqueeState !== null) {
+      mode = 'marquee';
+    } else if (wiringState !== null) {
+      mode = 'wiring';
+    } else if (!ctx.readOnly && ctx.toolMode !== 'pan' && ctx.armedComponentTypeId !== null) {
+      mode = 'placing-ghost';
+    }
+
+    const marqueeRect = marqueeState?.thresholdExceeded
+      ? normalizeWorldRect({
+          minX: marqueeState.startWorldX,
+          minY: marqueeState.startWorldY,
+          maxX: marqueeState.currentWorldX,
+          maxY: marqueeState.currentWorldY,
+        })
+      : null;
+
+    const dragPreview: DragPreviewState | null = dragState?.thresholdExceeded
+      ? {
+          componentIds: dragState.componentIds,
+          visualOffsetX: dragState.visualOffsetX,
+          visualOffsetY: dragState.visualOffsetY,
+          landingGridDx: dragState.gridDx,
+          landingGridDy: dragState.gridDy,
+          showLandingOutline: !ctx.snapToGrid,
+          rubberBandPlan: dragState.rubberBandPlan,
+        }
+      : null;
+
+    const wiringPreview: WiringPreviewState | null =
+      wiringState !== null
+        ? {
+            start: wiringState.start,
+            currentEnd: wiringState.currentEnd,
+            waypoints: wiringState.waypoints,
+            previewPoints: buildManhattanPath(
+              wiringState.start,
+              wiringState.currentEnd,
+              wiringState.waypoints,
+              wiringState.orientation,
+            ),
+            snapTarget: wiringState.snapTarget,
+            orientation: wiringState.orientation,
+          }
+        : null;
+
+    return {
+      mode,
+      cursor: getCursor(mode),
+      hover: hoverState,
+      marqueeRect,
+      dragPreview,
+      wiringPreview,
+      ghostPreview: mode === 'placing-ghost' ? computeGhostPreview() : null,
+    };
+  };
+
+  const commitWiringRoute = (w: InternalWiringState, effects: InteractionEffect[]): void => {
+    const points = buildManhattanPath(w.start, w.currentEnd, w.waypoints, w.orientation);
+    if (points.length >= 2) {
+      effects.push({ type: 'commit-wire-route', points });
+    }
+    wiringState = null;
+    suspendedWiringState = null;
+  };
+
+  return {
+    updateContext(nextCtx: InteractionContext): InteractionEffect[] {
+      const effects: InteractionEffect[] = [];
+      ctx = nextCtx;
+
+      if (pressingButton !== null) {
+        const stillExists =
+          !nextCtx.readOnly &&
+          nextCtx.schematic.components.some((c) => c.id === pressingButton?.componentId);
+        if (!stillExists) {
+          releaseActiveButtonIfAny(effects);
+        }
+      }
+
+      if (nextCtx.readOnly) {
+        marqueeState = null;
+        dragState = null;
+        wiringState = null;
+        suspendedWiringState = null;
+        swallowedPointerId = null;
+        hoverState = NO_HOVER;
+        return effects;
+      }
+
+      if (nextCtx.armedComponentTypeId !== null) {
+        wiringState = null;
+        suspendedWiringState = null;
+      }
+
+      if (nextCtx.toolMode === 'pan') {
+        if (wiringState !== null && suspendedWiringState === null) {
+          suspendedWiringState = wiringState;
+          wiringState = null;
+        }
+      } else if (nextCtx.toolMode === 'wire') {
+        if (wiringState === null && suspendedWiringState !== null && panState === null) {
+          wiringState = suspendedWiringState;
+          suspendedWiringState = null;
+        }
+      } else {
+        // toolMode === 'select'
+        wiringState = null;
+        suspendedWiringState = null;
+      }
+
+      return effects;
+    },
+
+    handlePointerDown(ev: PointerInputEvent): InteractionEffect[] {
+      const effects: InteractionEffect[] = [];
+      lastPointerScreen = { x: ev.screenX, y: ev.screenY };
+
+      // Middle mouse button always pans in any mode, preserving suspended wiring
+      if (ev.button === BUTTON_MIDDLE) {
+        if (wiringState !== null && suspendedWiringState === null) {
+          suspendedWiringState = wiringState;
+          wiringState = null;
+        }
+        panState = {
+          pointerId: ev.pointerId,
+          button: ev.button,
+          lastScreenX: ev.screenX,
+          lastScreenY: ev.screenY,
+        };
+        return effects;
+      }
+
+      // Right click cancels active/suspended wiring, armed placement, drag, or marquee
+      if (ev.button === BUTTON_RIGHT) {
+        if (wiringState !== null || suspendedWiringState !== null) {
+          wiringState = null;
+          suspendedWiringState = null;
+          return effects;
+        }
+        if (dragState !== null || marqueeState !== null) {
+          dragState = null;
+          marqueeState = null;
+          return effects;
+        }
+        if (!ctx.readOnly && ctx.armedComponentTypeId !== null) {
+          effects.push({ type: 'cancel-armed-placement' });
+          return effects;
+        }
+        return effects;
+      }
+
+      if (ev.button !== BUTTON_LEFT) {
+        return effects;
+      }
+
+      if (panState !== null) {
+        return effects;
+      }
+
+      // ReadOnly Mode A2 or Pan tool (including Space-pan) -> left-drag pans
+      if (ctx.readOnly || ctx.toolMode === 'pan') {
+        panState = {
+          pointerId: ev.pointerId,
+          button: ev.button,
+          lastScreenX: ev.screenX,
+          lastScreenY: ev.screenY,
+        };
+        return effects;
+      }
+
+      // Ghost placement mode
+      if (ctx.armedComponentTypeId !== null) {
+        const ghost = computeGhostPreview();
+        if (ghost !== null) {
+          effects.push({
+            type: 'place-component',
+            typeId: ghost.typeId,
+            x: ghost.landingGridX,
+            y: ghost.landingGridY,
+            rotation: ghost.rotation,
+          });
+          swallowedPointerId = ev.pointerId;
+        }
+        return effects;
+      }
+
+      const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+
+      // Wire tool mode
+      if (ctx.toolMode === 'wire') {
+        const snap = resolveWireSnapTarget(
+          world.x,
+          world.y,
+          ctx.schematic,
+          ctx.camera.zoom,
+          ctx.customIcs,
+        );
+        if (wiringState === null) {
+          wiringState = {
+            start: snap.gridPoint,
+            currentEnd: snap.gridPoint,
+            waypoints: [],
+            orientation: preferredOrientation,
+            snapTarget: snap,
+            activePointerId: ev.pointerId,
+            pressStartScreenX: ev.screenX,
+            pressStartScreenY: ev.screenY,
+            dragMovedBeyondThreshold: false,
+          };
+        } else {
+          wiringState = {
+            ...wiringState,
+            currentEnd: snap.gridPoint,
+            snapTarget: snap,
+            activePointerId: ev.pointerId,
+            pressStartScreenX: ev.screenX,
+            pressStartScreenY: ev.screenY,
+            dragMovedBeyondThreshold: false,
+          };
+        }
+        return effects;
+      }
+
+      // Select tool mode: hybrid hit-testing (inner-actuator > pin > component > wire)
+      const hit = hitTestCanvasPoint(
+        world.x,
+        world.y,
+        ctx.schematic,
+        ctx.camera.zoom,
+        ctx.customIcs,
+      );
+
+      if (hit === null) {
+        marqueeState = {
+          pointerId: ev.pointerId,
+          startScreenX: ev.screenX,
+          startScreenY: ev.screenY,
+          startWorldX: world.x,
+          startWorldY: world.y,
+          currentWorldX: world.x,
+          currentWorldY: world.y,
+          thresholdExceeded: false,
+          additive: Boolean(ev.shiftKey || ev.ctrlKey || ev.metaKey),
+        };
+        return effects;
+      }
+
+      if (hit.kind === 'inner-actuator') {
+        if (hit.component.typeId === 'io_button') {
+          pressingButton = {
+            pointerId: ev.pointerId,
+            componentId: hit.component.id,
+          };
+          effects.push({ type: 'press-button', componentId: hit.component.id });
+        } else if (hit.component.typeId === 'io_switch') {
+          swallowedPointerId = ev.pointerId;
+          effects.push({ type: 'toggle-switch', componentId: hit.component.id });
+        }
+        return effects;
+      }
+
+      if (hit.kind === 'wire') {
+        swallowedPointerId = ev.pointerId;
+        const additive = Boolean(ev.shiftKey || ev.ctrlKey || ev.metaKey);
+        if (additive) {
+          const exists = ctx.selectedWireIds.includes(hit.wire.id);
+          const nextWireIds = exists
+            ? ctx.selectedWireIds.filter((id) => id !== hit.wire.id)
+            : [...ctx.selectedWireIds, hit.wire.id];
+          effects.push({
+            type: 'select',
+            componentIds: ctx.selectedComponentIds,
+            wireIds: nextWireIds,
+          });
+        } else {
+          effects.push({
+            type: 'select',
+            componentIds: [],
+            wireIds: [hit.wire.id],
+          });
+        }
+        return effects;
+      }
+
+      // pin or component -> select & begin component drag
+      const clickedId = hit.component.id;
+      const additive = Boolean(ev.shiftKey || ev.ctrlKey || ev.metaKey);
+      const alreadySelected = ctx.selectedComponentIds.includes(clickedId);
+      let activeDragIds: readonly ComponentId[];
+      let pendingAdditiveDeselectId: ComponentId | null = null;
+
+      if (alreadySelected) {
+        activeDragIds = ctx.selectedComponentIds;
+        if (additive) {
+          pendingAdditiveDeselectId = clickedId;
+        }
+      } else if (additive) {
+        const nextCompIds = [...ctx.selectedComponentIds, clickedId];
+        activeDragIds = nextCompIds;
+        effects.push({
+          type: 'select',
+          componentIds: nextCompIds,
+          wireIds: ctx.selectedWireIds,
+        });
+      } else {
+        activeDragIds = [clickedId];
+        effects.push({
+          type: 'select',
+          componentIds: [clickedId],
+          wireIds: [],
+        });
+      }
+
+      dragState = {
+        pointerId: ev.pointerId,
+        componentIds: activeDragIds,
+        startScreenX: ev.screenX,
+        startScreenY: ev.screenY,
+        startWorldX: world.x,
+        startWorldY: world.y,
+        thresholdExceeded: false,
+        pendingAdditiveDeselectId,
+        visualOffsetX: 0,
+        visualOffsetY: 0,
+        gridDx: 0,
+        gridDy: 0,
+        lastPlanDx: 0,
+        lastPlanDy: 0,
+        rubberBandPlan: null,
+      };
+      return effects;
+    },
+
+    handlePointerMove(ev: PointerInputEvent): InteractionEffect[] {
+      const effects: InteractionEffect[] = [];
+      lastPointerScreen = { x: ev.screenX, y: ev.screenY };
+
+      if (panState !== null && panState.pointerId === ev.pointerId) {
+        const dx = ev.screenX - panState.lastScreenX;
+        const dy = ev.screenY - panState.lastScreenY;
+        panState = {
+          ...panState,
+          lastScreenX: ev.screenX,
+          lastScreenY: ev.screenY,
+        };
+        if (dx !== 0 || dy !== 0) {
+          const nextCam: CameraState = {
+            panX: ctx.camera.panX + dx,
+            panY: ctx.camera.panY + dy,
+            zoom: ctx.camera.zoom,
+          };
+          ctx = { ...ctx, camera: nextCam };
+          effects.push({ type: 'camera-changed', camera: nextCam });
+        }
+        return effects;
+      }
+
+      if (pressingButton !== null || swallowedPointerId === ev.pointerId) {
+        return effects;
+      }
+
+      if (dragState !== null && dragState.pointerId === ev.pointerId) {
+        const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+        const dist = Math.hypot(
+          ev.screenX - dragState.startScreenX,
+          ev.screenY - dragState.startScreenY,
+        );
+        const thresholdExceeded = dragState.thresholdExceeded || dist > DRAG_THRESHOLD_SCREEN_PX;
+
+        if (!thresholdExceeded) {
+          return effects;
+        }
+
+        const rawDxWorld = world.x - dragState.startWorldX;
+        const rawDyWorld = world.y - dragState.startWorldY;
+        const gridDx = normalizeZero(Math.round(rawDxWorld / UNIT_PX));
+        const gridDy = normalizeZero(Math.round(rawDyWorld / UNIT_PX));
+        const visualOffsetX = ctx.snapToGrid ? gridDx * UNIT_PX : rawDxWorld;
+        const visualOffsetY = ctx.snapToGrid ? gridDy * UNIT_PX : rawDyWorld;
+
+        let rubberBandPlan = dragState.rubberBandPlan;
+        let lastPlanDx = dragState.lastPlanDx;
+        let lastPlanDy = dragState.lastPlanDy;
+        if (gridDx !== lastPlanDx || gridDy !== lastPlanDy) {
+          rubberBandPlan = buildRubberBandPreview(dragState.componentIds, gridDx, gridDy);
+          lastPlanDx = gridDx;
+          lastPlanDy = gridDy;
+        }
+
+        dragState = {
+          ...dragState,
+          thresholdExceeded: true,
+          visualOffsetX,
+          visualOffsetY,
+          gridDx,
+          gridDy,
+          lastPlanDx,
+          lastPlanDy,
+          rubberBandPlan,
+        };
+        return effects;
+      }
+
+      if (marqueeState !== null && marqueeState.pointerId === ev.pointerId) {
+        const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+        const dist = Math.hypot(
+          ev.screenX - marqueeState.startScreenX,
+          ev.screenY - marqueeState.startScreenY,
+        );
+        const thresholdExceeded = marqueeState.thresholdExceeded || dist > DRAG_THRESHOLD_SCREEN_PX;
+        marqueeState = {
+          ...marqueeState,
+          currentWorldX: world.x,
+          currentWorldY: world.y,
+          thresholdExceeded,
+        };
+        return effects;
+      }
+
+      if (wiringState !== null) {
+        const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+        const snap = resolveWireSnapTarget(
+          world.x,
+          world.y,
+          ctx.schematic,
+          ctx.camera.zoom,
+          ctx.customIcs,
+        );
+        let dragMovedBeyondThreshold = wiringState.dragMovedBeyondThreshold;
+        if (wiringState.activePointerId === ev.pointerId) {
+          const dist = Math.hypot(
+            ev.screenX - wiringState.pressStartScreenX,
+            ev.screenY - wiringState.pressStartScreenY,
+          );
+          if (dist > DRAG_THRESHOLD_SCREEN_PX) {
+            dragMovedBeyondThreshold = true;
+          }
+        }
+        wiringState = {
+          ...wiringState,
+          currentEnd: snap.gridPoint,
+          snapTarget: snap,
+          dragMovedBeyondThreshold,
+        };
+      }
+
+      updateHoverAtScreen(ev.screenX, ev.screenY);
+      return effects;
+    },
+
+    handlePointerUp(ev: PointerInputEvent, _outside = false): InteractionEffect[] {
+      const effects: InteractionEffect[] = [];
+      lastPointerScreen = { x: ev.screenX, y: ev.screenY };
+
+      if (panState !== null && panState.pointerId === ev.pointerId) {
+        if (panState.button === ev.button) {
+          panState = null;
+          if (
+            suspendedWiringState !== null &&
+            ctx.toolMode === 'wire' &&
+            !ctx.readOnly &&
+            ctx.armedComponentTypeId === null
+          ) {
+            wiringState = suspendedWiringState;
+            suspendedWiringState = null;
+          }
+          updateHoverAtScreen(ev.screenX, ev.screenY);
+          return effects;
+        }
+        if (ev.button !== BUTTON_LEFT) {
+          return effects;
+        }
+      }
+
+      if (
+        panState !== null &&
+        ev.button === BUTTON_LEFT &&
+        suspendedWiringState !== null &&
+        suspendedWiringState.activePointerId === ev.pointerId
+      ) {
+        suspendedWiringState = { ...suspendedWiringState, activePointerId: null };
+      }
+
+      if (pressingButton !== null && pressingButton.pointerId === ev.pointerId) {
+        releaseActiveButtonIfAny(effects);
+        updateHoverAtScreen(ev.screenX, ev.screenY);
+        return effects;
+      }
+
+      if (swallowedPointerId === ev.pointerId) {
+        swallowedPointerId = null;
+        updateHoverAtScreen(ev.screenX, ev.screenY);
+        return effects;
+      }
+
+      if (dragState !== null && dragState.pointerId === ev.pointerId) {
+        const d = dragState;
+        dragState = null;
+        if (d.thresholdExceeded) {
+          if (d.gridDx !== 0 || d.gridDy !== 0) {
+            effects.push({
+              type: 'move-components-rubberband',
+              componentIds: d.componentIds,
+              dx: d.gridDx,
+              dy: d.gridDy,
+            });
+          }
+        } else if (d.pendingAdditiveDeselectId !== null) {
+          const removeId = d.pendingAdditiveDeselectId;
+          effects.push({
+            type: 'select',
+            componentIds: ctx.selectedComponentIds.filter((id) => id !== removeId),
+            wireIds: ctx.selectedWireIds,
+          });
+        }
+        updateHoverAtScreen(ev.screenX, ev.screenY);
+        return effects;
+      }
+
+      if (marqueeState !== null && marqueeState.pointerId === ev.pointerId) {
+        const m = marqueeState;
+        marqueeState = null;
+        if (m.thresholdExceeded) {
+          const rect = normalizeWorldRect({
+            minX: m.startWorldX,
+            minY: m.startWorldY,
+            maxX: m.currentWorldX,
+            maxY: m.currentWorldY,
+          });
+          const hit = marqueeSelect(rect, ctx.schematic, ctx.customIcs);
+          if (m.additive) {
+            const compSet = new Set<ComponentId>(ctx.selectedComponentIds);
+            for (const cid of hit.componentIds) compSet.add(cid);
+            const wireSet = new Set<WireId>(ctx.selectedWireIds);
+            for (const wid of hit.wireIds) wireSet.add(wid);
+            effects.push({
+              type: 'select',
+              componentIds: [...compSet],
+              wireIds: [...wireSet],
+            });
+          } else if (hit.componentIds.length === 0 && hit.wireIds.length === 0) {
+            if (ctx.selectedComponentIds.length > 0 || ctx.selectedWireIds.length > 0) {
+              effects.push({ type: 'clear-selection' });
+            }
+          } else {
+            effects.push({
+              type: 'select',
+              componentIds: hit.componentIds,
+              wireIds: hit.wireIds,
+            });
+          }
+        } else if (!m.additive) {
+          if (ctx.selectedComponentIds.length > 0 || ctx.selectedWireIds.length > 0) {
+            effects.push({ type: 'clear-selection' });
+          }
+        }
+        updateHoverAtScreen(ev.screenX, ev.screenY);
+        return effects;
+      }
+
+      if (
+        panState === null &&
+        wiringState !== null &&
+        wiringState.activePointerId === ev.pointerId
+      ) {
+        const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+        const snap = resolveWireSnapTarget(
+          world.x,
+          world.y,
+          ctx.schematic,
+          ctx.camera.zoom,
+          ctx.customIcs,
+        );
+        const w: InternalWiringState = {
+          ...wiringState,
+          currentEnd: snap.gridPoint,
+          snapTarget: snap,
+          activePointerId: null,
+        };
+        wiringState = w;
+
+        const isPinOrWire = snap.kind === 'pin' || snap.kind === 'wire';
+        const movedFromStart = !samePoint(snap.gridPoint, w.start) || w.waypoints.length > 0;
+
+        if (w.dragMovedBeyondThreshold) {
+          // Click-and-drag release onto a pin or wire commits immediately
+          if (isPinOrWire && movedFromStart) {
+            commitWiringRoute(w, effects);
+          }
+        } else {
+          // Click-by-click
+          if ((ev.detail ?? 1) >= 2 && movedFromStart) {
+            commitWiringRoute(w, effects);
+          } else if (isPinOrWire && movedFromStart) {
+            commitWiringRoute(w, effects);
+          } else if (snap.kind === 'grid') {
+            const lastAnchor = w.waypoints[w.waypoints.length - 1] ?? w.start;
+            if (!samePoint(snap.gridPoint, lastAnchor)) {
+              wiringState = {
+                ...w,
+                waypoints: [...w.waypoints, snap.gridPoint],
+              };
+            }
+          }
+        }
+      }
+
+      updateHoverAtScreen(ev.screenX, ev.screenY);
+      return effects;
+    },
+
+    handlePointerCancel(ev: PointerInputEvent): InteractionEffect[] {
+      const effects: InteractionEffect[] = [];
+      if (panState !== null && panState.pointerId === ev.pointerId) {
+        panState = null;
+        if (
+          suspendedWiringState !== null &&
+          ctx.toolMode === 'wire' &&
+          !ctx.readOnly &&
+          ctx.armedComponentTypeId === null
+        ) {
+          wiringState = { ...suspendedWiringState, activePointerId: null };
+          suspendedWiringState = null;
+        }
+      }
+      if (pressingButton !== null && pressingButton.pointerId === ev.pointerId) {
+        releaseActiveButtonIfAny(effects);
+      }
+      if (swallowedPointerId === ev.pointerId) {
+        swallowedPointerId = null;
+      }
+      if (dragState !== null && dragState.pointerId === ev.pointerId) {
+        dragState = null;
+      }
+      if (marqueeState !== null && marqueeState.pointerId === ev.pointerId) {
+        marqueeState = null;
+      }
+      if (wiringState !== null && wiringState.activePointerId === ev.pointerId) {
+        wiringState = { ...wiringState, activePointerId: null };
+      }
+      return effects;
+    },
+
+    handleWheel(ev: WheelInputEvent): InteractionEffect[] {
+      if (!Number.isFinite(ev.deltaY) || ev.deltaY === 0) {
+        return [];
+      }
+      const prevCam = ctx.camera;
+      const currentPct = zoomToPercent(prevCam.zoom);
+      const nextPct = computeWheelNextZoomPercent(currentPct, ev.deltaY);
+      const nextZoom = clampZoom(percentToZoom(nextPct));
+      const nextCam = zoomAtPoint(prevCam, nextZoom, ev.screenX, ev.screenY);
+      if (nextPct === currentPct && nextCam === prevCam) {
+        return [];
+      }
+      ctx = { ...ctx, camera: nextCam };
+      if (nextPct !== currentPct) {
+        return [
+          {
+            type: 'zoom-percent-changed',
+            zoomPercent: nextPct,
+            camera: nextCam,
+          },
+        ];
+      }
+      return [
+        {
+          type: 'camera-changed',
+          camera: nextCam,
+        },
+      ];
+    },
+
+    handleKeyDown(ev: KeyInputEvent): InteractionEffect[] {
+      const effects: InteractionEffect[] = [];
+      // Note: Space is strictly bound to Pan in WorkspaceLogic, never wire orientation!
+      if (ev.key === 'Escape') {
+        if (wiringState !== null || suspendedWiringState !== null) {
+          wiringState = null;
+          suspendedWiringState = null;
+          return effects;
+        }
+        if (dragState !== null || marqueeState !== null) {
+          dragState = null;
+          marqueeState = null;
+          return effects;
+        }
+        if (ctx.armedComponentTypeId !== null) {
+          effects.push({ type: 'cancel-armed-placement' });
+          return effects;
+        }
+      }
+      return effects;
+    },
+
+    toggleWiringOrientation(): InteractionSnapshot {
+      preferredOrientation =
+        preferredOrientation === 'horizontal-first' ? 'vertical-first' : 'horizontal-first';
+      if (wiringState !== null) {
+        wiringState = {
+          ...wiringState,
+          orientation: preferredOrientation,
+        };
+      }
+      return getSnapshot();
+    },
+
+    handleWindowBlur(): InteractionEffect[] {
+      const effects: InteractionEffect[] = [];
+      releaseActiveButtonIfAny(effects);
+      panState = null;
+      marqueeState = null;
+      dragState = null;
+      swallowedPointerId = null;
+      if (wiringState !== null) {
+        wiringState = { ...wiringState, activePointerId: null };
+        suspendedWiringState = null;
+      } else if (suspendedWiringState !== null) {
+        if (ctx.toolMode === 'wire' && !ctx.readOnly && ctx.armedComponentTypeId === null) {
+          wiringState = { ...suspendedWiringState, activePointerId: null };
+          suspendedWiringState = null;
+        } else {
+          suspendedWiringState = { ...suspendedWiringState, activePointerId: null };
+        }
+      }
+      return effects;
+    },
+
+    dispose(): InteractionEffect[] {
+      const effects: InteractionEffect[] = [];
+      releaseActiveButtonIfAny(effects);
+      panState = null;
+      marqueeState = null;
+      dragState = null;
+      wiringState = null;
+      suspendedWiringState = null;
+      swallowedPointerId = null;
+      hoverState = NO_HOVER;
+      return effects;
+    },
+
+    getSnapshot,
+  };
+}

@@ -402,4 +402,166 @@ describe('core netlist compiler & custom IC validation', () => {
     expect(validation.ok).toBe(true);
     expect(sessionAllocator.peekNextRaw()).toBe(11);
   });
+
+  it('populates wireNodes for connected and floating nets and emits junctionPoints with matching NodeId', () => {
+    const empty = compileSchematic(createEmptySchematic(), { netlistGeneration: 1 });
+    expect(empty.ok).toBe(true);
+    if (empty.ok) {
+      expect(empty.wireNodes.size).toBe(0);
+      expect(empty.junctionPoints).toEqual([]);
+    }
+
+    const schematic: SchematicDocument = {
+      components: [
+        comp(1, 'io_switch', 0, 0), // out at (2, 1)
+        comp(2, 'io_led', 8, 0), // in at (8, 1)
+        comp(3, 'io_led', 6, 4), // in at (6, 5)
+        comp(4, 'io_button', 3, 2), // out at (5, 3)
+      ],
+      wires: [
+        wire('w1', 2, 1, 8, 1), // T-junction at (6, 1)
+        wire('w2', 6, 1, 6, 5),
+        wire('w_cross', 5, 3, 7, 3), // unbroken crossover across w2 at (6,3)
+        wire('w_float', 20, 20, 24, 20), // floating wire
+      ],
+    };
+
+    const result = compileSchematic(schematic, { netlistGeneration: 1 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const swNode = result.componentNodes.get(asComponentId(1))?.out;
+    const btnNode = result.componentNodes.get(asComponentId(4))?.out;
+    const floatNode = result.wireNodes.get(asWireId('w_float'));
+
+    expect(swNode).toBeDefined();
+    expect(btnNode).toBeDefined();
+    expect(floatNode).toBeDefined();
+    if (floatNode !== undefined) {
+      expect(floatNode).toBeGreaterThanOrEqual(0);
+      expect(floatNode).toBeLessThan(result.netlist.nodeCount);
+    }
+
+    expect(result.wireNodes.get(asWireId('w1'))).toBe(swNode);
+    expect(result.wireNodes.get(asWireId('w2'))).toBe(swNode);
+    expect(result.wireNodes.get(asWireId('w_cross'))).toBe(btnNode);
+    expect(btnNode).not.toBe(swNode);
+    expect(floatNode).not.toBe(swNode);
+    expect(floatNode).not.toBe(btnNode);
+
+    expect(result.junctionPoints).toEqual([{ x: asGridX(6), y: asGridY(1), nodeId: swNode }]);
+  });
+
+  it('isolates wireNodes and junctionPoints strictly to root schematic wires across custom ICs', () => {
+    const innerIc: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-junc'),
+      typeId: 'custom_split_ic',
+      name: 'Split IC',
+      inputs: [{ name: 'a', direction: 'input', x: asGridX(0), y: asGridY(0), bitWidth: 1 }],
+      outputs: [{ name: 'y', direction: 'output', x: asGridX(8), y: asGridY(0), bitWidth: 1 }],
+      schematic: {
+        components: [
+          comp(1, 'port_input', 0, 0, 'a'), // out (2, 1)
+          comp(2, 'gate_not', 4, 0), // in (4, 1), out (6, 1)
+          comp(3, 'port_output', 6, 0, 'y'), // in (6, 1)
+        ],
+        wires: [
+          wire('w1', 2, 1, 4, 1), // reuses 'w1' ID internally + internal T-junction
+          wire('w_internal_only', 3, 1, 3, 4),
+        ],
+      },
+      updatedAt: '2026-11-23T00:00:00Z',
+    };
+
+    const root: SchematicDocument = {
+      components: [
+        comp(10, 'io_switch', 0, 0), // out (2, 1)
+        comp(11, 'custom_split_ic', 4, 0), // in 'a' (4, 1), out 'y' (8, 1)
+        comp(12, 'io_led', 10, 0), // in (10, 1)
+      ],
+      wires: [wire('w1', 2, 1, 4, 1), wire('w_root_out', 8, 1, 10, 1)],
+    };
+
+    const res = compileSchematic(root, {
+      netlistGeneration: 1,
+      customIcs: createCustomIcRegistry([innerIc]),
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect([...res.wireNodes.keys()]).toEqual(['w1', 'w_root_out']);
+    expect(res.wireNodes.has(asWireId('w_internal_only'))).toBe(false);
+    expect(res.wireNodes.get(asWireId('w1'))).toBe(res.componentNodes.get(asComponentId(10))?.out);
+    expect(res.junctionPoints).toEqual([]);
+  });
+
+  it('reports conflictedWireIds on MULTI_DRIVER_CONTENTION and omits it when wire-free', () => {
+    // 1) Multi-driver contention over wire chain (plus unrelated safe wire + custom IC boundary)
+    const passthroughIc: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-pt'),
+      typeId: 'custom_driver',
+      name: 'Driver',
+      inputs: [],
+      outputs: [{ name: 'out', direction: 'output', x: asGridX(4), y: asGridY(0), bitWidth: 1 }],
+      schematic: {
+        components: [
+          comp(1, 'io_switch', 0, 0), // out (2, 1)
+          comp(2, 'port_output', 2, 0, 'out'), // in (2, 1)
+        ],
+        wires: [],
+      },
+      updatedAt: '2026-11-23T00:00:00Z',
+    };
+
+    const contendedRes = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0), // out at (2, 1)
+          comp(2, 'custom_driver', 6, 0), // out at (10, 1)
+          comp(3, 'io_switch', 0, 10), // out at (2, 11)
+          comp(4, 'io_led', 6, 10), // in at (6, 11)
+        ],
+        wires: [wire('w_c1', 2, 1, 6, 1), wire('w_c2', 6, 1, 10, 1), wire('w_ok', 2, 11, 6, 11)],
+      },
+      {
+        netlistGeneration: 1,
+        customIcs: createCustomIcRegistry([passthroughIc]),
+      },
+    );
+    expect(contendedRes.ok).toBe(false);
+    if (!contendedRes.ok) {
+      const diag = contendedRes.diagnostics.find((d) => d.code === 'MULTI_DRIVER_CONTENTION');
+      expect(diag).toBeDefined();
+      expect(diag?.nodeId).toBeDefined();
+      expect(diag?.conflictedWireIds).toEqual(['w_c1', 'w_c2']);
+      expect(diag?.conflictedWireIds?.includes(asWireId('w_ok'))).toBe(false);
+    }
+
+    // 2) Zero-wire pin-to-pin abutment contention -> conflictedWireIds omitted (exactOptionalPropertyTypes)
+    const pinToPinRes = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0), // out at (2, 1)
+          {
+            id: asComponentId(2),
+            typeId: 'io_button',
+            x: asGridX(2),
+            y: asGridY(0),
+            rotation: 180, // out at (2, 1)
+            label: '',
+            params: {},
+          },
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 1 },
+    );
+    expect(pinToPinRes.ok).toBe(false);
+    if (!pinToPinRes.ok) {
+      const diag = pinToPinRes.diagnostics[0];
+      expect(diag?.code).toBe('MULTI_DRIVER_CONTENTION');
+      expect(diag?.nodeId).toBeDefined();
+      expect(Object.hasOwn(diag ?? {}, 'conflictedWireIds')).toBe(false);
+    }
+  });
 });

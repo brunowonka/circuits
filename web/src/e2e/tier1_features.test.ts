@@ -79,8 +79,10 @@ import packageJsonRaw from '../../package.json?raw';
 import tsconfigJsonRaw from '../../tsconfig.json?raw';
 import viteConfigRaw from '../../vite.config.ts?raw';
 import mainTsRaw from '../main.ts?raw';
+import pixiSchematicRendererRaw from '../renderer/PixiSchematicRenderer.ts?raw';
 import appSvelteRaw from '../ui/App.svelte?raw';
-import placeholderListSvelteRaw from '../ui/components/CanvasPlaceholderList.svelte?raw';
+import pixiCanvasSvelteRaw from '../ui/components/PixiCanvas.svelte?raw';
+import schematicViewportSvelteRaw from '../ui/components/SchematicViewport.svelte?raw';
 
 const uiSvelteSources = import.meta.glob('../ui/**/*.svelte', {
   query: '?raw',
@@ -1776,9 +1778,23 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
 
       expect(appSvelteRaw).toContain('onkeydown={handleGlobalKeyDown}');
       expect(appSvelteRaw).toContain('onblur={() => workspace.handleWindowBlur()}');
-      expect(placeholderListSvelteRaw).toContain('onpointerdown=');
-      expect(placeholderListSvelteRaw).toContain('onpointerup=');
-      expect(placeholderListSvelteRaw).toContain('onpointercancel=');
+      expect(schematicViewportSvelteRaw).toContain('<PixiCanvas {workspace} />');
+      expect(pixiCanvasSvelteRaw).toContain('new PixiSchematicRenderer(');
+      expect(pixiSchematicRendererRaw).toContain(
+        "canvas.addEventListener('pointerdown', onPointerDown)",
+      );
+      expect(pixiSchematicRendererRaw).toContain(
+        "canvas.addEventListener('pointerup', onPointerUp)",
+      );
+      expect(pixiSchematicRendererRaw).toContain(
+        "canvas.addEventListener('pointercancel', onPointerCancel)",
+      );
+      expect(pixiSchematicRendererRaw).toContain(
+        "globalThis.window.addEventListener('pointerup', onWindowPointerUp)",
+      );
+      expect(pixiSchematicRendererRaw).toContain(
+        "globalThis.window.addEventListener('blur', onWindowBlur)",
+      );
     });
 
     it('T1-F16-03: web/src/e2e sources contain zero node:* imports, zero Node env/buffer globals, and zero explicit any', () => {
@@ -1788,8 +1804,12 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
         './harness.ts',
         './mocks.ts',
         './tier1_features.test.ts',
+        './tier1_phase3_features.test.ts',
         './tier2_boundaries.test.ts',
+        './tier2_phase3_boundaries.test.ts',
         './tier3_pairwise.test.ts',
+        './tier3_phase3_pairwise.test.ts',
+        './tier4_phase3_scenarios.test.ts',
         './tier4_scenarios.test.ts',
         './tier5_adversarial.test.ts',
       ]);
@@ -1805,13 +1825,13 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
 
     it('T1-F16-04: web/src/e2e imports only public barrels and never enters core/', () => {
       const allE2eSources = { ...e2eSources, ...e2eTestSources };
-      expect(Object.keys(allE2eSources)).toHaveLength(8);
+      expect(Object.keys(allE2eSources)).toHaveLength(12);
       for (const [path, src] of Object.entries(allE2eSources)) {
         const importLines = src.match(/from\s+['"]\.\.\/[^'"]+['"]/g) ?? [];
         for (const imp of importLines) {
           if (imp.includes('?raw')) continue;
           expect(imp, `${path} invalid import ${imp}`).toMatch(
-            /from\s+['"]\.\.\/(core|worker|storage|ui\/state\/(workspaceLogic|workspace\.svelte))['"]/,
+            /from\s+['"]\.\.\/(core|renderer|worker|storage|ui\/state\/(workspaceLogic|workspace\.svelte))['"]/,
           );
         }
       }

@@ -1,3 +1,4 @@
+import { getComponentPinWorldPositions } from './catalog';
 import {
   type ComponentId,
   type ComponentIdAllocator,
@@ -8,9 +9,12 @@ import {
   asGridX,
   asGridY,
 } from './ids';
+import { type GridPoint, planWireSplitCommit } from './routing';
+import { computeRubberBandPlan } from './rubberband';
 import {
   type ComponentParams,
   type ComponentTypeId,
+  type CustomIcRegistry,
   type LedColor,
   type PlacedComponent,
   type ProjectDocument,
@@ -523,6 +527,296 @@ export class AddWiresCommand implements SchematicCommand {
       },
     };
   }
+}
+
+export interface CommitWireRouteOptions {
+  readonly customIcs?: CustomIcRegistry;
+  readonly pinPoints?: readonly GridPoint[];
+}
+
+export class CommitWireRouteCommand implements SchematicCommand {
+  readonly name = 'CommitWireRoute';
+  private readonly nextWires: readonly WireSegment[];
+  private previousWires: readonly WireSegment[] | null = null;
+
+  constructor(nextWires: readonly WireSegment[]) {
+    this.nextWires = nextWires;
+  }
+
+  execute(project: ProjectDocument): ProjectDocument {
+    if (this.previousWires === null) {
+      this.previousWires = project.schematic.wires;
+    }
+    return {
+      ...project,
+      schematic: {
+        ...project.schematic,
+        wires: [...this.nextWires],
+      },
+    };
+  }
+
+  undo(project: ProjectDocument): ProjectDocument {
+    if (this.previousWires === null) {
+      return project;
+    }
+    return {
+      ...project,
+      schematic: {
+        ...project.schematic,
+        wires: [...this.previousWires],
+      },
+    };
+  }
+}
+
+export function createCommitWireRouteCommand(
+  schematic: SchematicDocument,
+  newSegments: readonly WireSegment[],
+  createWireId: () => WireId,
+  options: CommitWireRouteOptions = {},
+): CommitWireRouteCommand {
+  const pinPoints: readonly GridPoint[] =
+    options.pinPoints !== undefined
+      ? options.pinPoints
+      : schematic.components.flatMap((comp) =>
+          getComponentPinWorldPositions(comp, options.customIcs).map((pin) => ({
+            x: pin.x,
+            y: pin.y,
+          })),
+        );
+  const plan = planWireSplitCommit(schematic.wires, newSegments, createWireId, { pinPoints });
+  return new CommitWireRouteCommand(plan.nextWires);
+}
+
+export class MoveWithRubberBandCommand implements SchematicCommand {
+  readonly name = 'MoveWithRubberBand';
+  private readonly ids: ReadonlySet<ComponentId>;
+  private readonly dx: number;
+  private readonly dy: number;
+  private readonly nextWires: readonly WireSegment[];
+  private previousWires: readonly WireSegment[] | null = null;
+
+  constructor(
+    ids: readonly ComponentId[],
+    dx: number,
+    dy: number,
+    nextWires: readonly WireSegment[],
+  ) {
+    if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) {
+      throw new RangeError(`MoveWithRubberBandCommand requires integer deltas, got (${dx}, ${dy})`);
+    }
+    this.ids = new Set(ids);
+    this.dx = dx;
+    this.dy = dy;
+    this.nextWires = nextWires;
+  }
+
+  execute(project: ProjectDocument): ProjectDocument {
+    if (this.ids.size === 0 || (this.dx === 0 && this.dy === 0)) {
+      return project;
+    }
+    if (this.previousWires === null) {
+      this.previousWires = project.schematic.wires;
+    }
+    return {
+      ...project,
+      schematic: {
+        components: project.schematic.components.map((comp) =>
+          this.ids.has(comp.id)
+            ? {
+                ...comp,
+                x: asGridX(comp.x + this.dx),
+                y: asGridY(comp.y + this.dy),
+              }
+            : comp,
+        ),
+        wires: [...this.nextWires],
+      },
+    };
+  }
+
+  undo(project: ProjectDocument): ProjectDocument {
+    if (this.ids.size === 0 || (this.dx === 0 && this.dy === 0) || this.previousWires === null) {
+      return project;
+    }
+    return {
+      ...project,
+      schematic: {
+        components: project.schematic.components.map((comp) =>
+          this.ids.has(comp.id)
+            ? {
+                ...comp,
+                x: asGridX(comp.x - this.dx),
+                y: asGridY(comp.y - this.dy),
+              }
+            : comp,
+        ),
+        wires: [...this.previousWires],
+      },
+    };
+  }
+}
+
+export function createMoveWithRubberBandCommand(
+  schematic: SchematicDocument,
+  ids: readonly ComponentId[],
+  dx: number,
+  dy: number,
+  customIcs: CustomIcRegistry | undefined,
+  createWireId: () => WireId,
+): MoveWithRubberBandCommand {
+  if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) {
+    throw new RangeError(
+      `createMoveWithRubberBandCommand requires integer deltas, got (${dx}, ${dy})`,
+    );
+  }
+  if (ids.length === 0 || (dx === 0 && dy === 0)) {
+    return new MoveWithRubberBandCommand(ids, dx, dy, schematic.wires);
+  }
+  const plan = computeRubberBandPlan(schematic, ids, dx, dy, customIcs, createWireId);
+  return new MoveWithRubberBandCommand(ids, dx, dy, plan.nextWires);
+}
+
+function isPointOnSegmentForSelection(px: number, py: number, seg: WireSegment): boolean {
+  if (seg.x1 === seg.x2 || seg.y1 === seg.y2) {
+    const minX = Math.min(seg.x1, seg.x2);
+    const maxX = Math.max(seg.x1, seg.x2);
+    const minY = Math.min(seg.y1, seg.y2);
+    const maxY = Math.max(seg.y1, seg.y2);
+    return px >= minX && px <= maxX && py >= minY && py <= maxY;
+  }
+  return (px === seg.x1 && py === seg.y1) || (px === seg.x2 && py === seg.y2);
+}
+
+function segmentsConnectForSelection(a: WireSegment, b: WireSegment): boolean {
+  const aOrth = a.x1 === a.x2 || a.y1 === a.y2;
+  const bOrth = b.x1 === b.x2 || b.y1 === b.y2;
+  if (aOrth && bOrth) {
+    return (
+      isPointOnSegmentForSelection(a.x1, a.y1, b) ||
+      isPointOnSegmentForSelection(a.x2, a.y2, b) ||
+      isPointOnSegmentForSelection(b.x1, b.y1, a) ||
+      isPointOnSegmentForSelection(b.x2, b.y2, a)
+    );
+  }
+  return (
+    (a.x1 === b.x1 && a.y1 === b.y1) ||
+    (a.x1 === b.x2 && a.y1 === b.y2) ||
+    (a.x2 === b.x1 && a.y2 === b.y1) ||
+    (a.x2 === b.x2 && a.y2 === b.y2)
+  );
+}
+
+/**
+ * Collects wire IDs wholly internal to `componentIds` (connected wire clusters touching >= 1
+ * selected component pin and 0 unselected component pins), unioned with `explicitWireIds`.
+ * Unbroken perpendicular crossovers never bridge clusters.
+ */
+export function collectInternalWireIds(
+  schematic: SchematicDocument,
+  componentIds: readonly ComponentId[],
+  explicitWireIds: readonly WireId[] = [],
+  customIcs?: CustomIcRegistry,
+): readonly WireId[] {
+  const selectedCompSet = new Set(componentIds);
+  const explicitSet = new Set(explicitWireIds);
+
+  const selectedPins: GridPoint[] = [];
+  const selectedPinKeys = new Set<string>();
+  const unselectedPins: GridPoint[] = [];
+  const unselectedPinKeys = new Set<string>();
+
+  for (const comp of schematic.components) {
+    const pins = getComponentPinWorldPositions(comp, customIcs);
+    const isSelected = selectedCompSet.has(comp.id);
+    for (const pin of pins) {
+      const key = `${pin.x},${pin.y}`;
+      if (isSelected) {
+        if (!selectedPinKeys.has(key)) {
+          selectedPinKeys.add(key);
+          selectedPins.push({ x: pin.x, y: pin.y });
+        }
+      } else if (!unselectedPinKeys.has(key)) {
+        unselectedPinKeys.add(key);
+        unselectedPins.push({ x: pin.x, y: pin.y });
+      }
+    }
+  }
+
+  const wires = schematic.wires;
+  const parent = wires.map((_, idx) => idx);
+  const find = (x: number): number => {
+    let curr = x;
+    while (true) {
+      const p = parent[curr];
+      if (p === undefined || p === curr) break;
+      const gp = parent[p];
+      if (gp !== undefined) parent[curr] = gp;
+      curr = p;
+    }
+    return curr;
+  };
+  const union = (a: number, b: number): void => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  for (let i = 0; i < wires.length; i++) {
+    const a = wires[i];
+    if (a === undefined) continue;
+    for (let j = i + 1; j < wires.length; j++) {
+      const b = wires[j];
+      if (b === undefined) continue;
+      if (segmentsConnectForSelection(a, b)) {
+        union(i, j);
+      }
+    }
+  }
+
+  const clusterFlags = new Map<number, { hasSelectedPin: boolean; hasUnselectedPin: boolean }>();
+  for (let i = 0; i < wires.length; i++) {
+    const w = wires[i];
+    if (w === undefined) continue;
+    const root = find(i);
+    let flags = clusterFlags.get(root);
+    if (flags === undefined) {
+      flags = { hasSelectedPin: false, hasUnselectedPin: false };
+      clusterFlags.set(root, flags);
+    }
+    if (!flags.hasSelectedPin) {
+      for (const pin of selectedPins) {
+        if (isPointOnSegmentForSelection(pin.x, pin.y, w)) {
+          flags.hasSelectedPin = true;
+          break;
+        }
+      }
+    }
+    if (!flags.hasUnselectedPin) {
+      for (const pin of unselectedPins) {
+        if (isPointOnSegmentForSelection(pin.x, pin.y, w)) {
+          flags.hasUnselectedPin = true;
+          break;
+        }
+      }
+    }
+  }
+
+  const result: WireId[] = [];
+  const seen = new Set<WireId>();
+  for (let i = 0; i < wires.length; i++) {
+    const w = wires[i];
+    if (w === undefined || seen.has(w.id)) continue;
+    const flags = clusterFlags.get(find(i));
+    const isInternal = Boolean(flags?.hasSelectedPin && !flags.hasUnselectedPin);
+    if (explicitSet.has(w.id) || isInternal) {
+      seen.add(w.id);
+      result.push(w.id);
+    }
+  }
+
+  return result;
 }
 
 export class RenameProjectCommand implements SchematicCommand {

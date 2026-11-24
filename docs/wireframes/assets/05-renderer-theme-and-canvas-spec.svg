@@ -1,0 +1,299 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 920" width="1280" height="920" role="img" aria-labelledby="title desc">
+  <title id="title">05 — PixiJS v8 Renderer Theme, Canvas Interaction, Contention &amp; LOD Specification</title>
+  <desc id="desc">Four-panel specification sheet defining Dark Hardware CAD hex/alpha tokens for web/src/renderer/theme.ts (1u = 24px), interactive wire/marquee/Snap/Fit behaviors, multi-driver contention canvas overlays, and 25%-400% zoom LOD rules.</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F8F9FA; }
+      .card { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .panel-subtle { fill: #F1F3F5; stroke: #CED4DA; stroke-width: 1; }
+      .cad-preview { fill: #0d1117; stroke: #30363d; stroke-width: 1.5; }
+      .divider { stroke: #DEE2E6; stroke-width: 1; }
+      .txt-title { font: 700 14px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; letter-spacing: 0.04em; }
+      .txt-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-sm { font: 500 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-cad { font: 600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #e6edf3; }
+      .txt-cad-muted { font: 500 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #8b949e; }
+      .txt-accent { font: 600 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .txt-danger { font: 700 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #DC2626; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+
+    <pattern id="cadGrid24" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="0" cy="0" r="1.2" fill="#30363d" fill-opacity="0.75" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="920" class="bg-canvas" />
+
+  <!-- Header -->
+  <text x="20" y="28" class="txt-title">PHASE 3 RENDERER SPEC — Dark-CAD Palette, Interaction States, Contention Overlay &amp; Zoom LOD (1u = 24px)</text>
+
+  <!-- ======================================================================= -->
+  <!-- PANEL 1 (TOP-LEFT): DARK HARDWARE CAD HEX & ALPHA PALETTE               -->
+  <!-- ======================================================================= -->
+  <g transform="translate(20, 42)">
+    <rect x="0" y="0" width="610" height="418" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">1. DARK HARDWARE CAD PALETTE (theme.ts SYNCED TO tokens.css)</text>
+    <g transform="translate(588, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">1</text>
+    </g>
+    <line x1="12" y1="38" x2="598" y2="38" class="divider" />
+
+    <!-- Swatch Rows -->
+    <g transform="translate(16, 52)">
+      <!-- Backdrop & Grid -->
+      <rect x="0" y="0" width="28" height="22" rx="3" fill="#0d1117" stroke="#ADB5BD" />
+      <text x="36" y="15" class="txt-mono-sm">#0d1117 • Canvas backdrop (alpha 1.00)</text>
+
+      <rect x="0" y="30" width="28" height="22" rx="3" fill="#30363d" stroke="#ADB5BD" />
+      <text x="36" y="45" class="txt-mono-sm">#30363d • Minor 1u grid dots (r=1.2px, alpha 0.75)</text>
+
+      <rect x="0" y="60" width="28" height="22" rx="3" fill="#21262d" stroke="#ADB5BD" />
+      <text x="36" y="75" class="txt-mono-sm">#21262d • Major 5u lines (1px, a=0.85) &amp; recess well</text>
+
+      <!-- Component Surfaces -->
+      <rect x="0" y="90" width="28" height="22" rx="3" fill="#161b22" stroke="#ADB5BD" />
+      <text x="36" y="105" class="txt-mono-sm">#161b22 • Component body fill (gates, IC, ports)</text>
+
+      <rect x="0" y="120" width="28" height="22" rx="3" fill="#b1bac4" stroke="#ADB5BD" />
+      <text x="36" y="135" class="txt-mono-sm">#b1bac4 • Primary symbol stroke (2px, round join)</text>
+
+      <rect x="0" y="150" width="28" height="22" rx="3" fill="#484f58" stroke="#ADB5BD" />
+      <text x="36" y="165" class="txt-mono-sm">#484f58 • Secondary LED bezel ring (1.5px)</text>
+
+      <!-- Signals & Selection -->
+      <rect x="0" y="180" width="28" height="22" rx="3" fill="#6e7681" stroke="#ADB5BD" />
+      <text x="36" y="195" class="txt-mono-sm">#6e7681 • Signal Low 0 (2px wire, dot r=4.5px)</text>
+
+      <rect x="0" y="210" width="28" height="22" rx="3" fill="#3b82f6" stroke="#ADB5BD" />
+      <text x="36" y="225" class="txt-mono-sm">#3b82f6 • Signal High 1 (3px wire) &amp; sel glow (7px)</text>
+
+      <rect x="0" y="240" width="28" height="22" rx="3" fill="#93c5fd" stroke="#ADB5BD" />
+      <text x="36" y="255" class="txt-mono-sm">#93c5fd • Wire hover / selected core (3px)</text>
+
+      <rect x="0" y="270" width="28" height="22" rx="3" fill="#2563eb" stroke="#ADB5BD" />
+      <text x="36" y="285" class="txt-mono-sm">#2563eb • Marquee (a=0.14), ghost (0.18), sel (0.08)</text>
+
+      <!-- Danger & Warning -->
+      <rect x="0" y="300" width="28" height="22" rx="3" fill="#f85149" stroke="#ADB5BD" />
+      <text x="36" y="315" class="txt-mono-sm">#f85149 • Contention wire dash 6/3 (3.25px) + #dc2626 glow</text>
+
+      <rect x="0" y="330" width="28" height="22" rx="3" fill="#f59e0b" stroke="#ADB5BD" />
+      <text x="36" y="345" class="txt-mono-sm">#f59e0b • Unlabeled port border &amp; #fcd34d/#d97706 badge</text>
+    </g>
+
+    <!-- Live Dark-CAD Mini Sample -->
+    <g transform="translate(394, 54)">
+      <rect x="0" y="0" width="198" height="296" rx="5" class="cad-preview" />
+      <rect x="2" y="2" width="194" height="292" fill="url(#cadGrid24)" />
+      <text x="12" y="20" class="txt-cad">Dark-CAD Preview (1u=24)</text>
+
+      <!-- Gate U1 -->
+      <text x="58" y="54" text-anchor="middle" class="txt-cad">U1</text>
+      <polyline points="22,64 28,64 28,76 34,76" fill="none" stroke="#3b82f6" stroke-width="2" />
+      <polyline points="22,112 28,112 28,100 34,100" fill="none" stroke="#6e7681" stroke-width="2" />
+      <path d="M 34,66 L 64,66 A 22,22 0 0 1 64,110 L 34,110 Z" fill="#161b22" stroke="#b1bac4" stroke-width="2" />
+      <line x1="86" y1="88" x2="94" y2="88" stroke="#6e7681" stroke-width="2" />
+      <line x1="94" y1="88" x2="146" y2="88" stroke="#6e7681" stroke-width="2" stroke-linecap="round" />
+
+      <!-- Wire High (selected) -->
+      <line x1="22" y1="154" x2="176" y2="154" stroke="#3b82f6" stroke-width="7" stroke-opacity="0.38" stroke-linecap="round" />
+      <line x1="22" y1="154" x2="176" y2="154" stroke="#93c5fd" stroke-width="3" stroke-linecap="round" />
+      <text x="99" y="142" text-anchor="middle" class="txt-cad-muted">Selected High Wire</text>
+
+      <!-- LED Lit -->
+      <g transform="translate(76, 198)">
+        <circle cx="24" cy="24" r="32" fill="#22ff66" fill-opacity="0.22" />
+        <line x1="0" y1="24" x2="7" y2="24" stroke="#3b82f6" stroke-width="2" />
+        <rect x="7" y="5" width="38" height="38" rx="9" fill="#161b22" stroke="#484f58" stroke-width="1.5" />
+        <circle cx="26" cy="24" r="12.5" fill="#22ff66" />
+        <circle cx="22" cy="20" r="3.5" fill="#ffffff" fill-opacity="0.85" />
+        <text x="24" y="-14" text-anchor="middle" class="txt-cad">D_OK</text>
+      </g>
+    </g>
+    <text x="394" y="370" class="txt-muted">Static 0xffffff geometry built once;</text>
+    <text x="394" y="386" class="txt-muted">60fps mutates .tint/.alpha/.visible only.</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- PANEL 2 (TOP-RIGHT): INTERACTIVE WIRE, MARQUEE, SNAP & FIT              -->
+  <!-- ======================================================================= -->
+  <g transform="translate(650, 42)">
+    <rect x="0" y="0" width="610" height="418" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">2. INTERACTIVE WIRE, MARQUEE, SNAP &amp; FIT BEHAVIORS</text>
+    <g transform="translate(588, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">2</text>
+    </g>
+    <line x1="12" y1="38" x2="598" y2="38" class="divider" />
+
+    <!-- Sub-box A: Wire Hover/Select, Snap Target & Unified Marquee -->
+    <g transform="translate(16, 52)">
+      <rect x="0" y="0" width="320" height="218" rx="5" class="cad-preview" />
+      <rect x="2" y="2" width="316" height="214" fill="url(#cadGrid24)" />
+      <text x="12" y="20" class="txt-cad">Wire Snap (0.45u) &amp; Unified Marquee</text>
+
+      <!-- Wire + Pin Snap Ring -->
+      <line x1="24" y1="68" x2="132" y2="68" stroke="#6e7681" stroke-width="2" />
+      <circle cx="132" cy="68" r="7" fill="#2563eb" fill-opacity="0.22" stroke="#3b82f6" stroke-width="2" />
+      <circle cx="132" cy="68" r="3.5" fill="#93c5fd" />
+      <polyline points="132,68 180,68 180,108" fill="none" stroke="#3b82f6" stroke-width="2.25" stroke-dasharray="5 3" />
+      <polygon points="180,63 185,68 180,73 175,68" fill="#3b82f6" stroke="#e6edf3" stroke-width="1.25" />
+      <text x="144" y="54" class="txt-cad-muted">Snap ring r=7 / ◆</text>
+
+      <!-- Unified Intersecting Marquee -->
+      <rect x="36" y="114" width="128" height="78" fill="#2563eb" fill-opacity="0.14" stroke="#3b82f6" stroke-width="1.5" />
+      <rect x="136" y="132" width="48" height="48" rx="4" fill="#161b22" stroke="#b1bac4" stroke-width="2" />
+      <rect x="130" y="126" width="60" height="60" fill="#2563eb" fill-opacity="0.08" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="5 3" />
+      <!-- 6x6 handles -->
+      <rect x="127" y="123" width="6" height="6" fill="#3b82f6" stroke="#0d1117" stroke-width="1" />
+      <rect x="187" y="123" width="6" height="6" fill="#3b82f6" stroke="#0d1117" stroke-width="1" />
+      <rect x="127" y="183" width="6" height="6" fill="#3b82f6" stroke="#0d1117" stroke-width="1" />
+      <rect x="187" y="183" width="6" height="6" fill="#3b82f6" stroke="#0d1117" stroke-width="1" />
+      <line x1="20" y1="156" x2="136" y2="156" stroke="#3b82f6" stroke-width="7" stroke-opacity="0.38" />
+      <line x1="20" y1="156" x2="136" y2="156" stroke="#93c5fd" stroke-width="3" />
+      <text x="42" y="206" class="txt-cad-muted">Intersecting AABB selects parts + wires</text>
+    </g>
+
+    <!-- Sub-box B: Fit Camera Padding & Empty Origin -->
+    <g transform="translate(350, 52)">
+      <rect x="0" y="0" width="244" height="218" rx="5" class="cad-preview" />
+      <text x="12" y="20" class="txt-cad">Fit Camera Padding &amp; Empty</text>
+
+      <!-- Outer Viewport Box -->
+      <rect x="14" y="34" width="216" height="122" fill="#0d1117" stroke="#484f58" stroke-width="1" />
+      <!-- HUD Pill top-left -->
+      <rect x="22" y="40" width="84" height="14" rx="3" fill="#21262d" stroke="#30363d" />
+      <text x="26" y="50" class="txt-cad-muted">Tool HUD</text>
+      <!-- Padded Fit Rect (top 68, L/R 48, bottom 68) -->
+      <rect x="34" y="58" width="176" height="74" fill="#2563eb" fill-opacity="0.10" stroke="#3b82f6" stroke-width="1.25" stroke-dasharray="4 3" />
+      <text x="122" y="92" text-anchor="middle" class="txt-cad">Fit AABB (+16px)</text>
+      <text x="122" y="108" text-anchor="middle" class="txt-cad-muted">Pad T/B:68 L/R:48</text>
+      <text x="122" y="122" text-anchor="middle" class="txt-cad-muted">Clamp [0.25, 1.50]</text>
+
+      <text x="14" y="176" class="txt-cad">Empty Fit:</text>
+      <text x="14" y="192" class="txt-cad-muted">zoom=1.0, pan=(48, 72)</text>
+      <text x="14" y="206" class="txt-cad-muted">(2,2) auto-part clear of HUD</text>
+    </g>
+
+    <!-- Interaction Rules Text -->
+    <g transform="translate(16, 284)">
+      <rect x="0" y="0" width="578" height="118" rx="4" class="panel-subtle" />
+      <text x="12" y="20" class="txt-mono-sm">• Wire Select: single WireSegment click (Shift/Cmd toggles); hover 4px #93c5fd halo (cursor: pointer)</text>
+      <text x="12" y="38" class="txt-mono-sm">• Snap: 1u = live 24px step; Snap: OFF = smooth pixel preview + Math.round(1u) commit on drop</text>
+      <text x="12" y="56" class="txt-mono-sm">• Wiring (W): always integer grid-snapped; Pin &gt; Existing Wire Segment &gt; Grid (radius 0.45u / min 10px)</text>
+      <text x="12" y="74" class="txt-mono-sm">• Wheel Zoom: cursor-centered continuous [25..400%]; +/- Buttons: ±25% around viewport center</text>
+      <text x="12" y="92" class="txt-mono-sm">• Ephemeral Pan (panX, panY in renderer/) vs Persisted zoomPercent (UIPreferences)</text>
+      <text x="12" y="108" class="txt-mono-sm">• Marquee: empty Select (V) drag &gt; 4px screen; unified intersecting AABB (parts + wire segments)</text>
+    </g>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- PANEL 3 (BOTTOM-LEFT): MULTI-DRIVER CONTENTION CANVAS OVERLAY           -->
+  <!-- ======================================================================= -->
+  <g transform="translate(20, 480)">
+    <rect x="0" y="0" width="610" height="420" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">3. MULTI-DRIVER CONTENTION CANVAS OVERLAY (REQ-NET-002)</text>
+    <g transform="translate(588, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">3</text>
+    </g>
+    <line x1="12" y1="38" x2="598" y2="38" class="divider" />
+
+    <!-- Contention Canvas Inset -->
+    <g transform="translate(16, 52)">
+      <rect x="0" y="0" width="578" height="250" rx="5" class="cad-preview" />
+      <rect x="2" y="2" width="574" height="246" fill="url(#cadGrid24)" />
+
+      <!-- Top Svelte Error Banner inside Viewport -->
+      <rect x="12" y="10" width="554" height="28" rx="4" fill="#dc2626" fill-opacity="0.22" stroke="#dc2626" stroke-width="1.25" />
+      <text x="24" y="28" class="txt-cad">MULTI_DRIVER_CONTENTION: Net driven by U1.out and U3.out — Edit or Undo (Ctrl+Z)</text>
+
+      <!-- U1 -->
+      <rect x="48" y="72" width="48" height="48" rx="5" fill="#161b22" stroke="#b1bac4" stroke-width="2" />
+      <text x="72" y="100" text-anchor="middle" class="txt-cad">U1</text>
+      <circle cx="96" cy="96" r="7" fill="none" stroke="#f85149" stroke-width="1.5" />
+      <circle cx="96" cy="96" r="3.5" fill="#dc2626" stroke="#fca5a5" stroke-width="1" />
+
+      <!-- U3 -->
+      <rect x="48" y="156" width="48" height="48" rx="5" fill="#161b22" stroke="#b1bac4" stroke-width="2" />
+      <text x="72" y="184" text-anchor="middle" class="txt-cad">U3</text>
+      <circle cx="96" cy="180" r="7" fill="none" stroke="#f85149" stroke-width="1.5" />
+      <circle cx="96" cy="180" r="3.5" fill="#dc2626" stroke="#fca5a5" stroke-width="1" />
+
+      <!-- Conflicted Wires (glow + dashed 6/3) -->
+      <polyline points="96,96 240,96 240,180 96,180" fill="none" stroke="#dc2626" stroke-width="7" stroke-opacity="0.20" />
+      <polyline points="96,96 240,96 240,180 96,180" fill="none" stroke="#f85149" stroke-width="3.25" stroke-dasharray="6 3" />
+      <line x1="240" y1="138" x2="372" y2="138" stroke="#dc2626" stroke-width="7" stroke-opacity="0.20" />
+      <line x1="240" y1="138" x2="372" y2="138" stroke="#f85149" stroke-width="3.25" stroke-dasharray="6 3" />
+
+      <!-- Contention Junction Dot (r=5px) -->
+      <circle cx="240" cy="138" r="5" fill="#f85149" />
+
+      <!-- Compact Canvas Pill -->
+      <rect x="258" y="102" width="144" height="22" rx="4" fill="#dc2626" fill-opacity="0.24" stroke="#dc2626" stroke-width="1.25" />
+      <text x="330" y="116" text-anchor="middle" class="txt-cad">! 2 Drivers on Net #4</text>
+
+      <!-- Receiving LED -->
+      <rect x="372" y="114" width="48" height="48" rx="9" fill="#161b22" stroke="#484f58" stroke-width="1.5" />
+      <circle cx="396" cy="138" r="12.5" fill="#3d1018" />
+    </g>
+
+    <!-- Contention Spec Notes -->
+    <g transform="translate(16, 314)">
+      <rect x="0" y="0" width="578" height="90" rx="4" class="panel-subtle" />
+      <text x="12" y="20" class="txt-mono-sm">1. Conflicted wires (diag.conflictedWireIds): #f85149 3.25px dash 6/3 + #dc2626 7px glow (a=0.20)</text>
+      <text x="12" y="38" class="txt-mono-sm">2. Conflicted junctions: solid r=5px #f85149 dot (vs 4.5px normal Low/High junction dot)</text>
+      <text x="12" y="56" class="txt-mono-sm">3. Conflicting driver pins: r=3.5px #dc2626 (#fca5a5 stroke) + r=7px #f85149 ring (1.5px)</text>
+      <text x="12" y="74" class="txt-mono-sm">4. Canvas pill (! N Drivers) anchored near centroid; hidden when zoom &lt; 50% (LOD)</text>
+    </g>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- PANEL 4 (BOTTOM-RIGHT): 4-TIER ZOOM LOD MATRIX (25% - 400%)             -->
+  <!-- ======================================================================= -->
+  <g transform="translate(650, 480)">
+    <rect x="0" y="0" width="610" height="420" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">4. 4-TIER ZOOM LEVEL-OF-DETAIL (LOD) MATRIX (25% – 400%)</text>
+    <g transform="translate(588, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">4</text>
+    </g>
+    <line x1="12" y1="38" x2="598" y2="38" class="divider" />
+
+    <!-- LOD Table Cards -->
+    <g transform="translate(16, 52)">
+      <!-- Tier 1 -->
+      <rect x="0" y="0" width="578" height="78" rx="4" class="panel-subtle" />
+      <text x="12" y="20" class="txt-accent">Tier 1: &gt;= 75% (0.75 .. 4.00)</text>
+      <text x="12" y="38" class="txt-mono-sm">Grid: Minor 1u dots (#30363d, a=0.75) + Major 5u lines (#21262d, a=0.85)</text>
+      <text x="12" y="54" class="txt-mono-sm">Text: All primary labels, DIP pin names, Nt clock text, IN/OUT, contention pill</text>
+      <text x="12" y="70" class="txt-mono-sm">Detail: Full detail (r=3px pin dots, 2px/3px wires, 6x6px selection handles)</text>
+
+      <!-- Tier 2 -->
+      <rect x="0" y="88" width="578" height="74" rx="4" class="panel-subtle" />
+      <text x="12" y="108" class="txt-accent">Tier 2: 51% – 74% (0.51 .. 0.74)</text>
+      <text x="12" y="126" class="txt-mono-sm">Grid: Minor 1u dots fade (alpha = 0.35) + Major 5u lines visible</text>
+      <text x="12" y="144" class="txt-mono-sm">Text &amp; Detail: All labels, micro-text &amp; pin dots remain visible</text>
+
+      <!-- Tier 3 -->
+      <rect x="0" y="172" width="578" height="84" rx="4" class="panel-subtle" />
+      <text x="12" y="192" class="txt-accent">Tier 3: 35% – 50% (0.35 .. 0.50)</text>
+      <text x="12" y="210" class="txt-mono-sm">Grid: Minor 1u dots HIDDEN (&lt;= 50%); Major 5u (120px) lines stay visible</text>
+      <text x="12" y="226" class="txt-mono-sm">Text: Micro-labels HIDDEN (&lt; 50%: DIP pins, Nt, IN/OUT, contention pill); labels visible</text>
+      <text x="12" y="242" class="txt-mono-sm">Detail: Pin dots hidden &lt; 45% (unless hover/snap); wire screen width &gt;= 1.25px</text>
+
+      <!-- Tier 4 -->
+      <rect x="0" y="266" width="578" height="86" rx="4" class="panel-subtle" />
+      <text x="12" y="286" class="txt-danger">Tier 4: 25% – 34% (0.25 .. 0.34)</text>
+      <text x="12" y="304" class="txt-mono-sm">Grid: Minor 1u dots HIDDEN; Major 5u lines stay visible</text>
+      <text x="12" y="320" class="txt-mono-sm">Text: Primary labels HIDDEN (&lt; 35%) except on selected or errored components</text>
+      <text x="12" y="336" class="txt-mono-sm">Detail: Wire screen width clamped &gt;= 1.25px; selection handles clamped &gt;= 5px screen</text>
+    </g>
+  </g>
+</svg>
