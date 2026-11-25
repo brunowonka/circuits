@@ -767,4 +767,74 @@ describe('core commands & bounded CommandHistory', () => {
     expect(proj.schematic).toEqual(afterExecuteSnapshot);
     expect(wireSeq).toBe(seqAfterExecute);
   });
+
+  it('UpdateComponentPropsCommand merges, omits undefined, and undoes COMP-018..021 params', () => {
+    const history = new CommandHistory();
+    let proj: ProjectDocument = {
+      ...createEmptyProject('PropsTest', 'Props', '2026-11-25T00:00:00Z'),
+      schematic: {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_input_8',
+            x: asGridX(0),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'IN',
+            params: { value: 12, radix: 'dec' },
+          },
+          {
+            id: asComponentId(2),
+            typeId: 'io_7seg',
+            x: asGridX(8),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'SEG',
+            params: { color: 'red', activeLow: false },
+          },
+          {
+            id: asComponentId(3),
+            typeId: 'io_scope_8',
+            x: asGridX(16),
+            y: asGridY(0),
+            rotation: 0,
+            label: 'SC',
+            params: { radix: 'dec', signed: false },
+          },
+        ],
+        wires: [],
+      },
+    };
+
+    proj = history.execute(
+      new UpdateComponentPropsCommand(asComponentId(1), {
+        params: { value: 255, radix: 'hex' },
+      }),
+      proj,
+    );
+    expect(proj.schematic.components[0]?.params).toEqual({ value: 255, radix: 'hex' });
+
+    proj = history.execute(
+      new UpdateComponentPropsCommand(asComponentId(2), {
+        params: { activeLow: true },
+      }),
+      proj,
+    );
+    expect(proj.schematic.components[1]?.params).toEqual({ color: 'red', activeLow: true });
+
+    proj = history.execute(
+      new UpdateComponentPropsCommand(asComponentId(3), {
+        params: { signed: true },
+      }),
+      proj,
+    );
+    expect(proj.schematic.components[2]?.params).toEqual({ radix: 'dec', signed: true });
+
+    proj = history.undo(proj) as ProjectDocument;
+    expect(proj.schematic.components[2]?.params).toEqual({ radix: 'dec', signed: false });
+    proj = history.undo(proj) as ProjectDocument;
+    expect(proj.schematic.components[1]?.params).toEqual({ color: 'red', activeLow: false });
+    proj = history.undo(proj) as ProjectDocument;
+    expect(proj.schematic.components[0]?.params).toEqual({ value: 12, radix: 'dec' });
+  });
 });

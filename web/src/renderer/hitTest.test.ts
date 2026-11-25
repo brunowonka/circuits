@@ -18,6 +18,7 @@ import {
   getComponentLabelAnchor,
   getComponentWorldBounds,
   getInnerActuatorBounds,
+  getInnerActuatorZones,
   getPinHitRadiusWorld,
   getRotatedFootprint,
   hitTestCanvasPoint,
@@ -63,11 +64,37 @@ describe('hitTest.ts', () => {
       typeId: 'custom_mux',
       name: 'MUX',
       inputs: [
-        { name: 'a', direction: 'input', x: asGridX(0), y: asGridY(0), bitWidth: 1 },
-        { name: 'b', direction: 'input', x: asGridX(0), y: asGridY(2), bitWidth: 1 },
-        { name: 'sel', direction: 'input', x: asGridX(0), y: asGridY(4), bitWidth: 1 },
+        {
+          name: 'a',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(0),
+          bitWidth: 1,
+        },
+        {
+          name: 'b',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(2),
+          bitWidth: 1,
+        },
+        {
+          name: 'sel',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(4),
+          bitWidth: 1,
+        },
       ],
-      outputs: [{ name: 'out', direction: 'output', x: asGridX(4), y: asGridY(0), bitWidth: 1 }],
+      outputs: [
+        {
+          name: 'out',
+          direction: 'output',
+          x: asGridX(4),
+          y: asGridY(0),
+          bitWidth: 1,
+        },
+      ],
       schematic: { components: [], wires: [] },
       updatedAt: '2026-01-01T00:00:00Z',
     };
@@ -194,14 +221,80 @@ describe('hitTest.ts', () => {
   it('positions upright 0-deg labels with 14px LED, 12px selected, and 8px default margins', () => {
     const led = makeComp(1, 'io_led', 2, 2, 0);
     const ledAnchor = getComponentLabelAnchor(led, false);
-    expect(ledAnchor).toEqual({ x: 72, y: 34, anchorX: 0.5, anchorY: 1.0, rotation: 0 });
+    expect(ledAnchor).toEqual({
+      x: 72,
+      y: 34,
+      anchorX: 0.5,
+      anchorY: 1.0,
+      rotation: 0,
+    });
 
     const gateSel = makeComp(2, 'gate_and', 2, 2, 90); // [48..96, 48..120]
     const selAnchor = getComponentLabelAnchor(gateSel, true);
-    expect(selAnchor).toEqual({ x: 108, y: 84, anchorX: 0.0, anchorY: 0.5, rotation: 0 });
+    expect(selAnchor).toEqual({
+      x: 108,
+      y: 84,
+      anchorX: 0.0,
+      anchorY: 0.5,
+      rotation: 0,
+    });
 
     const gateDef = makeComp(3, 'gate_not', 2, 2, 180);
     const defAnchor = getComponentLabelAnchor(gateDef, false);
-    expect(defAnchor).toEqual({ x: 72, y: 40, anchorX: 0.5, anchorY: 1.0, rotation: 0 });
+    expect(defAnchor).toEqual({
+      x: 72,
+      y: 40,
+      anchorX: 0.5,
+      anchorY: 1.0,
+      rotation: 0,
+    });
+  });
+
+  it('partitions io_input_8 into distinct inc/dec inner actuator zones across all 4 rotations while leaving center well selectable', () => {
+    // 5x9u = 120x216 at (1, 2) => origin (24, 48). Local inc center (52, 43), dec center (52, 173), well center (52, 118)
+    const expectedIncCenters: Record<RotationDeg, readonly [number, number]> = {
+      0: [52, 43],
+      90: [216 - 43, 52],
+      180: [120 - 52, 216 - 43],
+      270: [43, 120 - 52],
+    };
+    const expectedDecCenters: Record<RotationDeg, readonly [number, number]> = {
+      0: [52, 173],
+      90: [216 - 173, 52],
+      180: [120 - 52, 216 - 173],
+      270: [173, 120 - 52],
+    };
+    const expectedWellCenters: Record<RotationDeg, readonly [number, number]> = {
+      0: [52, 118],
+      90: [216 - 118, 52],
+      180: [120 - 52, 216 - 118],
+      270: [118, 120 - 52],
+    };
+
+    for (const rot of [0, 90, 180, 270] as const) {
+      const input8 = makeComp(10, 'io_input_8', 1, 2, rot);
+      const zones = getInnerActuatorZones(input8);
+      expect(zones.map((z) => z.id)).toEqual(['input8-inc', 'input8-dec']);
+
+      const schematic: SchematicDocument = { components: [input8], wires: [] };
+      const [ix, iy] = expectedIncCenters[rot];
+      const incHit = hitTestCanvasPoint(24 + ix, 48 + iy, schematic, 1.0);
+      expect(incHit).toMatchObject({
+        kind: 'inner-actuator',
+        actuatorId: 'input8-inc',
+      });
+
+      const [dx, dy] = expectedDecCenters[rot];
+      const decHit = hitTestCanvasPoint(24 + dx, 48 + dy, schematic, 1.0);
+      expect(decHit).toMatchObject({
+        kind: 'inner-actuator',
+        actuatorId: 'input8-dec',
+      });
+
+      // Clicking the center readout well hits outer component frame, NOT inner-actuator
+      const [wx, wy] = expectedWellCenters[rot];
+      const wellHit = hitTestCanvasPoint(24 + wx, 48 + wy, schematic, 1.0);
+      expect(wellHit?.kind).toBe('component');
+    }
   });
 });

@@ -39,8 +39,9 @@ export type SimStatus = 0 | 1 | 2 | 3;
 
 export const INPUT_KIND_BUTTON_SET = 1 as const;
 export const INPUT_KIND_SWITCH_SET = 2 as const;
+export const INPUT_KIND_BYTE_SET = 3 as const;
 
-export type InputKind = 1 | 2;
+export type InputKind = 1 | 2 | 3;
 
 export interface TelemetrySnapshot {
   readonly tick: bigint;

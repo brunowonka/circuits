@@ -70,6 +70,36 @@ export interface RendererAssets {
   readonly portOutputFill: GraphicsContext;
   readonly portOutputOutline: GraphicsContext;
 
+  // COMP-011..COMP-021 shared contexts
+  readonly ffBody3x3: GraphicsContext;
+  readonly ffBody3x4: GraphicsContext;
+  readonly latch8Body: GraphicsContext;
+  readonly counter8Body: GraphicsContext;
+  readonly adder8Body: GraphicsContext;
+  readonly clkChevron: GraphicsContext;
+  readonly qBarOverbar: GraphicsContext;
+
+  readonly input8Housing: GraphicsContext;
+  readonly input8ZoneBorder: GraphicsContext;
+  readonly input8ZoneFill: GraphicsContext;
+  readonly input8ArrowUp: GraphicsContext;
+  readonly input8ArrowDown: GraphicsContext;
+
+  readonly sevenSegHousing: GraphicsContext;
+  readonly seg7Horiz: GraphicsContext;
+  readonly seg7Vert: GraphicsContext;
+  readonly seg7Dp: GraphicsContext;
+  readonly seg7HorizHalo: GraphicsContext;
+  readonly seg7VertHalo: GraphicsContext;
+  readonly seg7DpHalo: GraphicsContext;
+
+  readonly colorLedHousing: GraphicsContext;
+  readonly colorLedLens: GraphicsContext;
+  readonly colorLedSpecular: GraphicsContext;
+
+  readonly scope8Housing: GraphicsContext;
+  readonly scopeBitPip: GraphicsContext;
+
   readonly unknownFallback: GraphicsContext;
   readonly customIcBodies: Map<number, GraphicsContext>;
 
@@ -79,6 +109,8 @@ export interface RendererAssets {
   readonly warningBadgeStyle: TextStyle;
   readonly contentionBadgeStyle: TextStyle;
   readonly icTitleStyle: TextStyle;
+  readonly byteReadoutStyle: TextStyle;
+  readonly badgeMicroStyle: TextStyle;
 }
 
 function createLedHaloTexture(): Texture {
@@ -192,12 +224,58 @@ function makeButtonPlungerZoneContext(): GraphicsContext {
   return ctx;
 }
 
+function addDashedSpan(
+  ctx: GraphicsContext,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  dashLen: number,
+  gapLen: number,
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len <= 0) return;
+  const ux = dx / len;
+  const uy = dy / len;
+  let pos = 0;
+  while (pos < len) {
+    const end = Math.min(len, pos + dashLen);
+    ctx.moveTo(x1 + ux * pos, y1 + uy * pos);
+    ctx.lineTo(x1 + ux * end, y1 + uy * end);
+    pos = end + gapLen;
+  }
+}
+
+function makeDashedZoneBorderContext(w: number, h: number, rx: number): GraphicsContext {
+  const ctx = new GraphicsContext();
+  const [dash, gap] = RENDERER_STROKES.actuatorZoneDash;
+  addDashedSpan(ctx, rx, 0, w - rx, 0, dash, gap);
+  addDashedSpan(ctx, w, rx, w, h - rx, dash, gap);
+  addDashedSpan(ctx, w - rx, h, rx, h, dash, gap);
+  addDashedSpan(ctx, 0, h - rx, 0, rx, dash, gap);
+  ctx.moveTo(0, rx).arc(rx, rx, rx, Math.PI, -Math.PI / 2);
+  ctx.moveTo(w - rx, 0).arc(w - rx, rx, rx, -Math.PI / 2, 0);
+  ctx.moveTo(w, h - rx).arc(w - rx, h - rx, rx, 0, Math.PI / 2);
+  ctx.moveTo(rx, h).arc(rx, h - rx, rx, Math.PI / 2, Math.PI);
+  ctx.stroke({
+    width: 1.5,
+    color: RENDERER_COLORS.white,
+    cap: 'butt',
+  });
+  return ctx;
+}
+
 function makeCustomIcBodyContext(gridHeight: number): GraphicsContext {
   const heightPx = gridHeight * UNIT_PX;
   return new GraphicsContext()
     .roundRect(8, 4, 80, heightPx - 8, 5)
     .fill(RENDERER_COLORS.bodyFill)
-    .stroke({ width: RENDERER_METRICS.primaryStrokePx, color: RENDERER_COLORS.symbolStroke })
+    .stroke({
+      width: RENDERER_METRICS.primaryStrokePx,
+      color: RENDERER_COLORS.symbolStroke,
+    })
     .moveTo(40, 4)
     .arc(48, 4, 8, Math.PI, 0, true)
     .fill(RENDERER_COLORS.recessWell)
@@ -241,9 +319,10 @@ export function createRendererAssets(): RendererAssets {
     pinDotFillContext: new GraphicsContext()
       .circle(0, 0, RENDERER_METRICS.pinDotRadiusPx)
       .fill(RENDERER_COLORS.white),
-    pinDotRingContext: new GraphicsContext()
-      .circle(0, 0, RENDERER_METRICS.pinDotRadiusPx)
-      .stroke({ width: RENDERER_STROKES.pinDotStrokePx, color: RENDERER_COLORS.white }),
+    pinDotRingContext: new GraphicsContext().circle(0, 0, RENDERER_METRICS.pinDotRadiusPx).stroke({
+      width: RENDERER_STROKES.pinDotStrokePx,
+      color: RENDERER_COLORS.white,
+    }),
     selectionCornerContext: new GraphicsContext()
       .rect(
         -RENDERER_METRICS.selectionCornerSizePx / 2,
@@ -338,7 +417,11 @@ export function createRendererAssets(): RendererAssets {
       .stroke(strokeOpts)
       .moveTo(12, 4)
       .quadraticCurveTo(20, 24, 12, 44)
-      .stroke({ width: RENDERER_METRICS.primaryStrokePx, color: symbolStroke, cap: 'round' }),
+      .stroke({
+        width: RENDERER_METRICS.primaryStrokePx,
+        color: symbolStroke,
+        cap: 'round',
+      }),
 
     buttonHousing: new GraphicsContext()
       .roundRect(3, 5, 38, 38, 5)
@@ -346,7 +429,10 @@ export function createRendererAssets(): RendererAssets {
       .stroke(strokeOpts)
       .circle(22, 24, RENDERER_METRICS.buttonPlungerRadiusPx)
       .fill(RENDERER_COLORS.recessWell)
-      .stroke({ width: RENDERER_METRICS.ledBezelStrokePx, color: RENDERER_COLORS.ledBezel }),
+      .stroke({
+        width: RENDERER_METRICS.ledBezelStrokePx,
+        color: RENDERER_COLORS.ledBezel,
+      }),
     buttonPlungerZone: makeButtonPlungerZoneContext(),
     buttonCap: new GraphicsContext()
       .circle(0, 0, RENDERER_METRICS.buttonCapRadiusPx)
@@ -372,7 +458,10 @@ export function createRendererAssets(): RendererAssets {
         RENDERER_METRICS.switchRockerHeightPx,
         RENDERER_METRICS.switchRockerRxPx,
       )
-      .stroke({ width: RENDERER_METRICS.ledBezelStrokePx, color: RENDERER_COLORS.white }),
+      .stroke({
+        width: RENDERER_METRICS.ledBezelStrokePx,
+        color: RENDERER_COLORS.white,
+      }),
     switchThumb: new GraphicsContext()
       .circle(0, 0, RENDERER_METRICS.switchThumbRadiusPx)
       .fill(RENDERER_COLORS.white),
@@ -400,10 +489,16 @@ export function createRendererAssets(): RendererAssets {
     ledBezel: new GraphicsContext()
       .roundRect(7, 5, 38, 38, 9)
       .fill(bodyFill)
-      .stroke({ width: RENDERER_METRICS.ledBezelStrokePx, color: RENDERER_COLORS.ledBezel })
+      .stroke({
+        width: RENDERER_METRICS.ledBezelStrokePx,
+        color: RENDERER_COLORS.ledBezel,
+      })
       .circle(26, 24, 15)
       .fill(RENDERER_COLORS.recessWell)
-      .stroke({ width: RENDERER_METRICS.ledBezelStrokePx, color: RENDERER_COLORS.ledBezel }),
+      .stroke({
+        width: RENDERER_METRICS.ledBezelStrokePx,
+        color: RENDERER_COLORS.ledBezel,
+      }),
     ledLens: new GraphicsContext()
       .circle(26, 24, RENDERER_METRICS.ledLensRadiusPx)
       .fill(RENDERER_COLORS.white),
@@ -430,10 +525,134 @@ export function createRendererAssets(): RendererAssets {
         join: 'round',
       }),
 
-    unknownFallback: new GraphicsContext()
-      .roundRect(2, 2, 44, 44, 4)
+    ffBody3x3: new GraphicsContext()
+      .roundRect(8, 4, 56, 64, RENDERER_METRICS.icCornerRadiusPx)
       .fill(bodyFill)
-      .stroke({ width: RENDERER_METRICS.primaryStrokePx, color: RENDERER_COLORS.warningBright }),
+      .stroke(strokeOpts),
+
+    ffBody3x4: new GraphicsContext()
+      .roundRect(8, 4, 56, 88, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts),
+
+    latch8Body: new GraphicsContext()
+      .roundRect(8, 4, 80, 256, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 216)
+      .lineTo(85, 216)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    counter8Body: new GraphicsContext()
+      .roundRect(8, 4, 80, 208, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts),
+
+    adder8Body: new GraphicsContext()
+      .roundRect(8, 4, 104, 472, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 216)
+      .lineTo(58, 216)
+      .moveTo(11, 432)
+      .lineTo(58, 432)
+      .moveTo(62, 336)
+      .lineTo(109, 336)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    clkChevron: new GraphicsContext().moveTo(0, -5).lineTo(7, 0).lineTo(0, 5).stroke({
+      width: RENDERER_STROKES.clkChevronStrokePx,
+      color: symbolStroke,
+      join: 'round',
+      cap: 'round',
+    }),
+
+    qBarOverbar: new GraphicsContext().moveTo(-4, 0).lineTo(4, 0).stroke({
+      width: RENDERER_STROKES.qBarOverbarPx,
+      color: RENDERER_COLORS.white,
+      cap: 'round',
+    }),
+
+    input8Housing: new GraphicsContext()
+      .roundRect(8, 4, 104, 208, 5)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .roundRect(14, 74, 76, 68, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
+      .roundRect(34, 80, 36, 14, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+    input8ZoneBorder: makeDashedZoneBorderContext(76, 46, RENDERER_METRICS.icCornerRadiusPx),
+    input8ZoneFill: new GraphicsContext()
+      .roundRect(0, 0, 76, 46, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.white),
+    input8ArrowUp: new GraphicsContext().poly([-7, 5, 0, -6, 7, 5]).fill(RENDERER_COLORS.white),
+    input8ArrowDown: new GraphicsContext().poly([-7, -5, 7, -5, 0, 6]).fill(RENDERER_COLORS.white),
+
+    sevenSegHousing: new GraphicsContext()
+      .roundRect(8, 4, 104, 208, 5)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .roundRect(28, 14, 80, 188, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel }),
+    seg7Horiz: new GraphicsContext()
+      .poly([-18, 0, -13, -5, 13, -5, 18, 0, 13, 5, -13, 5])
+      .fill(RENDERER_COLORS.white),
+    seg7Vert: new GraphicsContext()
+      .poly([0, -32, 5, -27, 5, 27, 0, 32, -5, 27, -5, -27])
+      .fill(RENDERER_COLORS.white),
+    seg7Dp: new GraphicsContext().circle(0, 0, 4.5).fill(RENDERER_COLORS.white),
+    seg7HorizHalo: new GraphicsContext()
+      .poly([-22, 0, -15, -8, 15, -8, 22, 0, 15, 8, -15, 8])
+      .fill(RENDERER_COLORS.white),
+    seg7VertHalo: new GraphicsContext()
+      .poly([0, -36, 8, -29, 8, 29, 0, 36, -8, 29, -8, -29])
+      .fill(RENDERER_COLORS.white),
+    seg7DpHalo: new GraphicsContext().circle(0, 0, 9).fill(RENDERER_COLORS.white),
+
+    colorLedHousing: new GraphicsContext()
+      .roundRect(8, 4, 80, 208, 6)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .circle(56, 108, RENDERER_METRICS.colorLedBezelRadiusPx)
+      .fill(RENDERER_COLORS.recessWell)
+      .stroke({
+        width: RENDERER_METRICS.ledBezelStrokePx,
+        color: RENDERER_COLORS.ledBezel,
+      }),
+    colorLedLens: new GraphicsContext()
+      .circle(56, 108, RENDERER_METRICS.colorLedLensRadiusPx)
+      .fill(RENDERER_COLORS.white),
+    colorLedSpecular: new GraphicsContext()
+      .circle(50, 102, RENDERER_STROKES.colorLedSpecularRadiusPx)
+      .fill(RENDERER_COLORS.white),
+
+    scope8Housing: new GraphicsContext()
+      .roundRect(8, 4, 104, 208, 5)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .roundRect(28, 16, 80, 184, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
+      .roundRect(70, 22, 32, 14, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+    scopeBitPip: new GraphicsContext()
+      .roundRect(
+        -RENDERER_METRICS.scopePipSizePx / 2,
+        -RENDERER_METRICS.scopePipSizePx / 2,
+        RENDERER_METRICS.scopePipSizePx,
+        RENDERER_METRICS.scopePipSizePx,
+        1.5,
+      )
+      .fill(RENDERER_COLORS.white),
+
+    unknownFallback: new GraphicsContext().roundRect(2, 2, 44, 44, 4).fill(bodyFill).stroke({
+      width: RENDERER_METRICS.primaryStrokePx,
+      color: RENDERER_COLORS.warningBright,
+    }),
 
     customIcBodies: new Map<number, GraphicsContext>(),
 
@@ -466,6 +685,18 @@ export function createRendererAssets(): RendererAssets {
       fontSize: RENDERER_TYPOGRAPHY.badgeLabelSizePx,
       fontWeight: RENDERER_TYPOGRAPHY.badgeLabelWeight,
       fill: RENDERER_COLORS.labelPrimary,
+    }),
+    byteReadoutStyle: new TextStyle({
+      fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+      fontSize: RENDERER_TYPOGRAPHY.byteReadoutSizePx,
+      fontWeight: RENDERER_TYPOGRAPHY.byteReadoutWeight,
+      fill: RENDERER_COLORS.white,
+    }),
+    badgeMicroStyle: new TextStyle({
+      fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+      fontSize: RENDERER_TYPOGRAPHY.badgeMicroSizePx,
+      fontWeight: RENDERER_TYPOGRAPHY.badgeMicroWeight,
+      fill: RENDERER_COLORS.white,
     }),
   };
 }
@@ -527,6 +758,30 @@ export function destroyRendererAssets(assets: RendererAssets): void {
     assets.portInputOutline,
     assets.portOutputFill,
     assets.portOutputOutline,
+    assets.ffBody3x3,
+    assets.ffBody3x4,
+    assets.latch8Body,
+    assets.counter8Body,
+    assets.adder8Body,
+    assets.clkChevron,
+    assets.qBarOverbar,
+    assets.input8Housing,
+    assets.input8ZoneBorder,
+    assets.input8ZoneFill,
+    assets.input8ArrowUp,
+    assets.input8ArrowDown,
+    assets.sevenSegHousing,
+    assets.seg7Horiz,
+    assets.seg7Vert,
+    assets.seg7Dp,
+    assets.seg7HorizHalo,
+    assets.seg7VertHalo,
+    assets.seg7DpHalo,
+    assets.colorLedHousing,
+    assets.colorLedLens,
+    assets.colorLedSpecular,
+    assets.scope8Housing,
+    assets.scopeBitPip,
     assets.unknownFallback,
     ...assets.customIcBodies.values(),
   ];
@@ -543,4 +798,6 @@ export function destroyRendererAssets(assets: RendererAssets): void {
   assets.warningBadgeStyle.destroy();
   assets.contentionBadgeStyle.destroy();
   assets.icTitleStyle.destroy();
+  assets.byteReadoutStyle.destroy();
+  assets.badgeMicroStyle.destroy();
 }

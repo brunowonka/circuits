@@ -1,4 +1,10 @@
-import type { ComponentId, FlattenedNetlist, LogicLevel, NodeId } from '../core';
+import {
+  type ComponentId,
+  type FlattenedNetlist,
+  type LogicLevel,
+  type NodeId,
+  asComponentId,
+} from '../core';
 import {
   ArenaProducer,
   ArenaReader,
@@ -10,6 +16,7 @@ import { MockSimEngine } from './mockSimEngine';
 import {
   type ArenaAttachment,
   INPUT_KIND_BUTTON_SET,
+  INPUT_KIND_BYTE_SET,
   INPUT_KIND_SWITCH_SET,
   IPC_PROTOCOL_VERSION,
   type LoadNetlistMode,
@@ -683,6 +690,23 @@ export class SimulationClient {
     }
 
     this.producer?.enqueue(componentId, wireKind, level);
+  }
+
+  pokeByteInput(componentId: ComponentId, value: number): void {
+    this.ensureInitialized();
+    const validId = asComponentId(componentId);
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+      throw new RangeError(`Byte input value must be an integer in 0..255, got ${String(value)}.`);
+    }
+    const byte = value === 0 ? 0 : value;
+
+    if (this._mode === 'degraded-mock' && this.mockEngine !== null) {
+      this.mockEngine.applyInputPoke(validId, INPUT_KIND_BYTE_SET, byte);
+      this.mockPublishSeq = (this.mockPublishSeq + 1) >>> 0;
+      return;
+    }
+
+    this.producer?.enqueue(validId, INPUT_KIND_BYTE_SET, byte);
   }
 
   flushPendingPokes(): void {

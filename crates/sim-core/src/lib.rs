@@ -13,8 +13,8 @@ pub use netlist::{
     ValidatedNetlist,
 };
 pub use types::{
-    BitWidth, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, InputKind, LoadMode,
-    LogicLevel, NetlistGeneration, NodeCount, NodeId, PinDirection, PinIndex, PokeOutcome,
-    SchemaVersion, StepClockOutcome, Tick, TickCount, MAX_SAFE_COMPONENT_ID,
-    SUPPORTED_SCHEMA_VERSION,
+    BitWidth, ByteValue, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, InputKind,
+    InputPayload, LoadMode, LogicLevel, NetlistGeneration, NodeCount, NodeId, OutputNodes,
+    PinDirection, PinIndex, PokeOutcome, SchemaVersion, StepClockOutcome, Tick, TickCount,
+    MAX_SAFE_COMPONENT_ID, SUPPORTED_SCHEMA_VERSION,
 };

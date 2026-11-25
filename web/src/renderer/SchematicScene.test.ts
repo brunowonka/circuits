@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, type Sprite, Text } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type CompilerDiagnostic,
@@ -116,14 +116,33 @@ describe('SchematicScene.ts', () => {
       id: asSubcircuitId('ic-1'),
       typeId: 'custom_buf' as CustomComponentTypeId,
       name: 'BUF',
-      inputs: [{ name: 'in', direction: 'input', x: asGridX(0), y: asGridY(0), bitWidth: 1 }],
-      outputs: [{ name: 'out', direction: 'output', x: asGridX(4), y: asGridY(0), bitWidth: 1 }],
+      inputs: [
+        {
+          name: 'in',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(0),
+          bitWidth: 1,
+        },
+      ],
+      outputs: [
+        {
+          name: 'out',
+          direction: 'output',
+          x: asGridX(4),
+          y: asGridY(0),
+          bitWidth: 1,
+        },
+      ],
       schematic: { components: [], wires: [] },
       updatedAt: '2026-01-01T00:00:00Z',
     };
     const customIcs = createCustomIcRegistry([customDef]);
 
-    const sw = makeComp(1, 'io_switch', 2, 2, { label: 'SW1', params: { defaultState: 0 } });
+    const sw = makeComp(1, 'io_switch', 2, 2, {
+      label: 'SW1',
+      params: { defaultState: 0 },
+    });
     const ledOnScreen = makeComp(2, 'io_led', 6, 2, {
       label: 'LED1',
       params: { color: 'green' },
@@ -133,8 +152,12 @@ describe('SchematicScene.ts', () => {
       params: { color: 'red' },
     });
     const portEmpty = makeComp(4, 'port_input', 2, 6, { label: '' });
-    const clock = makeComp(5, 'io_clock', 2, 10, { params: { halfPeriodTicks: 5 } });
-    const custom = makeComp(6, 'custom_buf' as CustomComponentTypeId, 10, 10, { label: 'U1' });
+    const clock = makeComp(5, 'io_clock', 2, 10, {
+      params: { halfPeriodTicks: 5 },
+    });
+    const custom = makeComp(6, 'custom_buf' as CustomComponentTypeId, 10, 10, {
+      label: 'U1',
+    });
     const unknown = makeComp(7, 'unknown_part_v99' as PlacedComponent['typeId'], 16, 10);
 
     const w1 = makeWire('w1', 4, 3, 6, 3);
@@ -313,7 +336,9 @@ describe('SchematicScene.ts', () => {
     const scene = new SchematicScene(stage, assets);
     scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 800, height: 600 });
 
-    const swDefaultOn = makeComp(1, 'io_switch', 1, 1, { params: { defaultState: 1 } });
+    const swDefaultOn = makeComp(1, 'io_switch', 1, 1, {
+      params: { defaultState: 1 },
+    });
     const btn = makeComp(2, 'io_button', 0, 0); // out pin at (48, 24)
 
     scene.syncState({
@@ -415,17 +440,51 @@ describe('SchematicScene.ts', () => {
       id: asSubcircuitId('sub_1'),
       typeId: icTypeId,
       name: 'Chip',
-      inputs: [{ name: 'a', direction: 'input', x: asGridX(0), y: asGridY(1), bitWidth: 1 }],
-      outputs: [{ name: 'y', direction: 'output', x: asGridX(3), y: asGridY(1), bitWidth: 1 }],
+      inputs: [
+        {
+          name: 'a',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(1),
+          bitWidth: 1,
+        },
+      ],
+      outputs: [
+        {
+          name: 'y',
+          direction: 'output',
+          x: asGridX(3),
+          y: asGridY(1),
+          bitWidth: 1,
+        },
+      ],
       schematic: { components: [], wires: [] },
       updatedAt: '2026-11-23T00:00:00Z',
     };
     const expandedDef: SubcircuitDefinition = {
       ...baseDef,
       inputs: [
-        { name: 'a', direction: 'input', x: asGridX(0), y: asGridY(1), bitWidth: 1 },
-        { name: 'b', direction: 'input', x: asGridX(0), y: asGridY(2), bitWidth: 1 },
-        { name: 'c', direction: 'input', x: asGridX(0), y: asGridY(3), bitWidth: 1 },
+        {
+          name: 'a',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(1),
+          bitWidth: 1,
+        },
+        {
+          name: 'b',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(2),
+          bitWidth: 1,
+        },
+        {
+          name: 'c',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(3),
+          bitWidth: 1,
+        },
       ],
     };
 
@@ -492,10 +551,30 @@ describe('SchematicScene.ts', () => {
       id: asSubcircuitId('sub_dual'),
       typeId: icTypeId,
       name: 'DualOut',
-      inputs: [{ name: 'a', direction: 'input', x: asGridX(0), y: asGridY(1), bitWidth: 1 }],
+      inputs: [
+        {
+          name: 'a',
+          direction: 'input',
+          x: asGridX(0),
+          y: asGridY(1),
+          bitWidth: 1,
+        },
+      ],
       outputs: [
-        { name: 'y1', direction: 'output', x: asGridX(3), y: asGridY(1), bitWidth: 1 },
-        { name: 'y2', direction: 'output', x: asGridX(3), y: asGridY(3), bitWidth: 1 },
+        {
+          name: 'y1',
+          direction: 'output',
+          x: asGridX(3),
+          y: asGridY(1),
+          bitWidth: 1,
+        },
+        {
+          name: 'y2',
+          direction: 'output',
+          x: asGridX(3),
+          y: asGridY(3),
+          bitWidth: 1,
+        },
       ],
       schematic: { components: [], wires: [] },
       updatedAt: '2026-11-23T00:00:00Z',
@@ -537,6 +616,339 @@ describe('SchematicScene.ts', () => {
     expect(bounds.minX).toBeLessThan(120);
     expect(bounds.maxX).toBeGreaterThan(240);
     expect(bounds.maxY).toBeLessThan(65);
+
+    scene.destroy();
+    destroyRendererAssets(assets);
+  });
+
+  it('reconciles COMP-011..COMP-021 with upright 0-deg labels, positioned 8px pin stubs, LOD hiding, and param rebuilds', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 2400, height: 1600 });
+
+    const comps: PlacedComponent[] = [
+      makeComp(1, 'ff_d', 0, 0, { rotation: 90 }),
+      makeComp(2, 'ff_sr', 5, 0),
+      makeComp(3, 'ff_jk', 10, 0),
+      makeComp(4, 'ff_t', 15, 0),
+      makeComp(5, 'seq_latch_8', 20, 0),
+      makeComp(6, 'seq_counter_8', 26, 0),
+      makeComp(7, 'arith_adder_8', 32, 0),
+      makeComp(8, 'io_input_8', 40, 0, { params: { value: 42, radix: 'hex' } }),
+      makeComp(9, 'io_7seg', 48, 0, {
+        params: { color: 'green', activeLow: true },
+      }),
+      makeComp(10, 'io_color_led', 56, 0),
+      makeComp(11, 'io_scope_8', 62, 0, {
+        params: { radix: 'dec', signed: true },
+      }),
+    ];
+
+    scene.syncState({
+      components: comps,
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+
+    expect(scene.getComponentCount()).toBe(11);
+
+    // Every label & overbar in labelLayer stays at rotation 0 even on 90°-rotated ff_d
+    const ffDLabels = scene.labelLayer.children[0] as Container;
+    expect(ffDLabels.children.length).toBeGreaterThanOrEqual(5);
+    for (const child of ffDLabels.children) {
+      expect(child.rotation).toBe(0);
+    }
+
+    // Verify stubIcPin positioning on rotated ff_d (d input at localY=1 -> y=24, q output at x=72-8=64, y=24)
+    const ffDBody = scene.componentLayer.children[0]?.children[0] as Container;
+    const dStub = ffDBody.children[2] as Graphics;
+    const qStub = ffDBody.children[6] as Graphics;
+    expect(dStub.x).toBe(0);
+    expect(dStub.y).toBe(24);
+    expect(qStub.x).toBe(64);
+    expect(qStub.y).toBe(24);
+
+    // Zoom < 50% hides microObjects (pin labels + Q_bar overbar) while keeping valueReadoutText visible
+    scene.setCamera({ panX: 0, panY: 0, zoom: 0.45 }, { width: 2400, height: 1600 });
+    for (const child of ffDLabels.children) {
+      expect(child.visible).toBe(false);
+    }
+    const input8Labels = scene.labelLayer.children[7] as Container;
+    const readoutText = input8Labels.children.find(
+      (ch) => ch instanceof Text && ch.text === '0x2A',
+    ) as Text | undefined;
+    expect(readoutText).toBeDefined();
+    expect(readoutText?.visible).toBe(true);
+
+    // Changing params (value, radix, signed, activeLow) triggers clean component rebuild
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 2400, height: 1600 });
+    const prevInput8Container = scene.componentLayer.children[7];
+    const updatedComps = comps.map((c) =>
+      c.id === asComponentId(8) ? { ...c, params: { value: 172, radix: 'bin' as const } } : c,
+    );
+    scene.syncState({
+      components: updatedComps,
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+    expect(scene.componentLayer.children[7]).not.toBe(prevInput8Container);
+    const binText = scene.labelLayer.children
+      .flatMap((layerChild) => layerChild.children)
+      .find((ch) => ch instanceof Text && ch.text === '10101100');
+    expect(binText).toBeDefined();
+
+    scene.destroy();
+    destroyRendererAssets(assets);
+  });
+
+  it('updates io_7seg, io_color_led, io_input_8, and io_scope_8 in updateLiveSignals with zero allocations and dirty-checked Text', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 2400, height: 1600 });
+
+    const seg7 = makeComp(1, 'io_7seg', 0, 0, {
+      params: { color: 'blue', activeLow: true },
+    });
+    const colorLed = makeComp(2, 'io_color_led', 6, 0);
+    const input8 = makeComp(3, 'io_input_8', 11, 0, {
+      params: { value: 5, radix: 'dec' },
+    });
+    const scope8 = makeComp(4, 'io_scope_8', 17, 0, {
+      params: { radix: 'dec', signed: true },
+    });
+
+    // Nodes: 0..7 = seg7 (a..dp), 8..15 = colorLed (b0..r2), 16..23 = input8 (out0..out7), 24..31 = scope8 (in0..in7)
+    const seg7Nodes: Record<string, NodeId> = {};
+    for (const [idx, name] of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'dp'].entries()) {
+      seg7Nodes[name] = asNodeId(idx);
+    }
+    const colorNodes: Record<string, NodeId> = {};
+    for (const [idx, name] of ['b0', 'b1', 'g0', 'g1', 'g2', 'r0', 'r1', 'r2'].entries()) {
+      colorNodes[name] = asNodeId(8 + idx);
+    }
+    const inputNodes: Record<string, NodeId> = {};
+    const scopeNodes: Record<string, NodeId> = {};
+    for (let i = 0; i < 8; i++) {
+      inputNodes[`out${i}`] = asNodeId(16 + i);
+      scopeNodes[`in${i}`] = asNodeId(24 + i);
+    }
+
+    scene.syncState({
+      components: [seg7, colorLed, input8, scope8],
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map([
+        [seg7.id, seg7Nodes],
+        [colorLed.id, colorNodes],
+        [input8.id, inputNodes],
+        [scope8.id, scopeNodes],
+      ]),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+
+    const nodeStates = new Uint8Array(32);
+    // seg7 activeLow: a=0 (lit), b=1 (unlit), rest 0 (lit)
+    nodeStates[1] = 1;
+    // colorLed: 0x00 (unlit) initially
+    // input8: 5 (101)
+    nodeStates[16] = 1;
+    nodeStates[18] = 1;
+    // scope8: 0xAC (172 unsigned, -84 signed) = 10101100
+    for (let b = 0; b < 8; b++) {
+      nodeStates[24 + b] = (0xac >>> b) & 1;
+    }
+
+    const input8Labels = scene.labelLayer.children[2] as Container;
+    const input8Readout = input8Labels.children.find(
+      (ch) => ch instanceof Text && ch.text === '5',
+    ) as Text;
+    const scope8Labels = scene.labelLayer.children[3] as Container;
+    const scope8Readout = scope8Labels.children.find(
+      (ch) => ch instanceof Text && ch.text === '0',
+    ) as Text;
+
+    const clearSpy = vi.spyOn(Graphics.prototype, 'clear');
+    const moveToSpy = vi.spyOn(Graphics.prototype, 'moveTo');
+    const lineToSpy = vi.spyOn(Graphics.prototype, 'lineTo');
+    const rectSpy = vi.spyOn(Graphics.prototype, 'rect');
+    const circleSpy = vi.spyOn(Graphics.prototype, 'circle');
+    const strokeSpy = vi.spyOn(Graphics.prototype, 'stroke');
+    const fillSpy = vi.spyOn(Graphics.prototype, 'fill');
+    const addChildSpy = vi.spyOn(Container.prototype, 'addChild');
+
+    const findDescriptor = (obj: object, prop: PropertyKey): PropertyDescriptor | undefined => {
+      let cur: object | null = obj;
+      while (cur !== null) {
+        const desc = Object.getOwnPropertyDescriptor(cur, prop);
+        if (desc !== undefined) return desc;
+        cur = Object.getPrototypeOf(cur);
+      }
+      return undefined;
+    };
+
+    let inputTextWrites = 0;
+    let scopeTextWrites = 0;
+    const origInputDesc = findDescriptor(Object.getPrototypeOf(input8Readout), 'text');
+    const origScopeDesc = findDescriptor(Object.getPrototypeOf(scope8Readout), 'text');
+    expect(origInputDesc?.get).toBeDefined();
+    expect(origScopeDesc?.get).toBeDefined();
+    Object.defineProperty(input8Readout, 'text', {
+      configurable: true,
+      get: () => origInputDesc?.get?.call(input8Readout) as string,
+      set: (v: string) => {
+        inputTextWrites += 1;
+        origInputDesc?.set?.call(input8Readout, v);
+      },
+    });
+    Object.defineProperty(scope8Readout, 'text', {
+      configurable: true,
+      get: () => origScopeDesc?.get?.call(scope8Readout) as string,
+      set: (v: string) => {
+        scopeTextWrites += 1;
+        origScopeDesc?.set?.call(scope8Readout, v);
+      },
+    });
+
+    try {
+      // Frame 1: scope changes 0 -> -84, input8 stays 5 (no write!)
+      scene.updateLiveSignals(
+        nodeStates,
+        32,
+        new Set(),
+        () => undefined,
+        () => undefined,
+      );
+      // Frame 2: steady state -> ZERO Text.text writes and ZERO Graphics/addChild calls
+      scene.updateLiveSignals(
+        nodeStates,
+        32,
+        new Set(),
+        () => undefined,
+        () => undefined,
+      );
+
+      expect(inputTextWrites).toBe(0);
+      expect(scopeTextWrites).toBe(1);
+      expect(scope8Readout.text).toBe('-84');
+
+      expect(clearSpy).not.toHaveBeenCalled();
+      expect(moveToSpy).not.toHaveBeenCalled();
+      expect(lineToSpy).not.toHaveBeenCalled();
+      expect(rectSpy).not.toHaveBeenCalled();
+      expect(circleSpy).not.toHaveBeenCalled();
+      expect(strokeSpy).not.toHaveBeenCalled();
+      expect(fillSpy).not.toHaveBeenCalled();
+      expect(addChildSpy).not.toHaveBeenCalled();
+
+      // Verify seg7 activeLow + halo
+      const seg7Body = scene.componentLayer.children[0]?.children[0] as Container;
+      // children[0]=housing, then pairs (halo, seg) for a..dp
+      const segAHalo = seg7Body.children[1] as Graphics;
+      const segA = seg7Body.children[2] as Graphics;
+      const segBHalo = seg7Body.children[3] as Graphics;
+      const segB = seg7Body.children[4] as Graphics;
+      expect(segA.tint).toBe(RENDERER_LED_COLORS.blue.lit);
+      expect(segAHalo.visible).toBe(true);
+      expect(segB.tint).toBe(RENDERER_LED_COLORS.blue.unlit);
+      expect(segBHalo.visible).toBe(false);
+
+      // Verify colorLed 0x00 unlit (#1E2430, halo hidden)
+      const colorBody = scene.componentLayer.children[1]?.children[0] as Container;
+      const colorLens = colorBody.children[1] as Graphics;
+      const colorHalo = colorBody.children[3] as Sprite;
+      expect(colorLens.tint).toBe(RENDERER_COLORS.colorLedUnlit);
+      expect(colorHalo.visible).toBe(false);
+
+      // Drive colorLed to 0xE0 (pure red #FF0000) and then 0xFF (pure white #FFFFFF)
+      nodeStates[13] = 1;
+      nodeStates[14] = 1;
+      nodeStates[15] = 1;
+      scene.updateLiveSignals(
+        nodeStates,
+        32,
+        new Set(),
+        () => undefined,
+        () => undefined,
+      );
+      expect(colorLens.tint).toBe(0xff0000);
+      expect(colorHalo.visible).toBe(true);
+      expect(colorHalo.tint).toBe(0xff0000);
+      expect(colorHalo.alpha).toBe(RENDERER_ALPHAS.ledHaloLit);
+
+      for (let b = 0; b < 8; b++) nodeStates[8 + b] = 1;
+      scene.updateLiveSignals(
+        nodeStates,
+        32,
+        new Set(),
+        () => undefined,
+        () => undefined,
+      );
+      expect(colorLens.tint).toBe(0xffffff);
+      expect(colorHalo.tint).toBe(0xffffff);
+
+      // Verify scope8 8-pip bit-bar (LSB=pips[0]..MSB=pips[7]) for 0xAC (10101100)
+      const scopeBody = scene.componentLayer.children[3]?.children[0] as Container;
+      // child[0]=housing, children[1..8]=pips[0..7]
+      expect((scopeBody.children[1] as Graphics).tint).toBe(RENDERER_COLORS.scopePipOff); // bit 0 = 0
+      expect((scopeBody.children[3] as Graphics).tint).toBe(RENDERER_COLORS.signalHigh); // bit 2 = 1
+      expect((scopeBody.children[8] as Graphics).tint).toBe(RENDERER_COLORS.signalHigh); // bit 7 = 1
+
+      // Verify getPendingByteInput overrides io_input_8 readout & output pin stubs
+      scene.updateLiveSignals(
+        nodeStates,
+        32,
+        new Set(),
+        () => undefined,
+        (id) => (id === input8.id ? 255 : undefined),
+      );
+      expect(input8Readout.text).toBe('255');
+      expect(inputTextWrites).toBe(1);
+
+      // Verify syncInteraction highlights io_input_8 ▲/▼ zones on hover & pressedActuator
+      scene.syncInteraction({
+        mode: 'idle',
+        cursor: 'pointer',
+        hover: {
+          kind: 'inner-actuator',
+          componentId: input8.id,
+          actuatorId: 'input8-inc',
+        },
+        marqueeRect: null,
+        dragPreview: null,
+        wiringPreview: null,
+        ghostPreview: null,
+        pressedActuator: { componentId: input8.id, actuatorId: 'input8-dec' },
+      });
+      const input8Body = scene.componentLayer.children[2]?.children[0] as Container;
+      // 0: housing, 1: incFill, 2: incBorder, 3: upArrow, 4: decFill, 5: decBorder, 6: downArrow
+      expect((input8Body.children[1] as Graphics).alpha).toBe(RENDERER_ALPHAS.input8HoverFill);
+      expect((input8Body.children[2] as Graphics).tint).toBe(RENDERER_COLORS.actuatorActiveStroke);
+      expect((input8Body.children[4] as Graphics).alpha).toBe(RENDERER_ALPHAS.actuatorActiveFill);
+      expect((input8Body.children[5] as Graphics).tint).toBe(RENDERER_COLORS.actuatorActiveStroke);
+    } finally {
+      vi.restoreAllMocks();
+    }
 
     scene.destroy();
     destroyRendererAssets(assets);

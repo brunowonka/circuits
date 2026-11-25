@@ -56,6 +56,7 @@ export interface SchematicRendererState {
   readonly activeNodeCount: number;
   readonly heldButtons: ReadonlySet<ComponentId>;
   readonly getPendingSwitchLevel: (componentId: ComponentId) => LogicLevel | undefined;
+  readonly getPendingByteInput?: (componentId: ComponentId) => number | undefined;
   readonly toolMode: RendererToolMode;
   readonly armedTypeId: ComponentTypeId | null;
   readonly ghostRotation: RotationDeg;
@@ -67,7 +68,7 @@ export interface SchematicRendererState {
 
 export type LiveSignalSnapshot = Pick<
   SchematicRendererState,
-  'nodeStates' | 'activeNodeCount' | 'heldButtons' | 'getPendingSwitchLevel'
+  'nodeStates' | 'activeNodeCount' | 'heldButtons' | 'getPendingSwitchLevel' | 'getPendingByteInput'
 >;
 
 export interface SchematicRendererCallbacks {
@@ -92,6 +93,7 @@ export interface SchematicRendererCallbacks {
   readonly onReleaseButton: (componentId: ComponentId) => void;
   readonly onReleaseAllButtons: () => void;
   readonly onToggleSwitch: (componentId: ComponentId) => void;
+  readonly onStepByteInput?: (componentId: ComponentId, delta: 1 | -1) => void;
 }
 
 export interface PixiApplicationLike {
@@ -268,6 +270,9 @@ export class PixiSchematicRenderer {
       activeNodeCount: snapshot.activeNodeCount,
       heldButtons: snapshot.heldButtons,
       getPendingSwitchLevel: snapshot.getPendingSwitchLevel,
+      ...(snapshot.getPendingByteInput !== undefined
+        ? { getPendingByteInput: snapshot.getPendingByteInput }
+        : {}),
     };
     this.liveSignalsUpdatedDuringInit = false;
 
@@ -305,6 +310,7 @@ export class PixiSchematicRenderer {
         snapshot.activeNodeCount,
         snapshot.heldButtons,
         snapshot.getPendingSwitchLevel,
+        snapshot.getPendingByteInput,
       );
       this.updateCanvasCursor();
       this.app.render();
@@ -327,6 +333,7 @@ export class PixiSchematicRenderer {
       snapshot.activeNodeCount,
       snapshot.heldButtons,
       snapshot.getPendingSwitchLevel,
+      snapshot.getPendingByteInput,
     );
     this.app.render();
   }
@@ -475,6 +482,7 @@ export class PixiSchematicRenderer {
         live.activeNodeCount,
         live.heldButtons,
         live.getPendingSwitchLevel,
+        live.getPendingByteInput,
       );
     }
     this.app.render();
@@ -532,6 +540,9 @@ export class PixiSchematicRenderer {
         case 'toggle-switch':
           this.callbacks.onToggleSwitch(eff.componentId);
           break;
+        case 'step-byte-input':
+          this.callbacks.onStepByteInput?.(eff.componentId, eff.delta);
+          break;
       }
     }
   }
@@ -551,6 +562,7 @@ export class PixiSchematicRenderer {
         live.activeNodeCount,
         live.heldButtons,
         live.getPendingSwitchLevel,
+        live.getPendingByteInput,
       );
     }
     this.updateCanvasCursor();
@@ -629,7 +641,8 @@ export class PixiSchematicRenderer {
         prevSnap.marqueeRect !== null ||
         nextSnap.dragPreview !== null ||
         prevSnap.dragPreview !== null ||
-        nextSnap.wiringPreview !== prevSnap.wiringPreview
+        nextSnap.wiringPreview !== prevSnap.wiringPreview ||
+        nextSnap.pressedActuator !== prevSnap.pressedActuator
       ) {
         this.applyInteractionPass(effects);
       }
@@ -667,7 +680,10 @@ export class PixiSchematicRenderer {
     };
 
     const onWindowKeyDown = (ev: KeyboardEvent): void => {
-      const effects = this.interaction.handleKeyDown({ key: ev.key, code: ev.code });
+      const effects = this.interaction.handleKeyDown({
+        key: ev.key,
+        code: ev.code,
+      });
       if (effects.length > 0 || ev.key === 'Escape') {
         this.applyInteractionPass(effects);
       }

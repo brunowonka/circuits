@@ -3,11 +3,11 @@
 use std::error::Error;
 
 use sim_core::{
-    BitWidth, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, InputKind, LoadMode,
-    LogicLevel, NetlistError, NetlistGeneration, NodeCount, NodeId, PinDirection, PinIndex,
-    PokeOutcome, RawComponent, RawComponentParams, RawNetlist, RawPinBinding, SchemaVersion,
-    StepClockOutcome, Tick, TickCount, ValidatedNetlist, MAX_SAFE_COMPONENT_ID,
-    SUPPORTED_SCHEMA_VERSION,
+    BitWidth, ByteValue, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, InputKind,
+    InputPayload, LoadMode, LogicLevel, NetlistError, NetlistGeneration, NodeCount, NodeId,
+    PinDirection, PinIndex, PokeOutcome, RawComponent, RawComponentParams, RawNetlist,
+    RawPinBinding, SchemaVersion, StepClockOutcome, Tick, TickCount, ValidatedNetlist,
+    MAX_SAFE_COMPONENT_ID, SUPPORTED_SCHEMA_VERSION,
 };
 
 fn pin(node: u32) -> RawPinBinding {
@@ -56,9 +56,39 @@ fn logic_level_and_domain_enums_cover_all_variants() {
     assert_eq!(InputKind::from_u8(0), None);
     assert_eq!(InputKind::from_u8(1), Some(InputKind::ButtonSet));
     assert_eq!(InputKind::from_u8(2), Some(InputKind::SwitchSet));
-    assert_eq!(InputKind::from_u8(3), None);
+    assert_eq!(InputKind::from_u8(3), Some(InputKind::ByteSet));
+    assert_eq!(InputKind::from_u8(4), None);
     assert_eq!(InputKind::ButtonSet.as_u8(), 1);
     assert_eq!(InputKind::SwitchSet.as_u8(), 2);
+    assert_eq!(InputKind::ByteSet.as_u8(), 3);
+
+    assert_eq!(ByteValue::ZERO, ByteValue(0));
+    let sample_byte = ByteValue(0b1010_1100);
+    let expected_bits = [
+        LogicLevel::Low,
+        LogicLevel::Low,
+        LogicLevel::High,
+        LogicLevel::High,
+        LogicLevel::Low,
+        LogicLevel::High,
+        LogicLevel::Low,
+        LogicLevel::High,
+        LogicLevel::Low,
+    ];
+    for (idx, exp) in expected_bits.iter().enumerate() {
+        assert_eq!(
+            sample_byte.bit(PinIndex(u8::try_from(idx).unwrap_or(u8::MAX))),
+            *exp
+        );
+    }
+    assert_eq!(
+        InputPayload::Bit(LogicLevel::High),
+        InputPayload::Bit(LogicLevel::High)
+    );
+    assert_eq!(
+        InputPayload::Byte(sample_byte),
+        InputPayload::Byte(ByteValue(0xAC))
+    );
 
     assert_eq!(StepClockOutcome::ClockEdgeReached.as_u32(), 1);
     assert_eq!(StepClockOutcome::NoClocks.as_u32(), 2);
@@ -165,6 +195,101 @@ fn component_kind_id_catalog_metadata_matches_spec() {
         ("io_switch", ComponentKindId::IoSwitch, 0, 1, &[], &["out"]),
         ("io_clock", ComponentKindId::IoClock, 0, 1, &[], &["out"]),
         ("io_led", ComponentKindId::IoLed, 1, 0, &["in"], &[]),
+        (
+            "ff_d",
+            ComponentKindId::FfD,
+            2,
+            2,
+            &["d", "clk"],
+            &["q", "q_bar"],
+        ),
+        (
+            "ff_sr",
+            ComponentKindId::FfSr,
+            3,
+            2,
+            &["s", "clk", "r"],
+            &["q", "q_bar"],
+        ),
+        (
+            "ff_jk",
+            ComponentKindId::FfJk,
+            3,
+            2,
+            &["j", "clk", "k"],
+            &["q", "q_bar"],
+        ),
+        (
+            "ff_t",
+            ComponentKindId::FfT,
+            2,
+            2,
+            &["t", "clk"],
+            &["q", "q_bar"],
+        ),
+        (
+            "seq_latch_8",
+            ComponentKindId::SeqLatch8,
+            9,
+            8,
+            &["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "en"],
+            &["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7"],
+        ),
+        (
+            "seq_counter_8",
+            ComponentKindId::SeqCounter8,
+            2,
+            8,
+            &["clk", "rst"],
+            &["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7"],
+        ),
+        (
+            "arith_adder_8",
+            ComponentKindId::ArithAdder8,
+            17,
+            9,
+            &[
+                "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "b0", "b1", "b2", "b3", "b4", "b5",
+                "b6", "b7", "cin",
+            ],
+            &[
+                "sum0", "sum1", "sum2", "sum3", "sum4", "sum5", "sum6", "sum7", "cout",
+            ],
+        ),
+        (
+            "io_input_8",
+            ComponentKindId::IoInput8,
+            0,
+            8,
+            &[],
+            &[
+                "out0", "out1", "out2", "out3", "out4", "out5", "out6", "out7",
+            ],
+        ),
+        (
+            "io_7seg",
+            ComponentKindId::Io7Seg,
+            8,
+            0,
+            &["a", "b", "c", "d", "e", "f", "g", "dp"],
+            &[],
+        ),
+        (
+            "io_color_led",
+            ComponentKindId::IoColorLed,
+            8,
+            0,
+            &["b0", "b1", "g0", "g1", "g2", "r0", "r1", "r2"],
+            &[],
+        ),
+        (
+            "io_scope_8",
+            ComponentKindId::IoScope8,
+            8,
+            0,
+            &["in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7"],
+            &[],
+        ),
     ];
 
     for (type_id, expected_id, in_arity, out_arity, in_names, out_names) in cases {
@@ -184,11 +309,27 @@ fn component_kind_id_catalog_metadata_matches_spec() {
 }
 
 #[test]
-fn validates_all_ten_component_kinds_in_single_netlist() {
+fn validates_all_twenty_one_component_kinds_in_single_netlist() {
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+    let nodes = |start: u32| -> [NodeId; 8] {
+        [
+            NodeId(start),
+            NodeId(start + 1),
+            NodeId(start + 2),
+            NodeId(start + 3),
+            NodeId(start + 4),
+            NodeId(start + 5),
+            NodeId(start + 6),
+            NodeId(start + 7),
+        ]
+    };
+
     let raw = RawNetlist {
         schema_version: 1,
         netlist_generation: 42,
-        node_count: 10,
+        node_count: 55,
         components: vec![
             comp(
                 1,
@@ -204,7 +345,7 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 vec![pin(1)],
                 RawComponentParams {
                     default_state: Some(1),
-                    half_period_ticks: None,
+                    ..RawComponentParams::default()
                 },
             ),
             comp(
@@ -213,8 +354,8 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 vec![],
                 vec![pin(2)],
                 RawComponentParams {
-                    default_state: None,
                     half_period_ticks: Some(10),
+                    ..RawComponentParams::default()
                 },
             ),
             comp(
@@ -266,26 +407,121 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 vec![],
                 RawComponentParams::default(),
             ),
+            comp(
+                11,
+                "ff_d",
+                vec![pin(0), pin(2)],
+                vec![pin(9), pin(10)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                12,
+                "ff_sr",
+                vec![pin(0), pin(2), pin(1)],
+                vec![pin(11), pin(12)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                13,
+                "ff_jk",
+                vec![pin(0), pin(2), pin(1)],
+                vec![pin(13), pin(14)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                14,
+                "ff_t",
+                vec![pin(1), pin(2)],
+                vec![pin(15), pin(16)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                15,
+                "io_input_8",
+                vec![],
+                pins(17, 8),
+                RawComponentParams {
+                    value: Some(255),
+                    ..RawComponentParams::default()
+                },
+            ),
+            comp(
+                16,
+                "seq_latch_8",
+                {
+                    let mut v = pins(17, 8);
+                    v.push(pin(1));
+                    v
+                },
+                pins(25, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                17,
+                "seq_counter_8",
+                vec![pin(2), pin(0)],
+                pins(33, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                18,
+                "arith_adder_8",
+                {
+                    let mut v = pins(17, 8);
+                    v.extend(pins(25, 8));
+                    v.push(pin(1));
+                    v
+                },
+                pins(41, 9),
+                RawComponentParams::default(),
+            ),
+            comp(
+                19,
+                "io_7seg",
+                pins(33, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
+            comp(
+                20,
+                "io_color_led",
+                pins(41, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
+            comp(
+                21,
+                "io_scope_8",
+                pins(25, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
         ],
     };
 
     let Ok(validated) = ValidatedNetlist::try_from(raw) else {
-        panic!("expected all-10-components netlist to validate");
+        panic!("expected all-21-components netlist to validate");
     };
 
     assert_eq!(validated.schema_version(), SchemaVersion(1));
     assert_eq!(validated.netlist_generation().get(), 42);
-    assert_eq!(validated.node_count(), NodeCount(10));
-    assert_eq!(validated.components().len(), 10);
+    assert_eq!(validated.node_count(), NodeCount(55));
+    assert_eq!(validated.components().len(), 21);
 
     let Some(hp10) = HalfPeriodTicks::new(10) else {
         panic!("10 is non-zero");
     };
-    let expected = [
+    let expected: Vec<(
+        ComponentId,
+        ComponentKind,
+        Vec<NodeId>,
+        ComponentKindId,
+        &str,
+    )> = vec![
         (
             ComponentId(1),
             ComponentKind::IoButton { output: NodeId(0) },
-            Some(NodeId(0)),
+            vec![NodeId(0)],
             ComponentKindId::IoButton,
             "io_button",
         ),
@@ -295,7 +531,7 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 output: NodeId(1),
                 default_state: LogicLevel::High,
             },
-            Some(NodeId(1)),
+            vec![NodeId(1)],
             ComponentKindId::IoSwitch,
             "io_switch",
         ),
@@ -305,7 +541,7 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 output: NodeId(2),
                 half_period: hp10,
             },
-            Some(NodeId(2)),
+            vec![NodeId(2)],
             ComponentKindId::IoClock,
             "io_clock",
         ),
@@ -315,7 +551,7 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 input: NodeId(0),
                 output: NodeId(3),
             },
-            Some(NodeId(3)),
+            vec![NodeId(3)],
             ComponentKindId::GateNot,
             "gate_not",
         ),
@@ -326,7 +562,7 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 b: NodeId(1),
                 output: NodeId(4),
             },
-            Some(NodeId(4)),
+            vec![NodeId(4)],
             ComponentKindId::GateAnd,
             "gate_and",
         ),
@@ -337,7 +573,7 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 b: NodeId(2),
                 output: NodeId(5),
             },
-            Some(NodeId(5)),
+            vec![NodeId(5)],
             ComponentKindId::GateNand,
             "gate_nand",
         ),
@@ -348,7 +584,7 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 b: NodeId(3),
                 output: NodeId(6),
             },
-            Some(NodeId(6)),
+            vec![NodeId(6)],
             ComponentKindId::GateOr,
             "gate_or",
         ),
@@ -359,7 +595,7 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 b: NodeId(4),
                 output: NodeId(7),
             },
-            Some(NodeId(7)),
+            vec![NodeId(7)],
             ComponentKindId::GateNor,
             "gate_nor",
         ),
@@ -370,16 +606,138 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
                 b: NodeId(5),
                 output: NodeId(8),
             },
-            Some(NodeId(8)),
+            vec![NodeId(8)],
             ComponentKindId::GateXor,
             "gate_xor",
         ),
         (
             ComponentId(10),
             ComponentKind::IoLed { input: NodeId(8) },
-            None,
+            vec![],
             ComponentKindId::IoLed,
             "io_led",
+        ),
+        (
+            ComponentId(11),
+            ComponentKind::FfD {
+                d: NodeId(0),
+                clk: NodeId(2),
+                q: NodeId(9),
+                q_bar: NodeId(10),
+            },
+            vec![NodeId(9), NodeId(10)],
+            ComponentKindId::FfD,
+            "ff_d",
+        ),
+        (
+            ComponentId(12),
+            ComponentKind::FfSr {
+                s: NodeId(0),
+                clk: NodeId(2),
+                r: NodeId(1),
+                q: NodeId(11),
+                q_bar: NodeId(12),
+            },
+            vec![NodeId(11), NodeId(12)],
+            ComponentKindId::FfSr,
+            "ff_sr",
+        ),
+        (
+            ComponentId(13),
+            ComponentKind::FfJk {
+                j: NodeId(0),
+                clk: NodeId(2),
+                k: NodeId(1),
+                q: NodeId(13),
+                q_bar: NodeId(14),
+            },
+            vec![NodeId(13), NodeId(14)],
+            ComponentKindId::FfJk,
+            "ff_jk",
+        ),
+        (
+            ComponentId(14),
+            ComponentKind::FfT {
+                t: NodeId(1),
+                clk: NodeId(2),
+                q: NodeId(15),
+                q_bar: NodeId(16),
+            },
+            vec![NodeId(15), NodeId(16)],
+            ComponentKindId::FfT,
+            "ff_t",
+        ),
+        (
+            ComponentId(15),
+            ComponentKind::IoInput8 {
+                outputs: nodes(17),
+                default_value: ByteValue(255),
+            },
+            nodes(17).to_vec(),
+            ComponentKindId::IoInput8,
+            "io_input_8",
+        ),
+        (
+            ComponentId(16),
+            ComponentKind::SeqLatch8 {
+                d: nodes(17),
+                en: NodeId(1),
+                q: nodes(25),
+            },
+            nodes(25).to_vec(),
+            ComponentKindId::SeqLatch8,
+            "seq_latch_8",
+        ),
+        (
+            ComponentId(17),
+            ComponentKind::SeqCounter8 {
+                clk: NodeId(2),
+                rst: NodeId(0),
+                q: nodes(33),
+            },
+            nodes(33).to_vec(),
+            ComponentKindId::SeqCounter8,
+            "seq_counter_8",
+        ),
+        (
+            ComponentId(18),
+            ComponentKind::ArithAdder8 {
+                a: nodes(17),
+                b: nodes(25),
+                cin: NodeId(1),
+                sum: nodes(41),
+                cout: NodeId(49),
+            },
+            {
+                let mut v = nodes(41).to_vec();
+                v.push(NodeId(49));
+                v
+            },
+            ComponentKindId::ArithAdder8,
+            "arith_adder_8",
+        ),
+        (
+            ComponentId(19),
+            ComponentKind::Io7Seg {
+                segments: nodes(33),
+            },
+            vec![],
+            ComponentKindId::Io7Seg,
+            "io_7seg",
+        ),
+        (
+            ComponentId(20),
+            ComponentKind::IoColorLed { inputs: nodes(41) },
+            vec![],
+            ComponentKindId::IoColorLed,
+            "io_color_led",
+        ),
+        (
+            ComponentId(21),
+            ComponentKind::IoScope8 { inputs: nodes(25) },
+            vec![],
+            ComponentKindId::IoScope8,
+            "io_scope_8",
         ),
     ];
 
@@ -388,7 +746,10 @@ fn validates_all_ten_component_kinds_in_single_netlist() {
     {
         assert_eq!(actual.id(), *exp_id);
         assert_eq!(actual.kind(), *exp_kind);
-        assert_eq!(actual.kind().output_node(), *exp_out);
+        assert_eq!(actual.kind().output_nodes().as_slice(), exp_out.as_slice());
+        let mut visited = Vec::new();
+        actual.kind().for_each_output_node(|n| visited.push(n));
+        assert_eq!(visited, *exp_out);
         assert_eq!(actual.kind().kind_id(), *exp_kind_id);
         assert_eq!(actual.kind().as_type_id(), *exp_type_id);
     }
@@ -431,6 +792,7 @@ fn allows_self_loops_multi_fanout_and_unused_params() {
                 RawComponentParams {
                     default_state: Some(99),
                     half_period_ticks: Some(0),
+                    value: None,
                 },
             ),
             comp(
@@ -455,6 +817,7 @@ fn allows_self_loops_multi_fanout_and_unused_params() {
                 RawComponentParams {
                     default_state: Some(1),
                     half_period_ticks: Some(0),
+                    value: None,
                 },
             ),
         ],
@@ -737,6 +1100,7 @@ fn rejects_all_nine_netlist_error_variants_with_accurate_diagnostics() {
                 RawComponentParams {
                     default_state: Some(0),
                     half_period_ticks: None,
+                    value: None,
                 },
             ),
         ],
@@ -789,6 +1153,7 @@ fn rejects_all_nine_netlist_error_variants_with_accurate_diagnostics() {
                 RawComponentParams {
                     default_state: bad_default,
                     half_period_ticks: None,
+                    value: None,
                 },
             )],
         ));
@@ -815,6 +1180,7 @@ fn rejects_all_nine_netlist_error_variants_with_accurate_diagnostics() {
                 RawComponentParams {
                     default_state: None,
                     half_period_ticks: bad_hp,
+                    value: None,
                 },
             )],
         ));
@@ -968,6 +1334,191 @@ fn enforces_fail_fast_validation_precedence() {
             node_id: NodeId(0),
             first_driver: ComponentId(1),
             second_driver: ComponentId(2),
+        })
+    );
+}
+
+#[test]
+fn validates_and_rejects_multi_pin_and_io_input_8_edges() {
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+
+    // io_input_8 omitted value -> ByteValue(0); Some(255) -> ByteValue(255)
+    let ok_net = ValidatedNetlist::try_from(base_netlist(
+        16,
+        vec![
+            comp(
+                1,
+                "io_input_8",
+                vec![],
+                pins(0, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                2,
+                "io_input_8",
+                vec![],
+                pins(8, 8),
+                RawComponentParams {
+                    value: Some(255),
+                    ..RawComponentParams::default()
+                },
+            ),
+        ],
+    ));
+    let Ok(ok_net) = ok_net else {
+        panic!("valid io_input_8 boundaries must succeed");
+    };
+    assert_eq!(
+        ok_net.components()[0].kind(),
+        ComponentKind::IoInput8 {
+            outputs: [
+                NodeId(0),
+                NodeId(1),
+                NodeId(2),
+                NodeId(3),
+                NodeId(4),
+                NodeId(5),
+                NodeId(6),
+                NodeId(7),
+            ],
+            default_value: ByteValue::ZERO,
+        }
+    );
+    assert_eq!(
+        ok_net.components()[1].kind(),
+        ComponentKind::IoInput8 {
+            outputs: [
+                NodeId(8),
+                NodeId(9),
+                NodeId(10),
+                NodeId(11),
+                NodeId(12),
+                NodeId(13),
+                NodeId(14),
+                NodeId(15),
+            ],
+            default_value: ByteValue(255),
+        }
+    );
+
+    // io_input_8 value >= 256 -> InvalidParam
+    for bad_val in [256_u64, u64::MAX] {
+        let err = ValidatedNetlist::try_from(base_netlist(
+            8,
+            vec![comp(
+                3,
+                "io_input_8",
+                vec![],
+                pins(0, 8),
+                RawComponentParams {
+                    value: Some(bad_val),
+                    ..RawComponentParams::default()
+                },
+            )],
+        ));
+        match err {
+            Err(NetlistError::InvalidParam {
+                component_id: Some(ComponentId(3)),
+                param: "value",
+                ..
+            }) => {}
+            other => panic!("expected value InvalidParam for {bad_val}, got {other:?}"),
+        }
+    }
+
+    // Self-contention MultiDriverNode on multi-output components (ff_d, io_input_8)
+    let err_ff_self = ValidatedNetlist::try_from(base_netlist(
+        3,
+        vec![comp(
+            4,
+            "ff_d",
+            vec![pin(0), pin(1)],
+            vec![pin(2), pin(2)],
+            RawComponentParams::default(),
+        )],
+    ));
+    assert_eq!(
+        err_ff_self,
+        Err(NetlistError::MultiDriverNode {
+            node_id: NodeId(2),
+            first_driver: ComponentId(4),
+            second_driver: ComponentId(4),
+        })
+    );
+
+    // Arity, bitWidth, and OOB checks on 17-in/9-out arith_adder_8 and 8-in sinks
+    let err_adder_arity = ValidatedNetlist::try_from(base_netlist(
+        20,
+        vec![comp(
+            5,
+            "arith_adder_8",
+            pins(0, 16),
+            pins(0, 9),
+            RawComponentParams::default(),
+        )],
+    ));
+    assert_eq!(
+        err_adder_arity,
+        Err(NetlistError::InvalidPinArity {
+            component_id: ComponentId(5),
+            direction: PinDirection::Input,
+            expected: 17,
+            found: 16,
+        })
+    );
+
+    let mut bad_bw_inputs = pins(0, 16);
+    bad_bw_inputs.push(RawPinBinding {
+        bit_width: 8,
+        nodes: vec![16],
+    });
+    let err_adder_bw = ValidatedNetlist::try_from(base_netlist(
+        30,
+        vec![comp(
+            6,
+            "arith_adder_8",
+            bad_bw_inputs,
+            pins(17, 9),
+            RawComponentParams::default(),
+        )],
+    ));
+    assert_eq!(
+        err_adder_bw,
+        Err(NetlistError::UnsupportedBitWidth {
+            component_id: ComponentId(6),
+            pin: PinIndex(16),
+            found_bit_width: 8,
+            found_nodes: 1,
+        })
+    );
+
+    let err_scope_oob = ValidatedNetlist::try_from(base_netlist(
+        8,
+        vec![comp(
+            7,
+            "io_scope_8",
+            vec![
+                pin(0),
+                pin(1),
+                pin(2),
+                pin(3),
+                pin(4),
+                pin(5),
+                pin(6),
+                pin(8),
+            ],
+            vec![],
+            RawComponentParams::default(),
+        )],
+    ));
+    assert_eq!(
+        err_scope_oob,
+        Err(NetlistError::NodeOutOfBounds {
+            component_id: ComponentId(7),
+            node_id: 8,
+            node_count: 8,
         })
     );
 }

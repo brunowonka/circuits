@@ -89,6 +89,91 @@ export type ActuatorHitZone =
       readonly rx: number;
     };
 
+export type ActuatorZoneId = 'button' | 'switch' | 'input8-inc' | 'input8-dec';
+
+export interface TaggedActuatorHitZone {
+  readonly id: ActuatorZoneId;
+  readonly zone: ActuatorHitZone;
+}
+
+function makeRotatedRectZone(
+  localMinX: number,
+  localMinY: number,
+  localMaxX: number,
+  localMaxY: number,
+  baseW: number,
+  baseH: number,
+  originX: number,
+  originY: number,
+  rotation: RotationDeg,
+  rx: number,
+): ActuatorHitZone {
+  const c0 = transformLocalPoint(localMinX, localMinY, baseW, baseH, rotation);
+  const c1 = transformLocalPoint(localMaxX, localMaxY, baseW, baseH, rotation);
+  return {
+    kind: 'rounded-rect',
+    bounds: {
+      minX: originX + Math.min(c0.x, c1.x),
+      minY: originY + Math.min(c0.y, c1.y),
+      maxX: originX + Math.max(c0.x, c1.x),
+      maxY: originY + Math.max(c0.y, c1.y),
+    },
+    rx,
+  };
+}
+
+export function getInnerActuatorZones(
+  comp: PlacedComponent,
+  customIcs?: CustomIcRegistry,
+): readonly TaggedActuatorHitZone[] {
+  if (comp.typeId === 'io_button' || comp.typeId === 'io_switch') {
+    const zone = getInnerActuatorBounds(comp, customIcs);
+    if (zone === null) return [];
+    return [{ id: comp.typeId === 'io_button' ? 'button' : 'switch', zone }];
+  }
+  if (comp.typeId === 'io_input_8') {
+    const desc = getComponentDescriptor(comp.typeId, customIcs);
+    const baseW = (desc?.gridWidth ?? 5) * UNIT_PX;
+    const baseH = (desc?.gridHeight ?? 9) * UNIT_PX;
+    const originX = comp.x * UNIT_PX;
+    const originY = comp.y * UNIT_PX;
+    const rx = RENDERER_METRICS.icCornerRadiusPx;
+    return [
+      {
+        id: 'input8-inc',
+        zone: makeRotatedRectZone(
+          14,
+          20,
+          90,
+          66,
+          baseW,
+          baseH,
+          originX,
+          originY,
+          comp.rotation,
+          rx,
+        ),
+      },
+      {
+        id: 'input8-dec',
+        zone: makeRotatedRectZone(
+          14,
+          150,
+          90,
+          196,
+          baseW,
+          baseH,
+          originX,
+          originY,
+          comp.rotation,
+          rx,
+        ),
+      },
+    ];
+  }
+  return [];
+}
+
 export function getInnerActuatorBounds(
   comp: PlacedComponent,
   customIcs?: CustomIcRegistry,
@@ -122,17 +207,18 @@ export function getInnerActuatorBounds(
   }
 
   // io_switch local rocker: x: [6..38], y: [14..34] (32x20, rx=10, centered at (22, 24))
-  const c0 = transformLocalPoint(6, 14, baseW, baseH, comp.rotation);
-  const c1 = transformLocalPoint(38, 34, baseW, baseH, comp.rotation);
-  const minX = originX + Math.min(c0.x, c1.x);
-  const maxX = originX + Math.max(c0.x, c1.x);
-  const minY = originY + Math.min(c0.y, c1.y);
-  const maxY = originY + Math.max(c0.y, c1.y);
-  return {
-    kind: 'rounded-rect',
-    bounds: { minX, minY, maxX, maxY },
-    rx: RENDERER_METRICS.switchRockerRxPx,
-  };
+  return makeRotatedRectZone(
+    6,
+    14,
+    38,
+    34,
+    baseW,
+    baseH,
+    originX,
+    originY,
+    comp.rotation,
+    RENDERER_METRICS.switchRockerRxPx,
+  );
 }
 
 export function pointInActuatorZone(
@@ -190,7 +276,11 @@ export function distanceToSegment(
   y1: number,
   x2: number,
   y2: number,
-): { readonly distance: number; readonly nearestX: number; readonly nearestY: number } {
+): {
+  readonly distance: number;
+  readonly nearestX: number;
+  readonly nearestY: number;
+} {
   const dx = x2 - x1;
   const dy = y2 - y1;
   const lenSq = dx * dx + dy * dy;
@@ -275,6 +365,7 @@ export type CanvasHitResult =
       readonly kind: 'inner-actuator';
       readonly component: PlacedComponent;
       readonly actuator: ActuatorHitZone;
+      readonly actuatorId?: ActuatorZoneId;
     }
   | {
       readonly kind: 'pin';
@@ -308,13 +399,16 @@ export function hitTestCanvasPoint(
   for (let i = schematic.components.length - 1; i >= 0; i--) {
     const comp = schematic.components[i];
     if (comp === undefined) continue;
-    const actuator = getInnerActuatorBounds(comp, customIcs);
-    if (actuator !== null && pointInActuatorZone(worldX, worldY, actuator)) {
-      return {
-        kind: 'inner-actuator',
-        component: comp,
-        actuator,
-      };
+    const zones = getInnerActuatorZones(comp, customIcs);
+    for (const tagged of zones) {
+      if (pointInActuatorZone(worldX, worldY, tagged.zone)) {
+        return {
+          kind: 'inner-actuator',
+          component: comp,
+          actuator: tagged.zone,
+          actuatorId: tagged.id,
+        };
+      }
     }
   }
 

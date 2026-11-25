@@ -1,9 +1,9 @@
 //! Comprehensive unit and timing tests for `SimEngine` (`STYLE-TEST-001`, `REQ-SIM-001`–`011`, `COMP-001`–`010`).
 
 use sim_core::{
-    ComponentId, InputKind, LoadMode, LogicLevel, NetlistGeneration, NodeCount, NodeId,
-    PokeOutcome, RawComponent, RawComponentParams, RawNetlist, RawPinBinding, SimEngine,
-    StepClockOutcome, Tick, TickCount, ValidatedNetlist,
+    ByteValue, ComponentId, InputKind, InputPayload, LoadMode, LogicLevel, NetlistGeneration,
+    NodeCount, NodeId, PokeOutcome, RawComponent, RawComponentParams, RawNetlist, RawPinBinding,
+    SimEngine, StepClockOutcome, Tick, TickCount, ValidatedNetlist,
 };
 
 fn pin(node: u32) -> RawPinBinding {
@@ -38,6 +38,7 @@ fn switch_comp(id: u64, out_node: u32, default_state: u8) -> RawComponent {
         RawComponentParams {
             default_state: Some(default_state),
             half_period_ticks: None,
+            value: None,
         },
     )
 }
@@ -61,6 +62,7 @@ fn clock_comp(id: u64, out_node: u32, half_period_ticks: u64) -> RawComponent {
         RawComponentParams {
             default_state: None,
             half_period_ticks: Some(half_period_ticks),
+            value: None,
         },
     )
 }
@@ -126,11 +128,27 @@ fn unloaded_engine_defaults_and_safe_no_ops() {
     assert_eq!(engine.node_state(NodeId(0)), None);
 
     assert_eq!(
-        engine.apply_input_poke(ComponentId(1), InputKind::ButtonSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(1),
+            InputKind::ButtonSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Ignored
     );
     assert_eq!(
-        engine.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
+        PokeOutcome::Ignored
+    );
+    assert_eq!(
+        engine.apply_input_poke(
+            ComponentId(1),
+            InputKind::ByteSet,
+            InputPayload::Byte(ByteValue(42))
+        ),
         PokeOutcome::Ignored
     );
     assert_eq!(
@@ -246,7 +264,11 @@ fn undriven_nodes_default_low_and_shared_input_fanout_deduplicated() -> Result<(
     assert_eq!(engine.node_state(NodeId(9)), Some(LogicLevel::Low));
 
     assert_eq!(
-        engine.apply_input_poke(ComponentId(7), InputKind::SwitchSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(7),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Applied
     );
     assert_eq!(engine.step_single_tick(), Tick(2));
@@ -341,7 +363,11 @@ fn io_button_held_on_reset_and_zero_delay_pokes() -> Result<(), String> {
 
     // Release btn10 at 0 delay (tick stays 1).
     assert_eq!(
-        engine.apply_input_poke(ComponentId(10), InputKind::ButtonSet, LogicLevel::Low),
+        engine.apply_input_poke(
+            ComponentId(10),
+            InputKind::ButtonSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
     assert_eq!(engine.current_tick(), Tick(1));
@@ -477,7 +503,11 @@ fn async_feedback_one_gate_not_self_loop_and_three_gate_rings() -> Result<(), St
     assert_eq!(eng_wave.node_state(NodeId(3)), Some(LogicLevel::High));
 
     assert_eq!(
-        eng_wave.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::High),
+        eng_wave.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Applied
     );
     let mut trace = Vec::new();
@@ -548,12 +578,20 @@ fn cross_coupled_nand_and_nor_sr_latches_set_hold_reset() -> Result<(), String> 
 
     // Set pulse: S_n = 0 -> step -> S_n = 1 -> settle
     assert_eq!(
-        eng.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::Low),
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
     eng.step_single_tick();
     assert_eq!(
-        eng.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::High),
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Applied
     );
     eng.advance_ticks(TickCount(5));
@@ -562,12 +600,20 @@ fn cross_coupled_nand_and_nor_sr_latches_set_hold_reset() -> Result<(), String> 
 
     // Reset pulse: R_n = 0 -> step -> step -> R_n = 1 -> settle
     assert_eq!(
-        eng.apply_input_poke(ComponentId(2), InputKind::SwitchSet, LogicLevel::Low),
+        eng.apply_input_poke(
+            ComponentId(2),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
     eng.advance_ticks(TickCount(2));
     assert_eq!(
-        eng.apply_input_poke(ComponentId(2), InputKind::SwitchSet, LogicLevel::High),
+        eng.apply_input_poke(
+            ComponentId(2),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Applied
     );
     eng.advance_ticks(TickCount(5));
@@ -592,7 +638,11 @@ fn cross_coupled_nand_and_nor_sr_latches_set_hold_reset() -> Result<(), String> 
 
     // Release S=0 -> holds Q=1, Q_n=0
     assert_eq!(
-        eng.apply_input_poke(ComponentId(2), InputKind::SwitchSet, LogicLevel::Low),
+        eng.apply_input_poke(
+            ComponentId(2),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
     eng.advance_ticks(TickCount(4));
@@ -601,12 +651,20 @@ fn cross_coupled_nand_and_nor_sr_latches_set_hold_reset() -> Result<(), String> 
 
     // Pulse R=1 -> step 2 -> R=0 -> holds Q=0, Q_n=1
     assert_eq!(
-        eng.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::High),
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Applied
     );
     eng.advance_ticks(TickCount(2));
     assert_eq!(
-        eng.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::Low),
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
     eng.advance_ticks(TickCount(4));
@@ -635,37 +693,69 @@ fn poke_edge_cases_mismatch_same_level_switch_actuation_and_double_poke() -> Res
 
     // Mismatches and unknown IDs must be Ignored with zero mutation.
     assert_eq!(
-        engine.apply_input_poke(ComponentId(99), InputKind::SwitchSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(99),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Ignored
     );
     assert_eq!(
-        engine.apply_input_poke(ComponentId(1), InputKind::ButtonSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(1),
+            InputKind::ButtonSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Ignored
     );
     assert_eq!(
-        engine.apply_input_poke(ComponentId(2), InputKind::SwitchSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(2),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Ignored
     );
     assert_eq!(
-        engine.apply_input_poke(ComponentId(3), InputKind::SwitchSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(3),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Ignored
     );
     assert_eq!(
-        engine.apply_input_poke(ComponentId(4), InputKind::ButtonSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(4),
+            InputKind::ButtonSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Ignored
     );
     assert_eq!(
-        engine.apply_input_poke(ComponentId(5), InputKind::ButtonSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(5),
+            InputKind::ButtonSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Ignored
     );
 
     // Same-tick double poke 0 -> 1 -> 0 while paused leaves gate_not at High on next tick.
     assert_eq!(
-        engine.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::High),
+        engine.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Applied
     );
     assert_eq!(
-        engine.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::Low),
+        engine.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
     assert_eq!(engine.step_single_tick(), Tick(2));
@@ -679,7 +769,11 @@ fn poke_edge_cases_mismatch_same_level_switch_actuation_and_double_poke() -> Res
                        // Poke switch 1 with Low (same as default_state=0), after settling gate_not at Tick(1) -> wait:
                        // At Tick(0), gate_not is in current_queue; let's test same-level switch actuation at Tick(0) before PreserveState!
     assert_eq!(
-        engine.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::Low),
+        engine.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
     // Hot-reload switch default_state from 0 -> 1 at Tick(0): because has_been_actuated == true, output stays Low!
@@ -709,7 +803,11 @@ fn poke_edge_cases_mismatch_same_level_switch_actuation_and_double_poke() -> Res
     )?;
     engine.load_netlist(net_quiescent, LoadMode::ColdReset, &[]);
     assert_eq!(
-        engine.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::Low),
+        engine.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
     assert_eq!(
@@ -760,7 +858,11 @@ fn preserve_state_hot_reload_sr_latch_renumbering_switches_clocks_and_type_swaps
 
     // Settle latch to Q=1, Q_n=0, release S=0, advance to Tick(40) (clock remaining = 60).
     eng.step_single_tick();
-    eng.apply_input_poke(ComponentId(2), InputKind::SwitchSet, LogicLevel::Low);
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
     eng.advance_ticks(TickCount(39));
     assert_eq!(eng.current_tick(), Tick(40));
     assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
@@ -1048,11 +1150,19 @@ fn idle_queue_double_poke_reverted_does_not_block_step_clock_edge_zero() -> Resu
 
     // Same-tick 0 -> 1 -> 0 double-poke leaves gate_not in current_queue as a no-op.
     assert_eq!(
-        untouched.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::High),
+        untouched.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Applied
     );
     assert_eq!(
-        untouched.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::Low),
+        untouched.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low)
+        ),
         PokeOutcome::Applied
     );
 
@@ -1100,7 +1210,11 @@ fn advance_ticks_clears_idle_queue_and_advances_epoch_for_subsequent_pokes() -> 
     assert_eq!(eng.advance_ticks(TickCount(5)), Tick(6));
 
     assert_eq!(
-        eng.apply_input_poke(ComponentId(1), InputKind::SwitchSet, LogicLevel::High),
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
         PokeOutcome::Applied
     );
     assert_eq!(eng.step_single_tick(), Tick(7));
@@ -1193,5 +1307,1098 @@ fn preserve_state_clock_remaining_one_across_half_period_changes() -> Result<(),
         (StepClockOutcome::ClockEdgeReached, TickCount(1), Tick(15))
     );
     assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+    Ok(())
+}
+
+fn pins(start: u32, count: u32) -> Vec<RawPinBinding> {
+    (start..start + count).map(pin).collect()
+}
+
+fn input8_comp(id: u64, out_start: u32, value: Option<u64>) -> RawComponent {
+    comp(
+        id,
+        "io_input_8",
+        vec![],
+        pins(out_start, 8),
+        RawComponentParams {
+            value,
+            ..RawComponentParams::default()
+        },
+    )
+}
+
+fn read_byte_nodes(engine: &SimEngine, start: u32) -> u8 {
+    let mut acc = 0_u8;
+    for i in 0..8_u32 {
+        if engine.node_state(NodeId(start + i)) == Some(LogicLevel::High) {
+            acc |= 1_u8 << i;
+        }
+    }
+    acc
+}
+
+#[test]
+fn comp_011_to_014_flip_flops_settle_edges_truth_tables_and_shift_register() -> Result<(), String> {
+    // 1. Tick 0->1 settle: Q=0, Q_bar=1; plus Tick(0) clk==1 rising edge capture
+    let settle_net = build_netlist(
+        1,
+        11,
+        vec![
+            switch_comp(1, 0, 1), // d/s/j/t = 1
+            switch_comp(2, 1, 0), // clk = 0
+            switch_comp(3, 2, 0), // r/k = 0
+            comp(
+                4,
+                "ff_d",
+                vec![pin(0), pin(1)],
+                vec![pin(3), pin(4)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                5,
+                "ff_sr",
+                vec![pin(0), pin(1), pin(2)],
+                vec![pin(5), pin(6)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                6,
+                "ff_jk",
+                vec![pin(0), pin(1), pin(2)],
+                vec![pin(7), pin(8)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                7,
+                "ff_t",
+                vec![pin(0), pin(1)],
+                vec![pin(9), pin(10)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    let mut eng = SimEngine::new();
+    eng.load_netlist(settle_net, LoadMode::ColdReset, &[]);
+    assert_eq!(eng.step_single_tick(), Tick(1));
+    for q_node in [3_u32, 5, 7, 9] {
+        assert_eq!(eng.node_state(NodeId(q_node)), Some(LogicLevel::Low));
+        assert_eq!(eng.node_state(NodeId(q_node + 1)), Some(LogicLevel::High));
+    }
+
+    // Tick(0) clk=1 rising edge capture test
+    let tick0_clk_high = build_netlist(
+        1,
+        4,
+        vec![
+            switch_comp(1, 0, 1),
+            switch_comp(2, 1, 1),
+            comp(
+                3,
+                "ff_d",
+                vec![pin(0), pin(1)],
+                vec![pin(2), pin(3)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    let mut eng0 = SimEngine::new();
+    eng0.load_netlist(tick0_clk_high, LoadMode::ColdReset, &[]);
+    assert_eq!(eng0.step_single_tick(), Tick(1));
+    assert_eq!(eng0.node_state(NodeId(2)), Some(LogicLevel::High));
+    assert_eq!(eng0.node_state(NodeId(3)), Some(LogicLevel::Low));
+
+    // 2. ff_d: rising edge captures, falling/high/low hold
+    let net_d = build_netlist(
+        1,
+        4,
+        vec![
+            switch_comp(1, 0, 0),
+            switch_comp(2, 1, 0),
+            comp(
+                3,
+                "ff_d",
+                vec![pin(0), pin(1)],
+                vec![pin(2), pin(3)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(net_d, LoadMode::ColdReset, &[]);
+    eng.step_single_tick(); // Tick(1): Q=0, Q_bar=1
+                            // Change d=1 with clk=0 -> Q remains 0
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::Low));
+    // Rising edge clk: 0 -> 1 captures d=1
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::Low));
+    // Change d=0 while clk stays 1 (1->1) -> holds Q=1
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
+    // Falling edge clk: 1 -> 0 -> holds Q=1
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
+    // Rising edge clk: 0 -> 1 captures d=0
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::High));
+
+    // 3. ff_sr: (0,0) hold, (1,0) set, (0,1) reset, (1,1) hold preserving Q_bar = !Q
+    let net_sr = build_netlist(
+        1,
+        5,
+        vec![
+            switch_comp(1, 0, 1), // s=1
+            switch_comp(2, 1, 0), // clk=0
+            switch_comp(3, 2, 1), // r=1
+            comp(
+                4,
+                "ff_sr",
+                vec![pin(0), pin(1), pin(2)],
+                vec![pin(3), pin(4)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(net_sr, LoadMode::ColdReset, &[]);
+    eng.step_single_tick(); // Q=0, Q_bar=1
+                            // Rising edge with S=1, R=1 while Q=0 -> holds Q=0, Q_bar=1
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::High));
+    // Falling edge, set S=1, R=0, rising edge -> Q=1, Q_bar=0
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::Low));
+    // Falling edge, S=1, R=1 while Q=1 -> holds Q=1, Q_bar=0
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::Low));
+    // Reset with S=0, R=1 -> Q=0, Q_bar=1
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::High));
+
+    // 4. ff_jk: (1,1) toggles, (0,0) holds, (0,1) resets, (1,0) sets
+    let net_jk = build_netlist(
+        1,
+        5,
+        vec![
+            switch_comp(1, 0, 1), // j=1
+            switch_comp(2, 1, 0), // clk=0
+            switch_comp(3, 2, 1), // k=1
+            comp(
+                4,
+                "ff_jk",
+                vec![pin(0), pin(1), pin(2)],
+                vec![pin(3), pin(4)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(net_jk, LoadMode::ColdReset, &[]);
+    eng.step_single_tick(); // Q=0, Q_bar=1
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick(); // toggle -> Q=1, Q_bar=0
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::Low));
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick(); // toggle -> Q=0, Q_bar=1
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::High));
+
+    // 5. ff_t: T=0 holds, T=1 toggles on each rising edge
+    let net_t = build_netlist(
+        1,
+        4,
+        vec![
+            switch_comp(1, 0, 1),
+            clock_comp(2, 1, 2),
+            comp(
+                3,
+                "ff_t",
+                vec![pin(0), pin(1)],
+                vec![pin(2), pin(3)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(net_t, LoadMode::ColdReset, &[]);
+    // Clock toggles at ticks 2 (0->1), 4 (1->0), 6 (0->1), 8 (1->0)
+    // FF evaluates at tick 3 (Q=1) and tick 7 (Q=0)
+    eng.advance_ticks(TickCount(3));
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
+    eng.advance_ticks(TickCount(4));
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::Low));
+
+    // 6. 2-stage shift register (ff_d1 -> ff_d2) sharing same clock
+    let shift_net = build_netlist(
+        1,
+        6,
+        vec![
+            switch_comp(1, 0, 1), // din = 1
+            clock_comp(2, 1, 3),  // rising edges at tick 3, 9
+            comp(
+                3,
+                "ff_d",
+                vec![pin(0), pin(1)],
+                vec![pin(2), pin(3)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                4,
+                "ff_d",
+                vec![pin(2), pin(1)],
+                vec![pin(4), pin(5)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(shift_net, LoadMode::ColdReset, &[]);
+    eng.advance_ticks(TickCount(4)); // tick 3 clk 0->1 -> tick 4: q1=1, q2=0 (q2 saw old q1=0 at tick 3)
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::Low));
+    eng.advance_ticks(TickCount(6)); // tick 9 clk 0->1 -> tick 10: q2=1
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::High));
+    Ok(())
+}
+
+#[test]
+fn clock_edge_guard_executes_falling_edge_before_o1_fast_forward() -> Result<(), String> {
+    // Regression test for clear_idle_queue() curr_clk != prev_clk guard:
+    // io_clock(half_period=100) drives ff_t(t=1) and seq_counter_8(rst=0) and ff_d(d=switch).
+    let net = build_netlist(
+        1,
+        15,
+        vec![
+            switch_comp(1, 0, 1),  // t=1 / d=1
+            switch_comp(2, 1, 0),  // rst=0
+            clock_comp(3, 2, 100), // rising at 100, falling at 200, rising at 300, falling at 400
+            comp(
+                4,
+                "ff_t",
+                vec![pin(0), pin(2)],
+                vec![pin(3), pin(4)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                5,
+                "seq_counter_8",
+                vec![pin(2), pin(1)],
+                pins(5, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                6,
+                "ff_d",
+                vec![pin(0), pin(2)],
+                vec![pin(13), pin(14)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net, LoadMode::ColdReset, &[]);
+
+    // Edge 1 (Tick 100): clk 0 -> 1
+    assert_eq!(
+        eng.step_clock_edge(TickCount(10)),
+        (
+            StepClockOutcome::ClockEdgeReached,
+            TickCount(100),
+            Tick(100)
+        )
+    );
+    // Edge 2 (Tick 200): clk 1 -> 0 (consumes 1 active tick at 101 for rising edge capture, then jumps)
+    assert_eq!(
+        eng.step_clock_edge(TickCount(10)),
+        (
+            StepClockOutcome::ClockEdgeReached,
+            TickCount(100),
+            Tick(200)
+        )
+    );
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::High));
+    assert_eq!(read_byte_nodes(&eng, 5), 1);
+
+    // Edge 3 (Tick 300): clk 0 -> 1 (consumes 1 active tick at 201 to record prev_clk=Low, then jumps!)
+    assert_eq!(
+        eng.step_clock_edge(TickCount(10)),
+        (
+            StepClockOutcome::ClockEdgeReached,
+            TickCount(100),
+            Tick(300)
+        )
+    );
+    // Step 1 tick to observe the 2nd rising edge effect -> ff_t toggles Low, counter becomes 2!
+    assert_eq!(eng.step_single_tick(), Tick(301));
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::Low));
+    assert_eq!(read_byte_nodes(&eng, 5), 2);
+
+    // Also test advance_ticks across multiple clock periods (400->falling, 500->rising, 600->falling, 700->rising)
+    assert_eq!(eng.advance_ticks(TickCount(401)), Tick(702));
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::Low)); // toggled at 301(0), 501(1), 701(0)
+    assert_eq!(read_byte_nodes(&eng, 5), 4);
+
+    // Changing d while clk == 0 (at Tick 702, clk is High; advance 98 ticks to clk=Low at Tick 800, then settle at 801)
+    eng.advance_ticks(TickCount(99)); // Tick 801: clk=Low, prev_clk=Low
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    // ff_d is in current_queue, but clk == prev_clk == Low and outputs don't change -> step_clock_edge(0) jumps in O(1)!
+    assert_eq!(
+        eng.step_clock_edge(TickCount(0)),
+        (StepClockOutcome::ClockEdgeReached, TickCount(99), Tick(900))
+    );
+    assert_eq!(eng.step_single_tick(), Tick(901));
+    assert_eq!(eng.node_state(NodeId(13)), Some(LogicLevel::Low));
+    Ok(())
+}
+
+#[test]
+fn comp_015_seq_latch_8_transparent_and_hold_including_undriven_en() -> Result<(), String> {
+    let mut d_and_en = pins(0, 8);
+    d_and_en.push(pin(8));
+    let net = build_netlist(
+        1,
+        17,
+        vec![
+            input8_comp(1, 0, Some(0xA5)),
+            switch_comp(2, 8, 1), // en = 1
+            comp(
+                3,
+                "seq_latch_8",
+                d_and_en.clone(),
+                pins(9, 8),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net, LoadMode::ColdReset, &[]);
+    assert_eq!(read_byte_nodes(&eng, 9), 0x00);
+
+    // 1-tick delay transparent capture
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 9), 0xA5);
+
+    // Transparent tracking while en == 1
+    assert_eq!(
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::ByteSet,
+            InputPayload::Byte(ByteValue(0x3C))
+        ),
+        PokeOutcome::Applied
+    );
+    assert_eq!(read_byte_nodes(&eng, 9), 0xA5);
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 9), 0x3C);
+
+    // Disable en = 0 -> holds 0x3C regardless of d0..d7 changes
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0xFF)),
+    );
+    eng.advance_ticks(TickCount(5));
+    assert_eq!(read_byte_nodes(&eng, 9), 0x3C);
+
+    // Reset clears latch back to 0x00
+    eng.reset(&[]);
+    assert_eq!(read_byte_nodes(&eng, 9), 0x00);
+
+    // Undriven en defaults to 0 (holds 0x00 even with d0..d7 == 0xFF)
+    let undriven_net = build_netlist(
+        1,
+        17,
+        vec![
+            input8_comp(1, 0, Some(0xFF)),
+            comp(
+                2,
+                "seq_latch_8",
+                d_and_en,
+                pins(9, 8),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(undriven_net, LoadMode::ColdReset, &[]);
+    eng.advance_ticks(TickCount(3));
+    assert_eq!(read_byte_nodes(&eng, 9), 0x00);
+    Ok(())
+}
+
+#[test]
+fn comp_016_seq_counter_8_wrap_async_rst_priority_and_release_safety() -> Result<(), String> {
+    let net = build_netlist(
+        1,
+        10,
+        vec![
+            switch_comp(1, 0, 0), // clk
+            switch_comp(2, 1, 0), // rst
+            comp(
+                3,
+                "seq_counter_8",
+                vec![pin(0), pin(1)],
+                pins(2, 8),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net, LoadMode::ColdReset, &[]);
+    assert_eq!(read_byte_nodes(&eng, 2), 0);
+
+    // Count 0 -> 1 -> ... -> 255 -> 0
+    for expected in 1..=256_u16 {
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High),
+        );
+        eng.step_single_tick();
+        assert_eq!(
+            read_byte_nodes(&eng, 2),
+            u8::try_from(expected & 0xFF).unwrap_or(0)
+        );
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low),
+        );
+        eng.step_single_tick();
+    }
+
+    // Increment to 3, then async rst == 1 while clk == 0 clears to 0
+    for _ in 0..3 {
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High),
+        );
+        eng.step_single_tick();
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low),
+        );
+        eng.step_single_tick();
+    }
+    assert_eq!(read_byte_nodes(&eng, 2), 3);
+
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 2), 0);
+
+    // Simultaneous rst=1 and rising clk (0 -> 1): rst takes priority (stays 0) AND updates prev_clk=High
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 2), 0);
+
+    // Release rst -> 0 while clk stays High: MUST NOT trigger a false increment!
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 2), 0);
+
+    // Next genuine falling -> rising edge increments 0 -> 1
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 2), 1);
+    Ok(())
+}
+
+#[test]
+fn comp_017_arith_adder_8_addition_carry_and_undriven_cin() -> Result<(), String> {
+    let mut adder_inputs = pins(0, 16);
+    adder_inputs.push(pin(16));
+    let net = build_netlist(
+        1,
+        26,
+        vec![
+            input8_comp(1, 0, Some(0xAA)),
+            input8_comp(2, 8, Some(0x55)),
+            switch_comp(3, 16, 0),
+            comp(
+                4,
+                "arith_adder_8",
+                adder_inputs,
+                pins(17, 9),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net, LoadMode::ColdReset, &[]);
+    assert_eq!(read_byte_nodes(&eng, 17), 0);
+    assert_eq!(eng.node_state(NodeId(25)), Some(LogicLevel::Low));
+
+    // 1-tick combinational delay: 0xAA + 0x55 + 0 = 0xFF, cout = 0
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 17), 0xFF);
+    assert_eq!(eng.node_state(NodeId(25)), Some(LogicLevel::Low));
+
+    // 255 + 1 + 0 = 0, cout = 1
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(255)),
+    );
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(1)),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 17), 0);
+    assert_eq!(eng.node_state(NodeId(25)), Some(LogicLevel::High));
+
+    // 255 + 255 + 1 = 255, cout = 1
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(255)),
+    );
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 17), 255);
+    assert_eq!(eng.node_state(NodeId(25)), Some(LogicLevel::High));
+
+    // Shared input node across all 17 adder pins (push_unique_fanout deduplication + undriven cin)
+    let shared_net = build_netlist(
+        1,
+        11,
+        vec![
+            switch_comp(1, 0, 1),
+            comp(
+                2,
+                "arith_adder_8",
+                vec![pin(0); 17],
+                pins(1, 9),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(shared_net, LoadMode::ColdReset, &[]);
+    eng.step_single_tick();
+    // 255 + 255 + 1 = 255, cout = 1
+    assert_eq!(read_byte_nodes(&eng, 1), 255);
+    assert_eq!(eng.node_state(NodeId(9)), Some(LogicLevel::High));
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_nodes(&eng, 1), 0);
+    assert_eq!(eng.node_state(NodeId(9)), Some(LogicLevel::Low));
+    Ok(())
+}
+
+#[test]
+fn comp_018_to_021_input8_pokes_preserve_state_and_observational_sinks() -> Result<(), String> {
+    let mut d_and_en = pins(8, 8);
+    d_and_en.push(pin(1));
+    let mut adder_in = pins(8, 8);
+    adder_in.extend(pins(16, 8));
+    adder_in.push(pin(1));
+
+    let net1 = build_netlist(
+        1,
+        52,
+        vec![
+            switch_comp(1, 0, 0),          // clk=0
+            switch_comp(2, 1, 1),          // en=1 / cin=1
+            switch_comp(3, 2, 0),          // rst=0
+            switch_comp(4, 3, 1),          // d=1
+            input8_comp(5, 8, Some(0x12)), // io_input_8 = 0x12
+            comp(
+                6,
+                "ff_d",
+                vec![pin(3), pin(0)],
+                vec![pin(4), pin(5)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                7,
+                "seq_latch_8",
+                d_and_en.clone(),
+                pins(16, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                8,
+                "seq_counter_8",
+                vec![pin(0), pin(2)],
+                pins(24, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                9,
+                "arith_adder_8",
+                adder_in.clone(),
+                pins(32, 9),
+                RawComponentParams::default(),
+            ),
+            comp(
+                10,
+                "io_7seg",
+                pins(24, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
+            comp(
+                11,
+                "io_color_led",
+                pins(32, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
+            comp(
+                12,
+                "io_scope_8",
+                pins(16, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net1.clone(), LoadMode::ColdReset, &[]);
+    assert_eq!(read_byte_nodes(&eng, 8), 0x12);
+
+    // Mismatched pokes ignored
+    assert_eq!(
+        eng.apply_input_poke(
+            ComponentId(5),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High)
+        ),
+        PokeOutcome::Ignored
+    );
+    assert_eq!(
+        eng.apply_input_poke(
+            ComponentId(10),
+            InputKind::ByteSet,
+            InputPayload::Byte(ByteValue(1))
+        ),
+        PokeOutcome::Ignored
+    );
+    assert_eq!(
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::ByteSet,
+            InputPayload::Byte(ByteValue(1))
+        ),
+        PokeOutcome::Ignored
+    );
+
+    // Clock rising edge + latch + adder settle
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick(); // Tick 1: ff_d Q=1, latch=0x12, counter=1, adder=0x12 + 0 + 1 = 0x13
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::High));
+    assert_eq!(read_byte_nodes(&eng, 16), 0x12);
+    assert_eq!(read_byte_nodes(&eng, 24), 1);
+    assert_eq!(read_byte_nodes(&eng, 32), 0x13);
+
+    // Poke io_input_8 to 0x20 while paused -> 0-delay update at Tick(1)
+    assert_eq!(
+        eng.apply_input_poke(
+            ComponentId(5),
+            InputKind::ByteSet,
+            InputPayload::Byte(ByteValue(0x20))
+        ),
+        PokeOutcome::Applied
+    );
+    assert_eq!(eng.current_tick(), Tick(1));
+    assert_eq!(read_byte_nodes(&eng, 8), 0x20);
+
+    // Disable latch en=0, keep clk=1, advance 1 tick so latch captures 0x20? Wait: en=0 at Tick 1 means at Tick 2 latch holds 0x12!
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick(); // Tick 2: latch holds 0x12, adder = 0x20 + 0x12 + 0 = 0x32
+    assert_eq!(read_byte_nodes(&eng, 16), 0x12);
+    assert_eq!(read_byte_nodes(&eng, 32), 0x32);
+
+    // PreserveState reload with SAME io_input_8 params.value (0x12): preserves poked 0x20, ff_d (1, prev_clk=1), latch (0x12), counter (1, prev_clk=1), adder (0x32)
+    eng.load_netlist(net1, LoadMode::PreserveState, &[]);
+    assert_eq!(read_byte_nodes(&eng, 8), 0x20);
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::High));
+    assert_eq!(read_byte_nodes(&eng, 16), 0x12);
+    assert_eq!(read_byte_nodes(&eng, 24), 1);
+    assert_eq!(read_byte_nodes(&eng, 32), 0x32);
+
+    // PreserveState reload with CHANGED io_input_8 params.value (0x12 -> 0x44): updates live output immediately!
+    let net2 = build_netlist(
+        2,
+        52,
+        vec![
+            switch_comp(1, 0, 1),
+            switch_comp(2, 1, 0),
+            switch_comp(3, 2, 0),
+            switch_comp(4, 3, 1),
+            input8_comp(5, 8, Some(0x44)),
+            comp(
+                6,
+                "ff_d",
+                vec![pin(3), pin(0)],
+                vec![pin(4), pin(5)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                7,
+                "seq_latch_8",
+                d_and_en,
+                pins(16, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                8,
+                "seq_counter_8",
+                vec![pin(0), pin(2)],
+                pins(24, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                9,
+                "arith_adder_8",
+                adder_in,
+                pins(32, 9),
+                RawComponentParams::default(),
+            ),
+            comp(
+                10,
+                "io_7seg",
+                pins(24, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
+            comp(
+                11,
+                "io_color_led",
+                pins(32, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
+            comp(
+                12,
+                "io_scope_8",
+                pins(16, 8),
+                vec![],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(net2, LoadMode::PreserveState, &[]);
+    assert_eq!(read_byte_nodes(&eng, 8), 0x44);
+    assert_eq!(read_byte_nodes(&eng, 16), 0x12);
+    assert_eq!(read_byte_nodes(&eng, 24), 1);
+    eng.step_single_tick(); // adder updates to 0x44 + 0x12 + 0 = 0x56; ff_d and counter do NOT spuriously trigger on clk=1
+    assert_eq!(read_byte_nodes(&eng, 32), 0x56);
+    assert_eq!(read_byte_nodes(&eng, 24), 1);
+
+    // Type swap at ComponentId(8) (seq_counter_8 -> seq_latch_8) resets state cleanly
+    let mut swap_in = pins(8, 8);
+    swap_in.push(pin(2));
+    let net3 = build_netlist(
+        3,
+        32,
+        vec![
+            switch_comp(2, 1, 0),
+            switch_comp(3, 2, 0),
+            input8_comp(5, 8, Some(0x44)),
+            comp(
+                8,
+                "seq_latch_8",
+                swap_in,
+                pins(24, 8),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(net3, LoadMode::PreserveState, &[]);
+    assert_eq!(read_byte_nodes(&eng, 24), 0x00);
+    Ok(())
+}
+
+#[test]
+fn t5_rs_01_cross_type_preserve_state_id_swaps_and_idle_clock_edge() -> Result<(), String> {
+    // Load initial netlist with:
+    // id 1: io_input_8 (value=0xAA -> out 0..7)
+    // id 2: io_switch (default=1 -> out 8)
+    // id 3: io_switch (clk=0 -> out 9)
+    // id 4: ff_sr (s=8, clk=9, r=10 -> q=11, q_bar=12)
+    // id 5: seq_latch_8 (d=0..7, en=8 -> q=13..20)
+    // id 6: seq_counter_8 (clk=9, rst=10 -> q=21..28)
+    // id 7: arith_adder_8 (a=0..7, b=13..20, cin=8 -> sum=29..36, cout=37)
+    let mut latch_in = pins(0, 8);
+    latch_in.push(pin(8));
+    let mut adder_in = pins(0, 8);
+    adder_in.extend(pins(13, 8));
+    adder_in.push(pin(8));
+
+    let net1 = build_netlist(
+        1,
+        38,
+        vec![
+            input8_comp(1, 0, Some(0xAA)),
+            switch_comp(2, 8, 1),
+            switch_comp(3, 9, 0),
+            switch_comp(8, 10, 0),
+            comp(
+                4,
+                "ff_sr",
+                vec![pin(8), pin(9), pin(10)],
+                vec![pin(11), pin(12)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                5,
+                "seq_latch_8",
+                latch_in,
+                pins(13, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                6,
+                "seq_counter_8",
+                vec![pin(9), pin(10)],
+                pins(21, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                7,
+                "arith_adder_8",
+                adder_in,
+                pins(29, 9),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net1, LoadMode::ColdReset, &[]);
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick(); // Tick(1): ff_sr q=1, latch=0xAA, counter=1
+    eng.step_single_tick(); // Tick(2): adder settles 0xAA + 0xAA + 1 = 0x55, cout=1
+    assert_eq!(eng.node_state(NodeId(11)), Some(LogicLevel::High));
+    assert_eq!(read_byte_nodes(&eng, 13), 0xAA);
+    assert_eq!(read_byte_nodes(&eng, 21), 1);
+    assert_eq!(read_byte_nodes(&eng, 29), 0x55);
+    assert_eq!(eng.node_state(NodeId(37)), Some(LogicLevel::High));
+
+    // Return clk to Low before PreserveState type-swap reload so freshly reset seq_counter_8 does not see clk=High
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick(); // Tick(3)
+
+    // Hot-reload (PreserveState) swapping types across all M4 families:
+    // id 1: io_input_8 -> io_switch (default=0, out 0)
+    // id 2: io_switch -> io_input_8 (value=0x00, out 1..8)
+    // id 4: ff_sr -> ff_jk (j=0, clk=9, k=10 -> q=11, q_bar=12)
+    // id 5: seq_latch_8 -> seq_counter_8 (clk=9, rst=10 -> q=13..20)
+    // id 6: seq_counter_8 -> seq_latch_8 (d=1..8, en=0 -> q=21..28)
+    // id 7: arith_adder_8 -> seq_latch_8 (d=1..8, en=0 -> q=29..36)
+    let mut latch6_in = pins(1, 8);
+    latch6_in.push(pin(0));
+    let mut latch7_in = pins(1, 8);
+    latch7_in.push(pin(0));
+    let net2 = build_netlist(
+        2,
+        38,
+        vec![
+            switch_comp(1, 0, 0),
+            input8_comp(2, 1, Some(0)),
+            switch_comp(3, 9, 0),
+            switch_comp(8, 10, 0),
+            comp(
+                4,
+                "ff_jk",
+                vec![pin(0), pin(9), pin(10)],
+                vec![pin(11), pin(12)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                5,
+                "seq_counter_8",
+                vec![pin(9), pin(10)],
+                pins(13, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                6,
+                "seq_latch_8",
+                latch6_in,
+                pins(21, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                7,
+                "seq_latch_8",
+                latch7_in,
+                pins(29, 8),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    eng.load_netlist(net2, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.current_tick(), Tick(3));
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+    assert_eq!(read_byte_nodes(&eng, 1), 0);
+    assert_eq!(eng.node_state(NodeId(11)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(12)), Some(LogicLevel::Low));
+    assert_eq!(read_byte_nodes(&eng, 13), 0);
+    assert_eq!(read_byte_nodes(&eng, 21), 0);
+    assert_eq!(read_byte_nodes(&eng, 29), 0);
+
+    // Tick(3) settles ff_jk q_bar=1 while seq_counter_8 (id 5) and seq_latch_8 (id 6, 7) remain 0
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(11)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(12)), Some(LogicLevel::High));
+    assert_eq!(read_byte_nodes(&eng, 13), 0);
+    assert_eq!(read_byte_nodes(&eng, 21), 0);
+    assert_eq!(read_byte_nodes(&eng, 29), 0);
     Ok(())
 }

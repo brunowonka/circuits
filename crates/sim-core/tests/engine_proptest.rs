@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestRunner};
 use sim_core::{
-    ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, InputKind, LoadMode, LogicLevel,
-    NetlistGeneration, NodeCount, NodeId, PokeOutcome, RawComponent, RawComponentParams,
-    RawNetlist, RawPinBinding, SimEngine, StepClockOutcome, Tick, TickCount, ValidatedNetlist,
+    ByteValue, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, InputKind,
+    InputPayload, LoadMode, LogicLevel, NetlistGeneration, NodeCount, NodeId, PinIndex,
+    PokeOutcome, RawComponent, RawComponentParams, RawNetlist, RawPinBinding, SimEngine,
+    StepClockOutcome, Tick, TickCount, ValidatedNetlist,
 };
 
 #[derive(Debug, Clone)]
@@ -22,7 +23,7 @@ enum SimOp {
     Poke {
         comp_idx: usize,
         kind: InputKind,
-        level: LogicLevel,
+        payload: InputPayload,
     },
     StepSingleTick,
     AdvanceTicks(u64),
@@ -43,36 +44,54 @@ fn arb_logic_level() -> impl Strategy<Value = LogicLevel> {
 }
 
 fn arb_input_kind() -> impl Strategy<Value = InputKind> {
-    prop_oneof![Just(InputKind::ButtonSet), Just(InputKind::SwitchSet)]
+    prop_oneof![
+        Just(InputKind::ButtonSet),
+        Just(InputKind::SwitchSet),
+        Just(InputKind::ByteSet),
+    ]
+}
+
+fn arb_input_payload() -> impl Strategy<Value = InputPayload> {
+    prop_oneof![
+        arb_logic_level().prop_map(InputPayload::Bit),
+        (0_u8..=255_u8).prop_map(|b| InputPayload::Byte(ByteValue(b))),
+    ]
 }
 
 fn arb_kind_tag() -> impl Strategy<Value = u8> {
-    0_u8..10_u8
+    0_u8..21_u8
 }
 
-/// Builds a valid `ValidatedNetlist` from random component specs.
+fn output_count_for_tag(kind_tag: u8) -> u32 {
+    match kind_tag {
+        0..=8 => 1,
+        10..=13 => 2,
+        14 | 15 | 17 => 8,
+        16 => 9,
+        _ => 0,
+    }
+}
+
+/// Builds a valid `ValidatedNetlist` from random component specs covering all 21 `ComponentKindId`s.
 /// Output nodes are assigned disjointly (single-driver invariant) across `0..node_count`,
 /// while input nodes are chosen freely in `0..node_count` (producing undriven inputs,
-/// self-loops, shared fanout, SR latches, and ring oscillators).
+/// self-loops, shared fanout, SR latches, flip-flops, counters, latches, adders, and ring oscillators).
 fn build_generated_circuit(
     generation: u32,
     extra_nodes: u32,
-    specs: Vec<(u64, u8, u32, u32, u8, u64)>,
+    specs: Vec<(u64, u8, Vec<u32>, u8, u64)>,
 ) -> Option<GeneratedCircuit> {
     let mut seen_ids = HashSet::new();
     let mut unique_specs = Vec::new();
     let mut output_drivers: u32 = 0;
 
     for spec in specs {
-        let (raw_id, kind_tag, in_a, in_b, def_bit, half_p) = spec;
+        let (raw_id, kind_tag, in_seeds, def_byte, half_p) = spec;
         if raw_id == 0 || !seen_ids.insert(raw_id) {
             continue;
         }
-        // Kind tag 9 is io_led (0 outputs); all others have 1 output.
-        if kind_tag != 9 {
-            output_drivers = output_drivers.saturating_add(1);
-        }
-        unique_specs.push((raw_id, kind_tag, in_a, in_b, def_bit, half_p));
+        output_drivers = output_drivers.saturating_add(output_count_for_tag(kind_tag));
+        unique_specs.push((raw_id, kind_tag, in_seeds, def_byte, half_p));
     }
 
     let node_count = output_drivers.saturating_add(extra_nodes).max(1);
@@ -81,85 +100,154 @@ fn build_generated_circuit(
     let mut comp_ids = Vec::with_capacity(unique_specs.len());
     let mut clock_nodes = Vec::new();
 
-    for (raw_id, kind_tag, in_a, in_b, def_bit, half_p) in unique_specs {
-        let a = in_a % node_count;
-        let b = in_b % node_count;
+    for (raw_id, kind_tag, in_seeds, def_byte, half_p) in unique_specs {
+        let pick_in = |idx: usize| -> RawPinBinding {
+            let seed = in_seeds.get(idx).copied().unwrap_or(0);
+            pin(seed % node_count)
+        };
+        let mut alloc_out = |count: u32| -> Vec<RawPinBinding> {
+            let mut v = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+            for _ in 0..count {
+                v.push(pin(next_out_node));
+                next_out_node += 1;
+            }
+            v
+        };
+
         let mut inputs = Vec::new();
         let mut outputs = Vec::new();
         let mut params = RawComponentParams::default();
 
         let type_id = match kind_tag {
             0 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                inputs.push(pin(a));
-                outputs.push(pin(out));
+                inputs.push(pick_in(0));
+                outputs = alloc_out(1);
                 "gate_not"
             }
             1 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                inputs.push(pin(a));
-                inputs.push(pin(b));
-                outputs.push(pin(out));
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                outputs = alloc_out(1);
                 "gate_and"
             }
             2 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                inputs.push(pin(a));
-                inputs.push(pin(b));
-                outputs.push(pin(out));
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                outputs = alloc_out(1);
                 "gate_nand"
             }
             3 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                inputs.push(pin(a));
-                inputs.push(pin(b));
-                outputs.push(pin(out));
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                outputs = alloc_out(1);
                 "gate_or"
             }
             4 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                inputs.push(pin(a));
-                inputs.push(pin(b));
-                outputs.push(pin(out));
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                outputs = alloc_out(1);
                 "gate_nor"
             }
             5 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                inputs.push(pin(a));
-                inputs.push(pin(b));
-                outputs.push(pin(out));
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                outputs = alloc_out(1);
                 "gate_xor"
             }
             6 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                outputs.push(pin(out));
+                outputs = alloc_out(1);
                 "io_button"
             }
             7 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                outputs.push(pin(out));
-                params.default_state = Some(def_bit & 1);
+                outputs = alloc_out(1);
+                params.default_state = Some(def_byte & 1);
                 "io_switch"
             }
             8 => {
-                let out = next_out_node;
-                next_out_node += 1;
-                outputs.push(pin(out));
+                outputs = alloc_out(1);
+                let out_id = outputs
+                    .first()
+                    .and_then(|p| p.nodes.first())
+                    .copied()
+                    .unwrap_or(0);
                 params.half_period_ticks = Some(half_p.max(1));
-                clock_nodes.push(NodeId(out));
+                clock_nodes.push(NodeId(out_id));
                 "io_clock"
             }
-            _ => {
-                inputs.push(pin(a));
+            9 => {
+                inputs.push(pick_in(0));
                 "io_led"
+            }
+            10 => {
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                outputs = alloc_out(2);
+                "ff_d"
+            }
+            11 => {
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                inputs.push(pick_in(2));
+                outputs = alloc_out(2);
+                "ff_sr"
+            }
+            12 => {
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                inputs.push(pick_in(2));
+                outputs = alloc_out(2);
+                "ff_jk"
+            }
+            13 => {
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                outputs = alloc_out(2);
+                "ff_t"
+            }
+            14 => {
+                for i in 0..9 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(8);
+                "seq_latch_8"
+            }
+            15 => {
+                inputs.push(pick_in(0));
+                inputs.push(pick_in(1));
+                outputs = alloc_out(8);
+                "seq_counter_8"
+            }
+            16 => {
+                for i in 0..17 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(9);
+                "arith_adder_8"
+            }
+            17 => {
+                outputs = alloc_out(8);
+                if (def_byte & 1) == 0 {
+                    params.value = Some(u64::from(def_byte));
+                }
+                "io_input_8"
+            }
+            18 => {
+                for i in 0..8 {
+                    inputs.push(pick_in(i));
+                }
+                "io_7seg"
+            }
+            19 => {
+                for i in 0..8 {
+                    inputs.push(pick_in(i));
+                }
+                "io_color_led"
+            }
+            _ => {
+                for i in 0..8 {
+                    inputs.push(pick_in(i));
+                }
+                "io_scope_8"
             }
         };
 
@@ -195,12 +283,11 @@ fn arb_circuit(generation: u32) -> impl Strategy<Value = GeneratedCircuit> {
             (
                 1_u64..=24_u64,
                 arb_kind_tag(),
-                0_u32..32_u32,
-                0_u32..32_u32,
-                0_u8..=1_u8,
+                prop::collection::vec(0_u32..128_u32, 17..=17),
+                0_u8..=255_u8,
                 1_u64..=12_u64,
             ),
-            1..=18,
+            1..=16,
         ),
     )
         .prop_filter_map("valid generated circuit", move |(extra, specs)| {
@@ -210,8 +297,8 @@ fn arb_circuit(generation: u32) -> impl Strategy<Value = GeneratedCircuit> {
 
 fn arb_sim_op() -> impl Strategy<Value = SimOp> {
     prop_oneof![
-        3 => (0_usize..32_usize, arb_input_kind(), arb_logic_level())
-            .prop_map(|(comp_idx, kind, level)| SimOp::Poke { comp_idx, kind, level }),
+        3 => (0_usize..32_usize, arb_input_kind(), arb_input_payload())
+            .prop_map(|(comp_idx, kind, payload)| SimOp::Poke { comp_idx, kind, payload }),
         2 => Just(SimOp::StepSingleTick),
         2 => (0_u64..=25_u64).prop_map(SimOp::AdvanceTicks),
         2 => (0_u64..=15_u64).prop_map(SimOp::StepClockEdge),
@@ -221,15 +308,7 @@ fn arb_sim_op() -> impl Strategy<Value = SimOp> {
 }
 
 fn arb_differential_op() -> impl Strategy<Value = SimOp> {
-    prop_oneof![
-        3 => (0_usize..32_usize, arb_input_kind(), arb_logic_level())
-            .prop_map(|(comp_idx, kind, level)| SimOp::Poke { comp_idx, kind, level }),
-        2 => Just(SimOp::StepSingleTick),
-        2 => (0_u64..=25_u64).prop_map(SimOp::AdvanceTicks),
-        2 => (0_u64..=15_u64).prop_map(SimOp::StepClockEdge),
-        1 => prop::collection::vec(1_u64..=26_u64, 0..=6).prop_map(SimOp::Reset),
-        1 => arb_circuit(2).prop_map(SimOp::ReloadPreserve),
-    ]
+    arb_sim_op()
 }
 
 fn snapshot_nodes(engine: &SimEngine) -> Vec<u8> {
@@ -251,7 +330,7 @@ fn apply_op_on_engine(
         SimOp::Poke {
             comp_idx,
             kind,
-            level,
+            payload,
         } => {
             let target_id = if active_ids.is_empty() {
                 ComponentId(1)
@@ -263,7 +342,7 @@ fn apply_op_on_engine(
                 ComponentId(raw)
             };
             (
-                Some(engine.apply_input_poke(target_id, *kind, *level)),
+                Some(engine.apply_input_poke(target_id, *kind, *payload)),
                 None,
             )
         }
@@ -292,13 +371,44 @@ fn apply_op_on_engine(
     }
 }
 
-/// Naive full-scan reference engine (no event queues or epoch counters; mirrors `MockSimEngine`).
+/// Naive full-scan reference engine (no event queues or epoch counters) covering all 21 `ComponentKindId`s.
 #[derive(Debug, Clone)]
 enum OracleComp {
     Gate {
         kind: ComponentKind,
         out_node: NodeId,
         current_output: LogicLevel,
+    },
+    FlipFlop {
+        kind: ComponentKind,
+        stored_q: LogicLevel,
+        prev_clk: LogicLevel,
+        out_q: LogicLevel,
+        out_q_bar: LogicLevel,
+    },
+    Latch8 {
+        d: [NodeId; 8],
+        en: NodeId,
+        q: [NodeId; 8],
+        stored_value: ByteValue,
+        out_current: ByteValue,
+    },
+    Counter8 {
+        clk: NodeId,
+        rst: NodeId,
+        q: [NodeId; 8],
+        count: ByteValue,
+        prev_clk: LogicLevel,
+        out_current: ByteValue,
+    },
+    Adder8 {
+        a: [NodeId; 8],
+        b: [NodeId; 8],
+        cin: NodeId,
+        sum: [NodeId; 8],
+        cout: NodeId,
+        current_sum: ByteValue,
+        current_cout: LogicLevel,
     },
     Button {
         out_node: NodeId,
@@ -315,69 +425,251 @@ enum OracleComp {
         ticks_until_next_edge: u64,
         current_output: LogicLevel,
     },
-    Led,
+    Input8 {
+        out_nodes: [NodeId; 8],
+        default_value: ByteValue,
+        current_value: ByteValue,
+        has_been_actuated: bool,
+    },
+    Observer(ComponentKindId),
 }
 
 impl OracleComp {
     const fn kind_id(&self) -> ComponentKindId {
         match self {
-            Self::Gate { kind, .. } => kind.kind_id(),
+            Self::Gate { kind, .. } | Self::FlipFlop { kind, .. } => kind.kind_id(),
+            Self::Latch8 { .. } => ComponentKindId::SeqLatch8,
+            Self::Counter8 { .. } => ComponentKindId::SeqCounter8,
+            Self::Adder8 { .. } => ComponentKindId::ArithAdder8,
             Self::Button { .. } => ComponentKindId::IoButton,
             Self::Switch { .. } => ComponentKindId::IoSwitch,
             Self::Clock { .. } => ComponentKindId::IoClock,
-            Self::Led => ComponentKindId::IoLed,
+            Self::Input8 { .. } => ComponentKindId::IoInput8,
+            Self::Observer(id) => *id,
         }
     }
 }
 
-fn oracle_eval_gate(kind: ComponentKind, nodes: &[LogicLevel]) -> LogicLevel {
-    let read = |id: NodeId| -> LogicLevel {
-        usize::try_from(id.0)
-            .ok()
-            .and_then(|i| nodes.get(i).copied())
-            .unwrap_or(LogicLevel::Low)
-    };
-    match kind {
-        ComponentKind::GateNot { input, .. } => read(input).invert(),
-        ComponentKind::GateAnd { a, b, .. } => {
-            if read(a) == LogicLevel::High && read(b) == LogicLevel::High {
+#[derive(Debug, Clone)]
+enum OracleUpdate {
+    Gate(usize, LogicLevel),
+    FlipFlop {
+        idx: usize,
+        next_q: LogicLevel,
+        next_q_bar: LogicLevel,
+        next_prev_clk: LogicLevel,
+    },
+    Latch8(usize, ByteValue),
+    Counter8(usize, ByteValue, LogicLevel),
+    Adder8(usize, ByteValue, LogicLevel),
+}
+
+fn oracle_read_node(nodes: &[LogicLevel], id: NodeId) -> LogicLevel {
+    usize::try_from(id.0)
+        .ok()
+        .and_then(|i| nodes.get(i).copied())
+        .unwrap_or(LogicLevel::Low)
+}
+
+fn oracle_read_byte(nodes: &[LogicLevel], ids: &[NodeId; 8]) -> ByteValue {
+    let mut acc = 0_u8;
+    for (i, &id) in ids.iter().enumerate() {
+        if oracle_read_node(nodes, id) == LogicLevel::High {
+            acc |= 1_u8 << i;
+        }
+    }
+    ByteValue(acc)
+}
+
+fn oracle_eval_unit(idx: usize, comp: &OracleComp, nodes: &[LogicLevel]) -> Option<OracleUpdate> {
+    match comp {
+        OracleComp::Gate {
+            kind,
+            current_output,
+            ..
+        } => {
+            let next = match *kind {
+                ComponentKind::GateNot { input, .. } => oracle_read_node(nodes, input).invert(),
+                ComponentKind::GateAnd { a, b, .. } => {
+                    if oracle_read_node(nodes, a) == LogicLevel::High
+                        && oracle_read_node(nodes, b) == LogicLevel::High
+                    {
+                        LogicLevel::High
+                    } else {
+                        LogicLevel::Low
+                    }
+                }
+                ComponentKind::GateNand { a, b, .. } => {
+                    if oracle_read_node(nodes, a) == LogicLevel::High
+                        && oracle_read_node(nodes, b) == LogicLevel::High
+                    {
+                        LogicLevel::Low
+                    } else {
+                        LogicLevel::High
+                    }
+                }
+                ComponentKind::GateOr { a, b, .. } => {
+                    if oracle_read_node(nodes, a) == LogicLevel::High
+                        || oracle_read_node(nodes, b) == LogicLevel::High
+                    {
+                        LogicLevel::High
+                    } else {
+                        LogicLevel::Low
+                    }
+                }
+                ComponentKind::GateNor { a, b, .. } => {
+                    if oracle_read_node(nodes, a) == LogicLevel::Low
+                        && oracle_read_node(nodes, b) == LogicLevel::Low
+                    {
+                        LogicLevel::High
+                    } else {
+                        LogicLevel::Low
+                    }
+                }
+                ComponentKind::GateXor { a, b, .. } => {
+                    if oracle_read_node(nodes, a) != oracle_read_node(nodes, b) {
+                        LogicLevel::High
+                    } else {
+                        LogicLevel::Low
+                    }
+                }
+                _ => LogicLevel::Low,
+            };
+            if next != *current_output {
+                Some(OracleUpdate::Gate(idx, next))
+            } else {
+                None
+            }
+        }
+        OracleComp::FlipFlop {
+            kind,
+            stored_q,
+            prev_clk,
+            out_q,
+            out_q_bar,
+        } => {
+            let clk_node = match *kind {
+                ComponentKind::FfD { clk, .. }
+                | ComponentKind::FfSr { clk, .. }
+                | ComponentKind::FfJk { clk, .. }
+                | ComponentKind::FfT { clk, .. } => clk,
+                _ => return None,
+            };
+            let curr_clk = oracle_read_node(nodes, clk_node);
+            let rising = *prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High;
+            let next_q = if rising {
+                match *kind {
+                    ComponentKind::FfD { d, .. } => oracle_read_node(nodes, d),
+                    ComponentKind::FfSr { s, r, .. } => {
+                        match (oracle_read_node(nodes, s), oracle_read_node(nodes, r)) {
+                            (LogicLevel::Low, LogicLevel::Low)
+                            | (LogicLevel::High, LogicLevel::High) => *stored_q,
+                            (LogicLevel::High, LogicLevel::Low) => LogicLevel::High,
+                            (LogicLevel::Low, LogicLevel::High) => LogicLevel::Low,
+                        }
+                    }
+                    ComponentKind::FfJk { j, k, .. } => {
+                        match (oracle_read_node(nodes, j), oracle_read_node(nodes, k)) {
+                            (LogicLevel::Low, LogicLevel::Low) => *stored_q,
+                            (LogicLevel::High, LogicLevel::Low) => LogicLevel::High,
+                            (LogicLevel::Low, LogicLevel::High) => LogicLevel::Low,
+                            (LogicLevel::High, LogicLevel::High) => stored_q.invert(),
+                        }
+                    }
+                    ComponentKind::FfT { t, .. } => match oracle_read_node(nodes, t) {
+                        LogicLevel::Low => *stored_q,
+                        LogicLevel::High => stored_q.invert(),
+                    },
+                    _ => *stored_q,
+                }
+            } else {
+                *stored_q
+            };
+            let next_q_bar = next_q.invert();
+            if next_q != *out_q
+                || next_q_bar != *out_q_bar
+                || next_q != *stored_q
+                || curr_clk != *prev_clk
+            {
+                Some(OracleUpdate::FlipFlop {
+                    idx,
+                    next_q,
+                    next_q_bar,
+                    next_prev_clk: curr_clk,
+                })
+            } else {
+                None
+            }
+        }
+        OracleComp::Latch8 {
+            d,
+            en,
+            stored_value,
+            out_current,
+            ..
+        } => {
+            let next_val = if oracle_read_node(nodes, *en) == LogicLevel::High {
+                oracle_read_byte(nodes, d)
+            } else {
+                *stored_value
+            };
+            if next_val != *out_current || next_val != *stored_value {
+                Some(OracleUpdate::Latch8(idx, next_val))
+            } else {
+                None
+            }
+        }
+        OracleComp::Counter8 {
+            clk,
+            rst,
+            count,
+            prev_clk,
+            out_current,
+            ..
+        } => {
+            let curr_clk = oracle_read_node(nodes, *clk);
+            let rst_lvl = oracle_read_node(nodes, *rst);
+            let next_count = if rst_lvl == LogicLevel::High {
+                ByteValue::ZERO
+            } else if *prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High {
+                ByteValue(count.0.wrapping_add(1))
+            } else {
+                *count
+            };
+            if next_count != *out_current || next_count != *count || curr_clk != *prev_clk {
+                Some(OracleUpdate::Counter8(idx, next_count, curr_clk))
+            } else {
+                None
+            }
+        }
+        OracleComp::Adder8 {
+            a,
+            b,
+            cin,
+            current_sum,
+            current_cout,
+            ..
+        } => {
+            let total = u16::from(oracle_read_byte(nodes, a).0)
+                + u16::from(oracle_read_byte(nodes, b).0)
+                + u16::from(oracle_read_node(nodes, *cin).as_u8());
+            let next_sum = ByteValue(u8::try_from(total & 0xFF).unwrap_or(0));
+            let next_cout = if total > 0xFF {
                 LogicLevel::High
             } else {
                 LogicLevel::Low
-            }
-        }
-        ComponentKind::GateNand { a, b, .. } => {
-            if read(a) == LogicLevel::High && read(b) == LogicLevel::High {
-                LogicLevel::Low
+            };
+            if next_sum != *current_sum || next_cout != *current_cout {
+                Some(OracleUpdate::Adder8(idx, next_sum, next_cout))
             } else {
-                LogicLevel::High
+                None
             }
         }
-        ComponentKind::GateOr { a, b, .. } => {
-            if read(a) == LogicLevel::High || read(b) == LogicLevel::High {
-                LogicLevel::High
-            } else {
-                LogicLevel::Low
-            }
-        }
-        ComponentKind::GateNor { a, b, .. } => {
-            if read(a) == LogicLevel::Low && read(b) == LogicLevel::Low {
-                LogicLevel::High
-            } else {
-                LogicLevel::Low
-            }
-        }
-        ComponentKind::GateXor { a, b, .. } => {
-            if read(a) != read(b) {
-                LogicLevel::High
-            } else {
-                LogicLevel::Low
-            }
-        }
-        ComponentKind::IoButton { .. }
-        | ComponentKind::IoSwitch { .. }
-        | ComponentKind::IoClock { .. }
-        | ComponentKind::IoLed { .. } => LogicLevel::Low,
+        OracleComp::Button { .. }
+        | OracleComp::Switch { .. }
+        | OracleComp::Clock { .. }
+        | OracleComp::Input8 { .. }
+        | OracleComp::Observer(_) => None,
     }
 }
 
@@ -407,6 +699,16 @@ impl NaiveOracle {
             if let Some(slot) = nodes.get_mut(idx) {
                 *slot = level;
             }
+        }
+    }
+
+    fn write_byte(nodes: &mut [LogicLevel], ids: &[NodeId; 8], byte: ByteValue) {
+        for (i, &node) in ids.iter().enumerate() {
+            Self::write_node(
+                nodes,
+                node,
+                byte.bit(PinIndex(u8::try_from(i).unwrap_or(0))),
+            );
         }
     }
 
@@ -482,6 +784,100 @@ impl NaiveOracle {
                         current_output: out,
                     }
                 }
+                ComponentKind::FfD { q, q_bar, .. }
+                | ComponentKind::FfSr { q, q_bar, .. }
+                | ComponentKind::FfJk { q, q_bar, .. }
+                | ComponentKind::FfT { q, q_bar, .. } => {
+                    let (stored_q, prev_clk, out_q, out_q_bar) = match prev {
+                        Some(OracleComp::FlipFlop {
+                            stored_q,
+                            prev_clk,
+                            out_q,
+                            out_q_bar,
+                            ..
+                        }) => (*stored_q, *prev_clk, *out_q, *out_q_bar),
+                        _ => (
+                            LogicLevel::Low,
+                            LogicLevel::Low,
+                            LogicLevel::Low,
+                            LogicLevel::Low,
+                        ),
+                    };
+                    Self::write_node(&mut next_nodes, q, out_q);
+                    Self::write_node(&mut next_nodes, q_bar, out_q_bar);
+                    OracleComp::FlipFlop {
+                        kind: comp.kind(),
+                        stored_q,
+                        prev_clk,
+                        out_q,
+                        out_q_bar,
+                    }
+                }
+                ComponentKind::SeqLatch8 { d, en, q } => {
+                    let (stored_value, out_current) = match prev {
+                        Some(OracleComp::Latch8 {
+                            stored_value,
+                            out_current,
+                            ..
+                        }) => (*stored_value, *out_current),
+                        _ => (ByteValue::ZERO, ByteValue::ZERO),
+                    };
+                    Self::write_byte(&mut next_nodes, &q, out_current);
+                    OracleComp::Latch8 {
+                        d,
+                        en,
+                        q,
+                        stored_value,
+                        out_current,
+                    }
+                }
+                ComponentKind::SeqCounter8 { clk, rst, q } => {
+                    let (count, prev_clk, out_current) = match prev {
+                        Some(OracleComp::Counter8 {
+                            count,
+                            prev_clk,
+                            out_current,
+                            ..
+                        }) => (*count, *prev_clk, *out_current),
+                        _ => (ByteValue::ZERO, LogicLevel::Low, ByteValue::ZERO),
+                    };
+                    Self::write_byte(&mut next_nodes, &q, out_current);
+                    OracleComp::Counter8 {
+                        clk,
+                        rst,
+                        q,
+                        count,
+                        prev_clk,
+                        out_current,
+                    }
+                }
+                ComponentKind::ArithAdder8 {
+                    a,
+                    b,
+                    cin,
+                    sum,
+                    cout,
+                } => {
+                    let (current_sum, current_cout) = match prev {
+                        Some(OracleComp::Adder8 {
+                            current_sum,
+                            current_cout,
+                            ..
+                        }) => (*current_sum, *current_cout),
+                        _ => (ByteValue::ZERO, LogicLevel::Low),
+                    };
+                    Self::write_byte(&mut next_nodes, &sum, current_sum);
+                    Self::write_node(&mut next_nodes, cout, current_cout);
+                    OracleComp::Adder8 {
+                        a,
+                        b,
+                        cin,
+                        sum,
+                        cout,
+                        current_sum,
+                        current_cout,
+                    }
+                }
                 ComponentKind::IoButton { output } => {
                     let out = if preserve {
                         match prev {
@@ -553,7 +949,40 @@ impl NaiveOracle {
                         current_output: out,
                     }
                 }
-                ComponentKind::IoLed { .. } => OracleComp::Led,
+                ComponentKind::IoInput8 {
+                    outputs,
+                    default_value,
+                } => {
+                    let (current_value, has_been_actuated) = match prev {
+                        Some(OracleComp::Input8 {
+                            default_value: old_def,
+                            current_value,
+                            has_been_actuated,
+                            ..
+                        }) => {
+                            let val = if default_value != *old_def
+                                || (!*has_been_actuated && self.current_tick == Tick(0))
+                            {
+                                default_value
+                            } else {
+                                *current_value
+                            };
+                            (val, *has_been_actuated)
+                        }
+                        _ => (default_value, false),
+                    };
+                    Self::write_byte(&mut next_nodes, &outputs, current_value);
+                    OracleComp::Input8 {
+                        out_nodes: outputs,
+                        default_value,
+                        current_value,
+                        has_been_actuated,
+                    }
+                }
+                ComponentKind::IoLed { .. }
+                | ComponentKind::Io7Seg { .. }
+                | ComponentKind::IoColorLed { .. }
+                | ComponentKind::IoScope8 { .. } => OracleComp::Observer(comp.kind().kind_id()),
             };
 
             let idx = next_comps.len();
@@ -571,7 +1000,7 @@ impl NaiveOracle {
         &mut self,
         component_id: ComponentId,
         kind: InputKind,
-        level: LogicLevel,
+        payload: InputPayload,
     ) -> PokeOutcome {
         let Some(&idx) = self.lookup.get(&component_id) else {
             return PokeOutcome::Ignored;
@@ -579,9 +1008,10 @@ impl NaiveOracle {
         let Some(comp) = self.comps.get_mut(idx) else {
             return PokeOutcome::Ignored;
         };
-        match (kind, comp) {
+        match (kind, payload, comp) {
             (
                 InputKind::ButtonSet,
+                InputPayload::Bit(level),
                 OracleComp::Button {
                     out_node,
                     current_output,
@@ -593,6 +1023,7 @@ impl NaiveOracle {
             }
             (
                 InputKind::SwitchSet,
+                InputPayload::Bit(level),
                 OracleComp::Switch {
                     out_node,
                     current_output,
@@ -605,23 +1036,30 @@ impl NaiveOracle {
                 Self::write_node(&mut self.node_states, *out_node, level);
                 PokeOutcome::Applied
             }
+            (
+                InputKind::ByteSet,
+                InputPayload::Byte(byte),
+                OracleComp::Input8 {
+                    out_nodes,
+                    current_value,
+                    has_been_actuated,
+                    ..
+                },
+            ) => {
+                *has_been_actuated = true;
+                *current_value = byte;
+                Self::write_byte(&mut self.node_states, out_nodes, byte);
+                PokeOutcome::Applied
+            }
             _ => PokeOutcome::Ignored,
         }
     }
 
     fn step_single_tick(&mut self) {
-        let mut next_gate_outputs = Vec::new();
+        let mut updates = Vec::new();
         for (idx, comp) in self.comps.iter().enumerate() {
-            if let OracleComp::Gate {
-                kind,
-                current_output,
-                ..
-            } = comp
-            {
-                let eval = oracle_eval_gate(*kind, &self.node_states);
-                if eval != *current_output {
-                    next_gate_outputs.push((idx, eval));
-                }
+            if let Some(u) = oracle_eval_unit(idx, comp, &self.node_states) {
+                updates.push(u);
             }
         }
 
@@ -644,15 +1082,90 @@ impl NaiveOracle {
             }
         }
 
-        for (idx, next_val) in next_gate_outputs {
-            if let Some(OracleComp::Gate {
-                out_node,
-                current_output,
-                ..
-            }) = self.comps.get_mut(idx)
-            {
-                *current_output = next_val;
-                Self::write_node(&mut self.node_states, *out_node, next_val);
+        for update in updates {
+            match update {
+                OracleUpdate::Gate(idx, next_val) => {
+                    if let Some(OracleComp::Gate {
+                        out_node,
+                        current_output,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *current_output = next_val;
+                        Self::write_node(&mut self.node_states, *out_node, next_val);
+                    }
+                }
+                OracleUpdate::FlipFlop {
+                    idx,
+                    next_q,
+                    next_q_bar,
+                    next_prev_clk,
+                } => {
+                    if let Some(OracleComp::FlipFlop {
+                        kind,
+                        stored_q,
+                        prev_clk,
+                        out_q,
+                        out_q_bar,
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *stored_q = next_q;
+                        *prev_clk = next_prev_clk;
+                        *out_q = next_q;
+                        *out_q_bar = next_q_bar;
+                        if let ComponentKind::FfD { q, q_bar, .. }
+                        | ComponentKind::FfSr { q, q_bar, .. }
+                        | ComponentKind::FfJk { q, q_bar, .. }
+                        | ComponentKind::FfT { q, q_bar, .. } = *kind
+                        {
+                            Self::write_node(&mut self.node_states, q, next_q);
+                            Self::write_node(&mut self.node_states, q_bar, next_q_bar);
+                        }
+                    }
+                }
+                OracleUpdate::Latch8(idx, next_val) => {
+                    if let Some(OracleComp::Latch8 {
+                        q,
+                        stored_value,
+                        out_current,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *stored_value = next_val;
+                        *out_current = next_val;
+                        Self::write_byte(&mut self.node_states, q, next_val);
+                    }
+                }
+                OracleUpdate::Counter8(idx, next_count, next_prev_clk) => {
+                    if let Some(OracleComp::Counter8 {
+                        q,
+                        count,
+                        prev_clk,
+                        out_current,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *count = next_count;
+                        *prev_clk = next_prev_clk;
+                        *out_current = next_count;
+                        Self::write_byte(&mut self.node_states, q, next_count);
+                    }
+                }
+                OracleUpdate::Adder8(idx, next_sum, next_cout) => {
+                    if let Some(OracleComp::Adder8 {
+                        sum,
+                        cout,
+                        current_sum,
+                        current_cout,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *current_sum = next_sum;
+                        *current_cout = next_cout;
+                        Self::write_byte(&mut self.node_states, sum, next_sum);
+                        Self::write_node(&mut self.node_states, *cout, next_cout);
+                    }
+                }
             }
         }
     }
@@ -664,17 +1177,10 @@ impl NaiveOracle {
     }
 
     fn has_pending_gate_change(&self) -> bool {
-        self.comps.iter().any(|comp| match comp {
-            OracleComp::Gate {
-                kind,
-                current_output,
-                ..
-            } => oracle_eval_gate(*kind, &self.node_states) != *current_output,
-            OracleComp::Button { .. }
-            | OracleComp::Switch { .. }
-            | OracleComp::Clock { .. }
-            | OracleComp::Led => false,
-        })
+        self.comps
+            .iter()
+            .enumerate()
+            .any(|(idx, comp)| oracle_eval_unit(idx, comp, &self.node_states).is_some())
     }
 
     fn min_ticks_until_clock_edge(&self) -> Option<u64> {
@@ -686,9 +1192,14 @@ impl NaiveOracle {
                     ..
                 } => Some(*ticks_until_next_edge),
                 OracleComp::Gate { .. }
+                | OracleComp::FlipFlop { .. }
+                | OracleComp::Latch8 { .. }
+                | OracleComp::Counter8 { .. }
+                | OracleComp::Adder8 { .. }
                 | OracleComp::Button { .. }
                 | OracleComp::Switch { .. }
-                | OracleComp::Led => None,
+                | OracleComp::Input8 { .. }
+                | OracleComp::Observer(_) => None,
             })
             .min()
     }
@@ -1025,7 +1536,7 @@ fn prop_differential_parity_against_naive_full_scan_oracle() -> Result<(), Strin
                     SimOp::Poke {
                         comp_idx,
                         kind,
-                        level,
+                        payload,
                     } => {
                         let target_id = if active_ids.is_empty() {
                             ComponentId(1)
@@ -1036,8 +1547,8 @@ fn prop_differential_parity_against_naive_full_scan_oracle() -> Result<(), Strin
                                 .unwrap_or(1);
                             ComponentId(raw)
                         };
-                        let eng_out = engine.apply_input_poke(target_id, kind, level);
-                        let ora_out = oracle.apply_input_poke(target_id, kind, level);
+                        let eng_out = engine.apply_input_poke(target_id, kind, payload);
+                        let ora_out = oracle.apply_input_poke(target_id, kind, payload);
                         prop_assert_eq!(eng_out, ora_out);
                     }
                     SimOp::StepSingleTick => {

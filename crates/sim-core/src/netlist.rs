@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::types::{
-    BitWidth, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, LogicLevel,
+    BitWidth, ByteValue, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, LogicLevel,
     NetlistGeneration, NodeCount, NodeId, PinDirection, PinIndex, SchemaVersion,
     SUPPORTED_SCHEMA_VERSION,
 };
@@ -21,6 +21,7 @@ pub struct RawPinBinding {
 pub struct RawComponentParams {
     pub default_state: Option<u8>,
     pub half_period_ticks: Option<u64>,
+    pub value: Option<u64>,
 }
 
 /// Untrusted wire-level component descriptor.
@@ -370,6 +371,78 @@ fn take_two_nodes(
     Ok((first, second))
 }
 
+fn take_three_nodes(
+    component_id: ComponentId,
+    direction: PinDirection,
+    nodes: &[NodeId],
+    expected: usize,
+) -> Result<(NodeId, NodeId, NodeId), NetlistError> {
+    let &[first, second, third] = nodes else {
+        return Err(NetlistError::InvalidPinArity {
+            component_id,
+            direction,
+            expected,
+            found: nodes.len(),
+        });
+    };
+    Ok((first, second, third))
+}
+
+fn take_eight_nodes(
+    component_id: ComponentId,
+    direction: PinDirection,
+    nodes: &[NodeId],
+    expected: usize,
+) -> Result<[NodeId; 8], NetlistError> {
+    let &[n0, n1, n2, n3, n4, n5, n6, n7] = nodes else {
+        return Err(NetlistError::InvalidPinArity {
+            component_id,
+            direction,
+            expected,
+            found: nodes.len(),
+        });
+    };
+    Ok([n0, n1, n2, n3, n4, n5, n6, n7])
+}
+
+fn take_nine_nodes(
+    component_id: ComponentId,
+    direction: PinDirection,
+    nodes: &[NodeId],
+    expected: usize,
+) -> Result<([NodeId; 8], NodeId), NetlistError> {
+    let &[n0, n1, n2, n3, n4, n5, n6, n7, last] = nodes else {
+        return Err(NetlistError::InvalidPinArity {
+            component_id,
+            direction,
+            expected,
+            found: nodes.len(),
+        });
+    };
+    Ok(([n0, n1, n2, n3, n4, n5, n6, n7], last))
+}
+
+fn take_seventeen_nodes(
+    component_id: ComponentId,
+    direction: PinDirection,
+    nodes: &[NodeId],
+    expected: usize,
+) -> Result<([NodeId; 8], [NodeId; 8], NodeId), NetlistError> {
+    let &[a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, cin] = nodes else {
+        return Err(NetlistError::InvalidPinArity {
+            component_id,
+            direction,
+            expected,
+            found: nodes.len(),
+        });
+    };
+    Ok((
+        [a0, a1, a2, a3, a4, a5, a6, a7],
+        [b0, b1, b2, b3, b4, b5, b6, b7],
+        cin,
+    ))
+}
+
 impl TryFrom<RawNetlist> for ValidatedNetlist {
     type Error = NetlistError;
 
@@ -529,6 +602,129 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     )?;
                     ComponentKind::GateXor { a, b, output }
                 }
+                ComponentKindId::FfD => {
+                    let (d, clk) = take_two_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let (q, q_bar) = take_two_nodes(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::FfD { d, clk, q, q_bar }
+                }
+                ComponentKindId::FfSr => {
+                    let (s, clk, r) = take_three_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let (q, q_bar) = take_two_nodes(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::FfSr {
+                        s,
+                        clk,
+                        r,
+                        q,
+                        q_bar,
+                    }
+                }
+                ComponentKindId::FfJk => {
+                    let (j, clk, k) = take_three_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let (q, q_bar) = take_two_nodes(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::FfJk {
+                        j,
+                        clk,
+                        k,
+                        q,
+                        q_bar,
+                    }
+                }
+                ComponentKindId::FfT => {
+                    let (t, clk) = take_two_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let (q, q_bar) = take_two_nodes(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::FfT { t, clk, q, q_bar }
+                }
+                ComponentKindId::SeqLatch8 => {
+                    let (d, en) = take_nine_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let q = take_eight_nodes(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::SeqLatch8 { d, en, q }
+                }
+                ComponentKindId::SeqCounter8 => {
+                    let (clk, rst) = take_two_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let q = take_eight_nodes(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::SeqCounter8 { clk, rst, q }
+                }
+                ComponentKindId::ArithAdder8 => {
+                    let (a, b, cin) = take_seventeen_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let (sum, cout) = take_nine_nodes(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::ArithAdder8 {
+                        a,
+                        b,
+                        cin,
+                        sum,
+                        cout,
+                    }
+                }
                 ComponentKindId::IoButton => {
                     let output = take_one_node(
                         comp_id,
@@ -580,10 +776,63 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                         half_period,
                     }
                 }
+                ComponentKindId::IoInput8 => {
+                    let outputs = take_eight_nodes(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    let default_value = match comp.params.value {
+                        None => ByteValue::ZERO,
+                        Some(raw_val) => match u8::try_from(raw_val) {
+                            Ok(v) => ByteValue(v),
+                            Err(_) => {
+                                return Err(NetlistError::InvalidParam {
+                                    component_id: Some(comp_id),
+                                    param: "value",
+                                    reason: "io_input_8.params.value must be an integer in 0..=255"
+                                        .to_string(),
+                                });
+                            }
+                        },
+                    };
+                    ComponentKind::IoInput8 {
+                        outputs,
+                        default_value,
+                    }
+                }
                 ComponentKindId::IoLed => {
                     let input =
                         take_one_node(comp_id, PinDirection::Input, &input_nodes, expected_inputs)?;
                     ComponentKind::IoLed { input }
+                }
+                ComponentKindId::Io7Seg => {
+                    let segments = take_eight_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    ComponentKind::Io7Seg { segments }
+                }
+                ComponentKindId::IoColorLed => {
+                    let inputs = take_eight_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    ComponentKind::IoColorLed { inputs }
+                }
+                ComponentKindId::IoScope8 => {
+                    let inputs = take_eight_nodes(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    ComponentKind::IoScope8 { inputs }
                 }
             };
 

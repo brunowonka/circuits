@@ -180,14 +180,14 @@ export function createWorkerRuntime(
     const arenaGen = getArenaGeneration();
     const events = consumer.drainUpTo(limitWriteIdx);
     for (const ev of events) {
-      if (ev.kind === INPUT_KIND_BUTTON_SET) {
+      if (ev.kind === INPUT_KIND_BUTTON_SET && (ev.value === 0 || ev.value === 1)) {
         physicalButtonState.set(ev.componentId, {
-          level: ev.level,
+          level: ev.value as LogicLevel,
           ringIdx: ev.ringIdx,
           arenaGen,
         });
       }
-      backend.applyInputPoke(ev.componentId, ev.kind, ev.level);
+      backend.applyInputPoke(ev.componentId, ev.kind, ev.value);
     }
     return events.length;
   };

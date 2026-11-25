@@ -100,4 +100,16 @@ describe('theme.ts', () => {
       expect(RENDERER_LED_COLORS[color].unlit).toBe(expectedUnlit);
     }
   });
+
+  it('defines canonical COMP-011..COMP-021 peripheral tokens including #1E2430 unlit color LED', () => {
+    expect(RENDERER_COLORS.colorLedUnlit).toBe(0x1e2430);
+    expect(RENDERER_COLORS.oledWellFill).toBe(0x0d1117);
+    expect(RENDERER_COLORS.scopePipOff).toBe(0x484f58);
+    expect(RENDERER_METRICS.colorLedBezelRadiusPx).toBe(24);
+    expect(RENDERER_METRICS.colorLedLensRadiusPx).toBe(18);
+    expect(RENDERER_METRICS.scopePipSizePx).toBe(6);
+    expect(RENDERER_STROKES.qBarOverbarPx).toBe(1.25);
+    expect(RENDERER_TYPOGRAPHY.byteReadoutSizePx).toBe(12);
+    expect(RENDERER_TYPOGRAPHY.badgeMicroSizePx).toBe(8);
+  });
 });

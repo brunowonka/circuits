@@ -29,6 +29,7 @@ import {
   zoomToPercent,
 } from './camera';
 import {
+  type ActuatorZoneId,
   type WireSnapTarget,
   getRotatedFootprint,
   hitTestCanvasPoint,
@@ -120,10 +121,18 @@ export type InteractionEffect =
       readonly dx: number;
       readonly dy: number;
     }
-  | { readonly type: 'commit-wire-route'; readonly points: readonly GridPoint[] }
+  | {
+      readonly type: 'commit-wire-route';
+      readonly points: readonly GridPoint[];
+    }
   | { readonly type: 'press-button'; readonly componentId: ComponentId }
   | { readonly type: 'release-button'; readonly componentId: ComponentId }
-  | { readonly type: 'toggle-switch'; readonly componentId: ComponentId };
+  | { readonly type: 'toggle-switch'; readonly componentId: ComponentId }
+  | {
+      readonly type: 'step-byte-input';
+      readonly componentId: ComponentId;
+      readonly delta: 1 | -1;
+    };
 
 export interface InteractionHoverState {
   readonly kind: 'none' | 'component' | 'pin' | 'wire' | 'inner-actuator';
@@ -132,6 +141,7 @@ export interface InteractionHoverState {
   readonly pinName?: string;
   readonly pinWorldX?: number;
   readonly pinWorldY?: number;
+  readonly actuatorId?: ActuatorZoneId;
 }
 
 export interface DragPreviewState {
@@ -171,6 +181,10 @@ export interface InteractionSnapshot {
   readonly dragPreview: DragPreviewState | null;
   readonly wiringPreview: WiringPreviewState | null;
   readonly ghostPreview: GhostPreviewState | null;
+  readonly pressedActuator?: {
+    readonly componentId: ComponentId;
+    readonly actuatorId: ActuatorZoneId;
+  } | null;
 }
 
 interface InternalPanState {
@@ -255,8 +269,15 @@ export function createCanvasInteractionController(
   let dragState: InternalDragState | null = null;
   let wiringState: InternalWiringState | null = null;
   let suspendedWiringState: InternalWiringState | null = null;
-  let pressingButton: { readonly pointerId: number; readonly componentId: ComponentId } | null =
-    null;
+  let pressingButton: {
+    readonly pointerId: number;
+    readonly componentId: ComponentId;
+  } | null = null;
+  let pressedActuator: {
+    readonly pointerId: number;
+    readonly componentId: ComponentId;
+    readonly actuatorId: ActuatorZoneId;
+  } | null = null;
   let swallowedPointerId: number | null = null;
   let preferredOrientation: OrientationPreference = 'horizontal-first';
   let hoverState: InteractionHoverState = NO_HOVER;
@@ -354,7 +375,11 @@ export function createCanvasInteractionController(
     if (hit === null) {
       hoverState = NO_HOVER;
     } else if (hit.kind === 'inner-actuator') {
-      hoverState = { kind: 'inner-actuator', componentId: hit.component.id };
+      hoverState = {
+        kind: 'inner-actuator',
+        componentId: hit.component.id,
+        ...(hit.actuatorId !== undefined ? { actuatorId: hit.actuatorId } : {}),
+      };
     } else if (hit.kind === 'pin') {
       hoverState = {
         kind: 'pin',
@@ -448,6 +473,13 @@ export function createCanvasInteractionController(
       dragPreview,
       wiringPreview,
       ghostPreview: mode === 'placing-ghost' ? computeGhostPreview() : null,
+      pressedActuator:
+        pressedActuator !== null
+          ? {
+              componentId: pressedActuator.componentId,
+              actuatorId: pressedActuator.actuatorId,
+            }
+          : null,
     };
   };
 
@@ -463,6 +495,7 @@ export function createCanvasInteractionController(
   return {
     updateContext(nextCtx: InteractionContext): InteractionEffect[] {
       const effects: InteractionEffect[] = [];
+      const prevCtx = ctx;
       ctx = nextCtx;
 
       if (pressingButton !== null) {
@@ -474,11 +507,23 @@ export function createCanvasInteractionController(
         }
       }
 
+      if (pressedActuator !== null) {
+        const stillExists =
+          !nextCtx.readOnly &&
+          nextCtx.toolMode === prevCtx.toolMode &&
+          nextCtx.armedComponentTypeId === null &&
+          nextCtx.schematic.components.some((c) => c.id === pressedActuator?.componentId);
+        if (!stillExists) {
+          pressedActuator = null;
+        }
+      }
+
       if (nextCtx.readOnly) {
         marqueeState = null;
         dragState = null;
         wiringState = null;
         suspendedWiringState = null;
+        pressedActuator = null;
         swallowedPointerId = null;
         hoverState = NO_HOVER;
         return effects;
@@ -651,7 +696,25 @@ export function createCanvasInteractionController(
           effects.push({ type: 'press-button', componentId: hit.component.id });
         } else if (hit.component.typeId === 'io_switch') {
           swallowedPointerId = ev.pointerId;
-          effects.push({ type: 'toggle-switch', componentId: hit.component.id });
+          effects.push({
+            type: 'toggle-switch',
+            componentId: hit.component.id,
+          });
+        } else if (hit.component.typeId === 'io_input_8') {
+          const actuatorId: ActuatorZoneId =
+            hit.actuatorId === 'input8-dec' ? 'input8-dec' : 'input8-inc';
+          const delta: 1 | -1 = actuatorId === 'input8-dec' ? -1 : 1;
+          swallowedPointerId = ev.pointerId;
+          pressedActuator = {
+            pointerId: ev.pointerId,
+            componentId: hit.component.id,
+            actuatorId,
+          };
+          effects.push({
+            type: 'step-byte-input',
+            componentId: hit.component.id,
+            delta,
+          });
         }
         return effects;
       }
@@ -875,7 +938,10 @@ export function createCanvasInteractionController(
         suspendedWiringState !== null &&
         suspendedWiringState.activePointerId === ev.pointerId
       ) {
-        suspendedWiringState = { ...suspendedWiringState, activePointerId: null };
+        suspendedWiringState = {
+          ...suspendedWiringState,
+          activePointerId: null,
+        };
       }
 
       if (pressingButton !== null && pressingButton.pointerId === ev.pointerId) {
@@ -886,6 +952,9 @@ export function createCanvasInteractionController(
 
       if (swallowedPointerId === ev.pointerId) {
         swallowedPointerId = null;
+        if (pressedActuator !== null && pressedActuator.pointerId === ev.pointerId) {
+          pressedActuator = null;
+        }
         updateHoverAtScreen(ev.screenX, ev.screenY);
         return effects;
       }
@@ -1026,6 +1095,9 @@ export function createCanvasInteractionController(
       if (swallowedPointerId === ev.pointerId) {
         swallowedPointerId = null;
       }
+      if (pressedActuator !== null && pressedActuator.pointerId === ev.pointerId) {
+        pressedActuator = null;
+      }
       if (dragState !== null && dragState.pointerId === ev.pointerId) {
         dragState = null;
       }
@@ -1108,6 +1180,7 @@ export function createCanvasInteractionController(
       panState = null;
       marqueeState = null;
       dragState = null;
+      pressedActuator = null;
       swallowedPointerId = null;
       if (wiringState !== null) {
         wiringState = { ...wiringState, activePointerId: null };
@@ -1117,7 +1190,10 @@ export function createCanvasInteractionController(
           wiringState = { ...suspendedWiringState, activePointerId: null };
           suspendedWiringState = null;
         } else {
-          suspendedWiringState = { ...suspendedWiringState, activePointerId: null };
+          suspendedWiringState = {
+            ...suspendedWiringState,
+            activePointerId: null,
+          };
         }
       }
       return effects;
@@ -1131,6 +1207,7 @@ export function createCanvasInteractionController(
       dragState = null;
       wiringState = null;
       suspendedWiringState = null;
+      pressedActuator = null;
       swallowedPointerId = null;
       hoverState = NO_HOVER;
       return effects;

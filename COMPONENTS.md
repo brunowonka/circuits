@@ -1,14 +1,15 @@
 # Component Library Specification (`COMPONENTS.md`)
 
-**Document Status**: Active Draft (Initial Primitives Defined)  
+**Document Status**: Active Specification (`COMP-001`–`COMP-021`)  
 **Companion Specifications**:
 - [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Normative functional requirements (`REQ-*`)
 - [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — System architecture & `SharedArrayBuffer` IPC (`ARCH-*`, `IPC-*`)
 
 **Conventions**:
 - Every supported built-in component has a permanent requirement ID (`COMP-NNN`) for implementation and test tracking, and a unique `snake_case` **Code Identifier (`typeId`)** shared across TypeScript schemas, serialized project JSON, and the Rust/Wasm netlist compiler.
-- Pin positions and visual orientations are described at default rotation (`0°`), where inputs enter on the **West (left)** edge and outputs exit on the **East (right)** edge. All components support `0°`, `90°`, `180°`, and `270°` rotation (**REQ-EDIT-003**) and the common `label: string` property (**REQ-COMP-004**); only component-specific properties are listed under **Configurable Properties** below.
-- All pins in v1 have `bitWidth = 1` (**REQ-NET-003**), carrying binary values `0` or `1` (**REQ-SIM-001**), with undriven inputs defaulting to `0` (**REQ-SIM-002**).
+- Built-in Palette Categories are `'Logic Gates'`, `'Sequential'`, `'Arithmetic'`, `'Inputs & Sources'`, `'Indicators & Displays'`, `'Subcircuit Ports'`, and `'Custom ICs'`.
+- Pin positions and visual orientations are described at default rotation (`0°`), where inputs enter on the **West (left)** edge (`localX = 0`) and outputs exit on the **East (right)** edge (`localX = gridWidth`). All components support `0°`, `90°`, `180°`, and `270°` rotation (**REQ-EDIT-003**) and the common `label: string` property (**REQ-COMP-004**); only component-specific properties are listed under **Configurable Properties** below.
+- All pins in v1 have `bitWidth = 1` (**REQ-NET-003**), carrying binary values `0` or `1` (**REQ-SIM-001**), with undriven inputs defaulting to `0` (**REQ-SIM-002**). Multi-bit ports (`COMP-015`–`COMP-021`) expose discrete 1-bit pins indexed **LSB-first** from top (`bit 0` at `localY = 1`) to bottom (`bit 7` at `localY = 8`) at `0°` rotation.
 
 ---
 
@@ -26,6 +27,17 @@
 | **COMP-008** | `io_switch` | Toggle Switch | Inputs & Sources | 0 | 1 (`out`) | Interactive |
 | **COMP-009** | `io_clock` | Clock Source | Inputs & Sources | 0 | 1 (`out`) | Engine-Timed |
 | **COMP-010** | `io_led` | Single-Color LED | Indicators & Displays | 1 (`in`) | 0 | No |
+| **COMP-011** | `ff_d` | D Flip-Flop | Sequential | 2 (`d`, `clk`) | 2 (`q`, `q_bar`) | Clocked (`0→1` edge) |
+| **COMP-012** | `ff_sr` | SR Flip-Flop | Sequential | 3 (`s`, `clk`, `r`) | 2 (`q`, `q_bar`) | Clocked (`0→1` edge) |
+| **COMP-013** | `ff_jk` | JK Flip-Flop | Sequential | 3 (`j`, `clk`, `k`) | 2 (`q`, `q_bar`) | Clocked (`0→1` edge) |
+| **COMP-014** | `ff_t` | T Flip-Flop | Sequential | 2 (`t`, `clk`) | 2 (`q`, `q_bar`) | Clocked (`0→1` edge) |
+| **COMP-015** | `seq_latch_8` | 8-Bit Latch | Sequential | 9 (`d0..d7`, `en`) | 8 (`q0..q7`) | Level-Sensitive (`en == 1`) |
+| **COMP-016** | `seq_counter_8` | 8-Bit Counter | Sequential | 2 (`clk`, `rst`) | 8 (`q0..q7`) | Clocked (`0→1`) + Async `rst` |
+| **COMP-017** | `arith_adder_8` | 8-Bit Adder | Arithmetic | 17 (`a0..a7`, `b0..b7`, `cin`) | 9 (`sum0..sum7`, `cout`) | No |
+| **COMP-018** | `io_input_8` | 8-Bit Input Config | Inputs & Sources | 0 | 8 (`out0..out7`) | Interactive (Byte) |
+| **COMP-019** | `io_7seg` | 7-Segment Display | Indicators & Displays | 8 (`a`, `b`, `c`, `d`, `e`, `f`, `g`, `dp`) | 0 | No |
+| **COMP-020** | `io_color_led` | 8-Bit Color LED | Indicators & Displays | 8 (`b0`, `b1`, `g0`, `g1`, `g2`, `r0`, `r1`, `r2`) | 0 | No |
+| **COMP-021** | `io_scope_8` | 8-Bit Scope | Indicators & Displays | 8 (`in0..in7`) | 0 | No |
 
 ---
 
@@ -183,6 +195,27 @@
 
 ---
 
+### COMP-018: 8-Bit Input Config
+- **Code Identifier (`typeId`)**: `io_input_8`
+- **Visual Style**:
+  - Rectangular byte-input housing (outer frame = selection/drag hit-zone per **REQ-EDIT-007**) containing a centered digital readout, radix badge (`BIN` / `DEC` / `HEX`), and two separate clickable inner actuator buttons: top **`▲`** (increment) and bottom **`▼`** (decrement).
+  - Readout text texture is dirty-checked and updated only when the formatted display string changes (**REQ-REND-001**).
+  - Grid footprint: `5 × 9` grid units; 8 East output pin stubs `out0..out7` at `(5, 1..8)`.
+- **Inputs & Outputs**:
+  - **Inputs**: None
+  - **Outputs**: `out0`..`out7` (indices `0..7`, East at `(5, 1)`..`(5, 8)`, 1-bit each, LSB-first: `out[i] = (value >> i) & 1`)
+- **Internal Signal Behavior**:
+  - Initial load & simulation **Reset**: initializes live byte to `value` (default `0`).
+  - Clicking canvas **`▲`** increments `(live + 1) & 0xFF` (wrapping `255 → 0`) and clicking **`▼`** decrements `(live + 255) & 0xFF` (wrapping `0 → 255`), pushing an atomic `ByteSet` event into the `SharedArrayBuffer` `Atomics` input ring buffer (**IPC-006** in [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md)) with 0-delay live update and **no** Undo history entry.
+  - Live runtime byte persists across unrelated live schematic edits (**REQ-SIM-011**).
+  - Editing `value` in the Property Inspector executes an undoable property command (**REQ-EDIT-008**, **REQ-UI-003**) and updates both `value` and the live runtime byte.
+  - Canvas text formatting: `'bin'` zero-padded 8 bits (e.g. `10101100` with `BIN` badge), `'dec'` unsigned decimal (`0`..`255`, e.g. `172`), `'hex'` `0x`-prefixed 2-digit uppercase (e.g. `0xAC`).
+- **Configurable Properties**:
+  - `value?: number`: integer `0..255` (default `0`) — initial byte value assumed on load or simulation Reset.
+  - `radix?: 'bin' | 'dec' | 'hex'` (default `'dec'`) — display number base on the schematic canvas.
+
+---
+
 ## 3. Visual Indicators & Outputs
 
 ### COMP-010: Single-Color LED
@@ -206,3 +239,188 @@
     - `'green'`: Lit `#22FF66`, Unlit `#0E3B1D`
     - `'yellow'`: Lit `#FFD426`, Unlit `#3D330D`
     - `'blue'`: Lit `#2EA8FF`, Unlit `#0E2A40`
+
+---
+
+### COMP-019: 7-Segment Display
+- **Code Identifier (`typeId`)**: `io_7seg`
+- **Visual Style**:
+  - Dark display bezel housing a classic angled 7-segment LED character (`a` top, `b` top-right, `c` bottom-right, `d` bottom, `e` bottom-left, `f` top-left, `g` center) plus a circular decimal point (`dp`) at bottom-right.
+  - Rendered using cached segment/dot geometry with per-frame `.tint` between unlit and lit `COMP-010` palette tokens plus additive GPU glow halos (`blendMode = 'add'`, **REQ-REND-001**, **REQ-REND-003**, **ARCH-005**).
+  - Grid footprint: `5 × 9` grid units; 8 West input pin stubs `a, b, c, d, e, f, g, dp` at `(0, 1..8)`.
+- **Inputs & Outputs**:
+  - **Inputs**: `a` (index `0`, `(0, 1)`), `b` (index `1`, `(0, 2)`), `c` (index `2`, `(0, 3)`), `d` (index `3`, `(0, 4)`), `e` (index `4`, `(0, 5)`), `f` (index `5`, `(0, 6)`), `g` (index `6`, `(0, 7)`), `dp` (index `7`, `(0, 8)`) — 1-bit each.
+  - **Outputs**: None
+- **Internal Signal Behavior**:
+  - Purely observational sink (renderer reads `node_states` for pins `0..7` directly from `SharedArrayBuffer` each frame).
+  - Direct segment mapping (no BCD decoder). A segment illuminates when its input equals `activeLow ? 0 : 1`. When `activeLow` is `false` (default), unwired inputs (`0`, **REQ-SIM-002**) remain unlit.
+- **Configurable Properties**:
+  - `color?: LedColor` (`'red' | 'green' | 'yellow' | 'blue'`, default `'red'`) — uses the same palette tokens as **COMP-010**.
+  - `activeLow?: boolean` (default `false`) — when `true`, logic `0` illuminates the segment and logic `1` turns it off.
+
+---
+
+### COMP-020: 8-Bit Color LED
+- **Code Identifier (`typeId`)**: `io_color_led`
+- **Visual Style**:
+  - Rectangular dark housing framing a large circular domed RGB diffuser lens + additive radial halo (`blendMode = 'add'`, **REQ-REND-001**, **REQ-REND-003**, **ARCH-005**).
+  - Grid footprint: `4 × 9` grid units; 8 West input pin stubs at `(0, 1..8)`.
+- **Inputs & Outputs**:
+  - **Inputs**: `b0` (index `0`, `(0, 1)`), `b1` (index `1`, `(0, 2)`), `g0` (index `2`, `(0, 3)`), `g1` (index `3`, `(0, 4)`), `g2` (index `4`, `(0, 5)`), `r0` (index `5`, `(0, 6)`), `r1` (index `6`, `(0, 7)`), `r2` (index `7`, `(0, 8)`) — 1-bit each.
+  - **Outputs**: None
+- **Internal Signal Behavior**:
+  - Purely observational sink reading pins `0..7` from `SharedArrayBuffer` as an **RGB332** byte (`r = (r2 << 2) | (r1 << 1) | r0`, `g = (g2 << 2) | (g1 << 1) | g0`, `b = (b1 << 1) | b0`).
+  - When `rgb332 === 0x00` (all inputs `0` / unwired), the lens renders dark/unlit with halo `alpha = 0`.
+  - When `rgb332 > 0`, channels expand to 24-bit RGB (`R = (r << 5) | (r << 2) | (r >> 1)`, `G = (g << 5) | (g << 2) | (g >> 1)`, `B = b * 85`) to dynamically tint the lens and additive halo.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-021: 8-Bit Scope
+- **Code Identifier (`typeId`)**: `io_scope_8`
+- **Visual Style**:
+  - Recessed digital numeric probe housing featuring a live formatted text readout, radix/sign badge (`BIN` / `DEC` / `DEC±` / `HEX`), and 8 West input pin stubs.
+  - Readout text texture is dirty-checked and updated only when the formatted display string changes (**REQ-REND-001**).
+  - Grid footprint: `5 × 9` grid units; 8 West input pin stubs `in0..in7` at `(0, 1..8)`.
+- **Inputs & Outputs**:
+  - **Inputs**: `in0`..`in7` (indices `0..7`, West at `(0, 1)`..`(0, 8)`, 1-bit each, LSB-first)
+  - **Outputs**: None
+- **Internal Signal Behavior**:
+  - Purely observational sink reading pins `0..7` from `SharedArrayBuffer` into unsigned byte `raw = Σ (in[i] << i)` (`0..255`).
+  - Text formatting rules (example for `0xAC` = `172`):
+    - `radix === 'bin'`: 8-bit zero-padded binary `10101100` with `BIN` badge (`signed` ignored).
+    - `radix === 'dec'`: `172` when `signed === false`; two's-complement `-84` (`-128..127`) when `signed === true`.
+    - `radix === 'hex'`: `0xAC` (`0x00`..`0xFF`, `signed` ignored).
+- **Configurable Properties**:
+  - `radix?: 'bin' | 'dec' | 'hex'` (default `'dec'`) — display number base.
+  - `signed?: boolean` (default `false`) — when `true` and `radix === 'dec'`, formats the 8-bit value as two's-complement signed (`-128..127`).
+
+---
+
+## 4. Sequential Logic & Flip-Flops
+
+### COMP-011: D Flip-Flop
+- **Code Identifier (`typeId`)**: `ff_d`
+- **Visual Style**:
+  - Rectangular IC-style block with crisp border, centered `D-FF` / pin labels (`D`, triangular clock chevron `>` on `clk`, `Q`, `Q̄`).
+  - Grid footprint: `3 × 3` grid units; West inputs `d @(0, 1)`, `clk @(0, 2)`; East outputs `q @(3, 1)`, `q_bar @(3, 2)`.
+- **Inputs & Outputs**:
+  - **Inputs**: `d` (index `0`, `(0, 1)`, 1-bit), `clk` (index `1`, `(0, 2)`, 1-bit)
+  - **Outputs**: `q` (index `0`, `(3, 1)`, 1-bit), `q_bar` (index `1`, `(3, 2)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Rising-edge triggered (`clk` transition `0 → 1`): captures `d` (`Q⁺ = d`, `Q̄⁺ = ¬Q⁺`) with `1 simulation tick` propagation delay (**REQ-SIM-004**).
+  - Initial power-on / Reset / Tick `0 → 1` settling: `Q = 0`, `Q_bar = 1`, `prev_clk = 0`.
+  - Live hot-reload preserves `(q, prev_clk)` across matching `(ComponentId, typeId)` (**REQ-SIM-011**).
+- **Configurable Properties**: None.
+
+---
+
+### COMP-012: SR Flip-Flop
+- **Code Identifier (`typeId`)**: `ff_sr`
+- **Visual Style**:
+  - Rectangular IC-style block with pin labels (`S`, triangular clock chevron `>` on `clk`, `R`, `Q`, `Q̄`).
+  - Grid footprint: `3 × 4` grid units; West inputs `s @(0, 1)`, `clk @(0, 2)`, `r @(0, 3)`; East outputs `q @(3, 1)`, `q_bar @(3, 3)`.
+- **Inputs & Outputs**:
+  - **Inputs**: `s` (index `0`, `(0, 1)`, 1-bit), `clk` (index `1`, `(0, 2)`, 1-bit), `r` (index `2`, `(0, 3)`, 1-bit)
+  - **Outputs**: `q` (index `0`, `(3, 1)`, 1-bit), `q_bar` (index `1`, `(3, 3)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Rising-edge triggered (`clk` transition `0 → 1`) with `1 simulation tick` propagation delay (**REQ-SIM-004**):
+    - `S = 0, R = 0`: Hold (`Q⁺ = Q`)
+    - `S = 1, R = 0`: Set (`Q⁺ = 1`)
+    - `S = 0, R = 1`: Reset (`Q⁺ = 0`)
+    - `S = 1, R = 1`: Hold (`Q⁺ = Q`), preserving complementary invariant `Q_bar = !Q`.
+  - Initial power-on / Reset / Tick `0 → 1` settling: `Q = 0`, `Q_bar = 1`, `prev_clk = 0`.
+  - Live hot-reload preserves `(q, prev_clk)` (**REQ-SIM-011**).
+- **Configurable Properties**: None.
+
+---
+
+### COMP-013: JK Flip-Flop
+- **Code Identifier (`typeId`)**: `ff_jk`
+- **Visual Style**:
+  - Rectangular IC-style block with pin labels (`J`, triangular clock chevron `>` on `clk`, `K`, `Q`, `Q̄`).
+  - Grid footprint: `3 × 4` grid units; West inputs `j @(0, 1)`, `clk @(0, 2)`, `k @(0, 3)`; East outputs `q @(3, 1)`, `q_bar @(3, 3)`.
+- **Inputs & Outputs**:
+  - **Inputs**: `j` (index `0`, `(0, 1)`, 1-bit), `clk` (index `1`, `(0, 2)`, 1-bit), `k` (index `2`, `(0, 3)`, 1-bit)
+  - **Outputs**: `q` (index `0`, `(3, 1)`, 1-bit), `q_bar` (index `1`, `(3, 3)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Rising-edge triggered (`clk` transition `0 → 1`) with `1 simulation tick` propagation delay (**REQ-SIM-004**):
+    - `J = 0, K = 0`: Hold (`Q⁺ = Q`)
+    - `J = 1, K = 0`: Set (`Q⁺ = 1`)
+    - `J = 0, K = 1`: Reset (`Q⁺ = 0`)
+    - `J = 1, K = 1`: Toggle (`Q⁺ = !Q`), with `Q_bar = !Q⁺`.
+  - Initial power-on / Reset / Tick `0 → 1` settling: `Q = 0`, `Q_bar = 1`, `prev_clk = 0`.
+  - Live hot-reload preserves `(q, prev_clk)` (**REQ-SIM-011**).
+- **Configurable Properties**: None.
+
+---
+
+### COMP-014: T Flip-Flop
+- **Code Identifier (`typeId`)**: `ff_t`
+- **Visual Style**:
+  - Rectangular IC-style block with pin labels (`T`, triangular clock chevron `>` on `clk`, `Q`, `Q̄`).
+  - Grid footprint: `3 × 3` grid units; West inputs `t @(0, 1)`, `clk @(0, 2)`; East outputs `q @(3, 1)`, `q_bar @(3, 2)`.
+- **Inputs & Outputs**:
+  - **Inputs**: `t` (index `0`, `(0, 1)`, 1-bit), `clk` (index `1`, `(0, 2)`, 1-bit)
+  - **Outputs**: `q` (index `0`, `(3, 1)`, 1-bit), `q_bar` (index `1`, `(3, 2)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Rising-edge triggered (`clk` transition `0 → 1`) with `1 simulation tick` propagation delay (**REQ-SIM-004**):
+    - `T = 0`: Hold (`Q⁺ = Q`)
+    - `T = 1`: Toggle (`Q⁺ = !Q`), with `Q_bar = !Q⁺`.
+  - Initial power-on / Reset / Tick `0 → 1` settling: `Q = 0`, `Q_bar = 1`, `prev_clk = 0`.
+  - Live hot-reload preserves `(q, prev_clk)` (**REQ-SIM-011**).
+- **Configurable Properties**: None.
+
+---
+
+### COMP-015: 8-Bit Latch
+- **Code Identifier (`typeId`)**: `seq_latch_8`
+- **Visual Style**:
+  - Rectangular multi-bit sequential block (`8-BIT LATCH`) with West data pins `D0..D7` at `(0, 1..8)` and separated enable pin `EN` at `(0, 10)`, plus East outputs `Q0..Q7` at `(4, 1..8)`.
+  - Grid footprint: `4 × 11` grid units.
+- **Inputs & Outputs**:
+  - **Inputs**: `d0`..`d7` (indices `0..7`, `(0, 1)`..`(0, 8)`, 1-bit each, LSB-first), `en` (index `8`, `(0, 10)`, 1-bit)
+  - **Outputs**: `q0`..`q7` (indices `0..7`, `(4, 1)`..`(4, 8)`, 1-bit each, LSB-first)
+- **Internal Signal Behavior**:
+  - Level-sensitive transparent D-latch:
+    - When `en == 1`: captures `d0..d7` onto `q0..q7` after `1 simulation tick` propagation delay (**REQ-SIM-004**).
+    - When `en == 0` (including undriven `en`, **REQ-SIM-002**): holds its previously latched 8-bit value regardless of `d0..d7` transitions.
+  - Initial power-on / Reset: `0x00` (`q0..q7 = 0`).
+  - Live hot-reload preserves the latched byte across matching `(ComponentId, typeId)` (**REQ-SIM-011**).
+- **Configurable Properties**: None.
+
+---
+
+### COMP-016: 8-Bit Counter
+- **Code Identifier (`typeId`)**: `seq_counter_8`
+- **Visual Style**:
+  - Rectangular counter block (`8-BIT CTR`) with West inputs `CLK` (triangular chevron `>`) at `(0, 3)` and `RST` at `(0, 5)`, and East outputs `Q0..Q7` at `(4, 1..8)`.
+  - Grid footprint: `4 × 9` grid units.
+- **Inputs & Outputs**:
+  - **Inputs**: `clk` (index `0`, `(0, 3)`, 1-bit), `rst` (index `1`, `(0, 5)`, 1-bit)
+  - **Outputs**: `q0`..`q7` (indices `0..7`, `(4, 1)`..`(4, 8)`, 1-bit each, LSB-first)
+- **Internal Signal Behavior**:
+  - Asynchronous active-high `rst == 1` clears `count = 0` (`q0..q7 = 0`) in `1 simulation tick` regardless of `clk` state, taking priority over a simultaneous rising `clk` edge (while still updating `prev_clk` so releasing `rst` does not synthesize a false edge).
+  - When `rst == 0`, rising-edge `clk` (`0 → 1`) increments `count = (count + 1) mod 256` with `1 simulation tick` propagation delay (**REQ-SIM-004**), mapping `q[i] = (count >> i) & 1`.
+  - Initial power-on / Reset: `count = 0`, `prev_clk = 0`.
+  - Live hot-reload preserves `(count, prev_clk)` across matching `(ComponentId, typeId)` (**REQ-SIM-011**).
+- **Configurable Properties**: None.
+
+---
+
+## 5. Arithmetic Blocks
+
+### COMP-017: 8-Bit Adder
+- **Code Identifier (`typeId`)**: `arith_adder_8`
+- **Visual Style**:
+  - Tall rectangular arithmetic block (`8-BIT ADD`) with grouped West operand inputs `A0..A7` (`(0, 1..8)`), `B0..B7` (`(0, 10..17)`), and carry-in `CIN` (`(0, 19)`), plus centered East sum outputs `SUM0..SUM7` (`(5, 6..13)`) and carry-out `COUT` (`(5, 15)`).
+  - Grid footprint: `5 × 20` grid units.
+- **Inputs & Outputs**:
+  - **Inputs**: `a0`..`a7` (indices `0..7`, `(0, 1)`..`(0, 8)`), `b0`..`b7` (indices `8..15`, `(0, 10)`..`(0, 17)`), `cin` (index `16`, `(0, 19)`) — 1-bit each.
+  - **Outputs**: `sum0`..`sum7` (indices `0..7`, `(5, 6)`..`(5, 13)`), `cout` (index `8`, `(5, 15)`) — 1-bit each.
+- **Internal Signal Behavior**:
+  - Purely combinational unsigned 8-bit addition with `1 simulation tick` propagation delay (**REQ-SIM-004**):
+    $$\text{total} = \left(\sum_{i=0}^{7} a_i 2^i\right) + \left(\sum_{i=0}^{7} b_i 2^i\right) + \text{cin}$$
+    $$\text{sum}_i = (\text{total} \gg i) \land 1 \quad (i \in 0..7), \qquad \text{cout} = (\text{total} \gg 8) \land 1$$
+  - Undriven inputs default to `0` (**REQ-SIM-002**). Power-on / Reset / Tick `0 → 1` settling with `0` inputs produces `sum0..sum7 = 0`, `cout = 0`.
+- **Configurable Properties**: None.

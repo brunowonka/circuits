@@ -1,15 +1,15 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`86` tracked items)
-- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4 follow-ups
+- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`97` tracked items)
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
 ---
 
 ## Current Focus
 
-- **Active Phase**: **All 4 MVP Phases Complete (Phase 4 — Rust/Wasm Simulation Engine & End-to-End Integration Complete)**
+- **Active Phase**: **Phase 5 — Component Library Expansion (`COMP-011`–`COMP-021`) — Complete** (`96/97` requirements `[x]` verified; only future `REQ-REND-004` remains `[ ]`)
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -28,7 +28,13 @@
       - `sim-wasm` (`lib.rs`, `dto.rs`): `WasmSimEngine` two-stage JSON validation, transactional `max_nodes` atomicity, linear-memory `staging_nodes`, VRAM v1 stubs (`11` tests), plus `scripts/build-wasm.sh`/`check.sh` & `IPC_PROTOCOL.md §7.1–7.2` path sync.
       - Worker & UI integration (`wasmEngine.ts`, `sim.worker.ts`, `client.ts`, `TopBar.svelte`, `StatusStrip.svelte`, `workspaceLogic.ts`): sync-Node/async-Browser `WasmSimBackend` (`backend: 'wasm-rust'`), `physicalButtonState` `(ringIdx, arenaGen)` fence reconciliation, growth-safe SAB copy, `65_536n` MHz+ sub-batching, `StepClockEdgeResult` auto-clearing status notice, `Engine:` pill, `25 MHz` slider, `GHz`/compact `>=10^12` tick formatting, and `BUG-1`/`BUG-2` init/error fixes.
       - E2E Tiers 1–5 & Closure: `phase4_sim_t1..t5` (`73` tests across `5` files incl. Wasm vs Mock parity & `WebAssembly.Memory.grow()` SAB sync), [decision-log/004-simulation-engine.md](decision-log/004-simulation-engine.md), [STATUS.md](STATUS.md) (`85 [x]`, `0 [~]`, `1 [ ]`), and full gates (`46/46` Rust, `607/607` Vitest across `40` files, `vite build`, `./scripts/dev.sh --static` COOP/COEP + `.wasm` MIME, `audit-codebase.sh`, `audit-status.sh`, `validate-wireframes.py`).
-- **Next Actionable Step**: All 4 baseline MVP phases are complete (`85/86` tracked items `[x]` in [STATUS.md](STATUS.md)); future extension work may introduce peripheral display components (e.g., dot-matrix or RGB pixel screens in `COMPONENTS.md`) activating non-zero `IPC-004` VRAM slices and `REQ-REND-004` nearest-neighbor pixel scaling.
+  11. **Phase 5 Complete — Milestones 5A–5E (`COMP-011`–`COMP-021`)**:
+      - **5A (Specs & Wireframes)**: Authored [decision-log/005-component-library-expansion.md](decision-log/005-component-library-expansion.md), updated [COMPONENTS.md](COMPONENTS.md), [REQUIREMENTS.md](REQUIREMENTS.md), and [IPC_PROTOCOL.md](IPC_PROTOCOL.md), and created [06-expanded-component-catalog.md](docs/wireframes/06-expanded-component-catalog.md) + [07-expanded-inspector-and-palette.md](docs/wireframes/07-expanded-inspector-and-palette.md) (`validate-wireframes.py` `PASS`, `47/47` core IDs).
+      - **5B (Catalog, Compiler & Storage)**: Extended `web/src/core/{catalog,compiler,netlist,schematic,commands}.ts` (`Sequential` & `Arithmetic` categories, `COMP-011`–`021` footprints/pins, param validation) and `web/src/storage/codec.ts` (`value`, `radix`, `signed`, `activeLow`).
+      - **5C (Rust `sim-core`, `sim-wasm` & Worker IPC)**: Implemented multi-pin `EvalUnitRuntime` evaluation & `LoadMode::PreserveState` for `COMP-011`–`021` + `InputKind::ByteSet` in `crates/sim-core/src/{types,netlist,engine}.rs`, updated `crates/sim-wasm/src/{dto,lib}.rs`, rebuilt Wasm (`./scripts/build-wasm.sh`), and synced `web/src/worker/{protocol,arena,wasmEngine,sim.worker,client,mockSimEngine}.ts` (`parity.test.ts`).
+      - **5D (PixiJS v8 Renderer & Svelte 5 UI)**: Added cached geometry, additive 7-seg & RGB332 halos, dirty-checked byte readouts, dual `▲`/`▼` hit-zones (`web/src/renderer/{theme,assets,hitTest,interaction,SchematicScene,PixiSchematicRenderer}.ts`), and expanded palette/inspector controls (`PartsPalette.svelte`, `PropertyInspector.svelte`, `inspectorHelpers.ts`, `workspaceLogic.ts`).
+      - **5E (E2E Tiers 1–5, Adversarial Hardening & Closure)**: Verified `web/src/e2e/phase5_t{1..5}_*.test.ts` (`148/148` Phase 5 E2E tests), resolved `BUG-M4-01..07`, updated [STATUS.md](STATUS.md) (`96/97 [x]`, `COMP-*` `21/21`), and passed all verification gates (`59/59` Rust tests, `776/776` web tests across `47` files, `vite build` `922` modules, `audit-codebase.sh`, `audit-status.sh`, `validate-wireframes.py`).
+- **Next Actionable Step**: All MVP + Phase 5 built-in library expansion work (`COMP-001`–`COMP-021`) is complete (`96/97 [x]`). Only future extension `REQ-REND-004` (Crisp Pixel-Screen Scaling) remains open for a future phase if a pixel-screen peripheral is added.
 
 ---
 
@@ -40,6 +46,7 @@ We build **outside-in from a rock-solid boundary contract**:
 2. **Phase 2 — Build Out the Basic Svelte 5 UI, Catalog & Persistence** *(Completed with `<CanvasPlaceholderList>` viewport boundary)*
 3. **Phase 3 — Build the PixiJS v8 Renderer, Interactive Canvas Wiring & Rubber-Banding** *(Completed — M4 Phases 1 & 2 E2E Tiers 1–5 Complete)*
 4. **Phase 4 — Build the Rust/Wasm Simulation Engine & End-to-End Integration** *(Completed)*
+5. **Phase 5 — Component Library Expansion (`COMP-011`–`COMP-021`)** *(Completed — Milestones 5A–5E Complete)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -159,3 +166,38 @@ We build **outside-in from a rock-solid boundary contract**:
 #### Exit Criteria *(Met)*
 - `85` of `86` baseline items (`REQ-REND-004` `[ ]` `Future / Ext` until a pixel-screen component is added to `COMPONENTS.md`) are `[x]` verified in [STATUS.md](STATUS.md) (`100%` parity via `audit-status.sh`).
 - `./scripts/check.sh` passes `46/46` Rust unit + `proptest` tests, Clippy/rustfmt gates, Biome (`92` files) / TypeScript / Svelte checks (`0` errors), and `607/607` Vitest across `40` files, alongside `vite build`, `audit-codebase.sh`, `audit-status.sh`, and `validate-wireframes.py`.
+
+---
+
+### Phase 5: Component Library Expansion (`COMP-011`–`COMP-021`) *(Completed — Milestones 5A–5E Complete)*
+**Objective**: Expand the built-in component library with common rising-edge flip-flops (`ff_d`, `ff_sr`, `ff_jk`, `ff_t`), 8-bit sequential and arithmetic blocks (`seq_latch_8`, `seq_counter_8`, `arith_adder_8`), interactive `8-Bit Input Config` (`io_input_8`), and visual/decoded displays (`io_7seg`, `io_color_led`, `io_scope_8`) using discrete 1-bit LSB-first pins (`bitWidth = 1`), complete with wireframe mockups, 60fps PixiJS rendering, and unit-delay Rust/Wasm simulation.
+
+#### Milestones
+1. **Milestone 5A — Specifications, Decision Log & Wireframes** *(Completed)*:
+   - Authored [decision-log/005-component-library-expansion.md](decision-log/005-component-library-expansion.md) and indexed in [decision-log/README.md](decision-log/README.md).
+   - Updated [COMPONENTS.md](COMPONENTS.md) (`COMP-011`–`COMP-021`), [REQUIREMENTS.md](REQUIREMENTS.md) (clarifications on `REQ-EDIT-007` & `REQ-REND-001`), [IPC_PROTOCOL.md](IPC_PROTOCOL.md) (`BuiltinComponentTypeId`, `params`, `InputKind::ByteSet`), [PLAN.md](PLAN.md), and [STATUS.md](STATUS.md) (`audit-status.sh` 100% parity at `97` items).
+   - Authored low-fi wireframes in `docs/wireframes/06-expanded-component-catalog.{md,svg}` and `docs/wireframes/07-expanded-inspector-and-palette.{md,svg}`, updated `docs/wireframes/README.md`, and updated/ran `validate-wireframes.py`.
+2. **Milestone 5B — Headless Core Catalog, Compiler & Storage (`Catalog` sub-stage)** *(Completed)*:
+   - Extended `web/src/core/{netlist,schematic,catalog,compiler,commands}.ts`: added `'Sequential'` and `'Arithmetic'` to `PaletteCategory`, registered `COMP-011`–`COMP-021` descriptors/pinouts in `BUILTIN_CATALOG`, validated params, and updated `mergeComponentParams`.
+   - Extended `web/src/storage/codec.ts` (`parseComponentParams` for `value`, `radix`, `signed`, `activeLow`).
+   - Added headless unit tests covering footprints, 4-angle pin rotations, netlist emission, and `.json` round-trip persistence.
+3. **Milestone 5C — Rust Simulation Engine, Wasm FFI & Worker IPC (`Sim Engine` sub-stage)** *(Completed)*:
+   - Extended `crates/sim-core/src/{types,netlist,engine}.rs`: multi-output component storage/emission, flip-flop/latch/counter/adder runtime state & evaluation, `prev_clk` maintenance across `clear_idle_queue()` and `LoadMode::PreserveState`, and `InputKind::ByteSet` handling (`io_input_8`), plus Rust unit and `proptest` suites (`44/44` `sim-core` tests).
+   - Extended `crates/sim-wasm/src/{dto,lib}.rs`, rebuilt Wasm (`./scripts/build-wasm.sh`), and added `wasm_ffi.rs` tests (`15/15` `sim-wasm` tests).
+   - Extended `web/src/worker/{protocol,arena,wasmEngine,sim.worker,client,mockSimEngine}.ts` (`InputKind::ByteSet` SPSC queue encoding/draining + `MockSimEngine` parity verified in `parity.test.ts`).
+4. **Milestone 5D — PixiJS v8 Renderer & Svelte 5 UI (`Render/UX` sub-stage)** *(Completed)*:
+   - Extended `web/src/renderer/{theme,assets,hitTest,interaction,SchematicScene,PixiSchematicRenderer}.ts`: cached symbols for `COMP-011`–`COMP-021`, 7-segment additive glow segments (`io_7seg`), RGB332 Color LED + halo (`io_color_led`), dirty-checked `Pixi.Text` readouts (`io_input_8`, `io_scope_8`), and dual `▲`/`▼` inner actuator hit-zones (`io_input_8`).
+   - Extended `web/src/ui/components/{PartsPalette,PropertyInspector,PixiCanvas}.svelte`, `web/src/ui/state/inspectorHelpers.ts`, and `web/src/ui/state/workspaceLogic.ts`: `'Sequential'` & `'Arithmetic'` palette groups/glyphs, `value`/`radix`/`signed`/`color`/`activeLow` inspector controls, multi-pin live readout, and `ByteSet` canvas actuation wiring.
+5. **Milestone 5E — E2E Verification, Audit & Closure** *(Completed)*:
+   - Added `web/src/e2e/phase5_t{1..5}_*.test.ts` (`148/148` Phase 5 E2E tests across Tiers 1–5) verifying all `COMP-011`–`COMP-021` components end-to-end (Wasm vs Mock parity, live hot-reload `PreserveState`, Undo/Redo, `.json` bundle export/import, and white-box adversarial hardening `BUG-M4-01..07`).
+   - Verified `./scripts/check.sh` (`59/59` Rust tests + `776/776` Vitest across `47` files + Biome `100` files + `0` typecheck errors), `vite build` (`922` modules), `audit-codebase.sh`, `audit-status.sh`, and `validate-wireframes.py`.
+   - Transitioned `COMP-011`–`COMP-021` and all sub-checkboxes to `[x]` with concrete module/test evidence in [STATUS.md](STATUS.md), synced Summary Rollup (`96/97 [x]`, leaving only future `REQ-REND-004`), and closed Phase 5 in [PLAN.md](PLAN.md).
+
+#### Targeted Requirements
+- `COMP-011` – `COMP-021` *(Verified `[x]`)*
+- `REQ-COMP-001` – `004`, `REQ-SIM-001` – `011`, `REQ-EDIT-003`, `REQ-EDIT-007`, `REQ-REND-001` – `003`, `REQ-UI-001`, `REQ-UI-003`, `REQ-STOR-003` *(Verified `[x]`)*
+- `ARCH-001` – `005`, `IPC-001` – `006`, `STYLE-RS-001` – `008`, `STYLE-TS-001` – `004`, `STYLE-TEST-001` – `003` *(Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- All `COMP-011`–`COMP-021` rows `[x]` across `Catalog`, `Render/UX`, and `Sim Engine` in [STATUS.md](STATUS.md) (`96/97 [x]`, `COMP-*` `21/21`).
+- `bash .agents/skills/pm/scripts/audit-status.sh` exits `0` (`100%` parity, `97/96/0/1`), `validate-wireframes.py` passes, `audit-codebase.sh` passes, and `./scripts/check.sh` passes (`59/59` Rust + `776/776` web tests, `0` errors/warnings).

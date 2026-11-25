@@ -828,4 +828,69 @@ describe('SimulationClient (isolated worker-sab & degraded-mock fallback)', () =
       (err: unknown) => err instanceof SimulationBridgeError && err.code === 'ARENA_UNINITIALIZED',
     );
   });
+
+  it('supports pokeByteInput across worker-sab and degraded-mock with 0-delay updates, Reset, and RangeError validation', async () => {
+    const byteNetlist: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 8,
+      components: [
+        {
+          id: asComponentId(42),
+          typeId: 'io_input_8',
+          inputs: [],
+          outputs: Array.from({ length: 8 }, (_, i) => ({
+            bitWidth: 1,
+            nodes: [asNodeId(i)],
+          })),
+          params: { value: 0x05 },
+        },
+      ],
+    };
+
+    const readByteFromClient = (c: SimulationClient): number => {
+      let out = 0;
+      for (let i = 0; i < 8; i++) {
+        out |= c.readNodeState(asNodeId(i)) << i;
+      }
+      return out;
+    };
+
+    // 1. worker-sab mode
+    Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
+    const pair = createInMemoryWorkerPair();
+    const sabClient = new SimulationClient({
+      strictIsolation: true,
+      workerFactory: () => pair.worker,
+    });
+    clientsToDispose.push(sabClient);
+    await sabClient.init();
+    await sabClient.loadNetlist(byteNetlist, 'coldReset');
+    expect(readByteFromClient(sabClient)).toBe(0x05);
+
+    sabClient.pokeByteInput(asComponentId(42), 0xac);
+    await sabClient.setRunState(false); // Pause drains SPSC ring at current_tick
+    expect(readByteFromClient(sabClient)).toBe(0xac);
+
+    await sabClient.reset();
+    expect(readByteFromClient(sabClient)).toBe(0x05);
+
+    expect(() => sabClient.pokeByteInput(asComponentId(42), -1)).toThrow(RangeError);
+    expect(() => sabClient.pokeByteInput(asComponentId(42), 256)).toThrow(RangeError);
+    expect(() => sabClient.pokeByteInput(asComponentId(42), 1.5)).toThrow(RangeError);
+
+    // 2. degraded-mock mode
+    Object.defineProperty(globalThis, 'crossOriginIsolated', { value: false, configurable: true });
+    const mockClient = new SimulationClient({ strictIsolation: false });
+    clientsToDispose.push(mockClient);
+    await mockClient.init();
+    expect(mockClient.mode).toBe('degraded-mock');
+    await mockClient.loadNetlist(byteNetlist, 'coldReset');
+    expect(readByteFromClient(mockClient)).toBe(0x05);
+
+    mockClient.pokeByteInput(asComponentId(42), 0xff);
+    expect(readByteFromClient(mockClient)).toBe(0xff);
+    await mockClient.reset();
+    expect(readByteFromClient(mockClient)).toBe(0x05);
+  });
 });

@@ -11,10 +11,18 @@ export type RotationDeg = 0 | 90 | 180 | 270;
 
 export type LedColor = 'red' | 'green' | 'yellow' | 'blue';
 
+export type DisplayRadix = 'bin' | 'dec' | 'hex';
+
+export type Radix = DisplayRadix;
+
 export interface ComponentParams {
   readonly defaultState?: LogicLevel;
   readonly halfPeriodTicks?: number;
   readonly color?: LedColor;
+  readonly value?: number;
+  readonly radix?: DisplayRadix;
+  readonly signed?: boolean;
+  readonly activeLow?: boolean;
 }
 
 export interface PlacedComponent {
@@ -71,18 +79,33 @@ export interface ProjectDocument {
   readonly updatedAt: string;
 }
 
-const BUILTIN_TYPE_SET: ReadonlySet<string> = new Set<BuiltinComponentTypeId>([
-  'gate_not',
-  'gate_and',
-  'gate_nand',
-  'gate_or',
-  'gate_nor',
-  'gate_xor',
-  'io_button',
-  'io_switch',
-  'io_clock',
-  'io_led',
-]);
+const BUILTIN_TYPE_MAP: Readonly<Record<BuiltinComponentTypeId, true>> = {
+  gate_not: true,
+  gate_and: true,
+  gate_nand: true,
+  gate_or: true,
+  gate_nor: true,
+  gate_xor: true,
+  ff_d: true,
+  ff_sr: true,
+  ff_jk: true,
+  ff_t: true,
+  seq_latch_8: true,
+  seq_counter_8: true,
+  arith_adder_8: true,
+  io_button: true,
+  io_switch: true,
+  io_clock: true,
+  io_input_8: true,
+  io_led: true,
+  io_7seg: true,
+  io_color_led: true,
+  io_scope_8: true,
+};
+
+const BUILTIN_TYPE_SET: ReadonlySet<string> = new Set<BuiltinComponentTypeId>(
+  Object.keys(BUILTIN_TYPE_MAP) as BuiltinComponentTypeId[],
+);
 
 export function isBuiltinComponentTypeId(typeId: string): typeId is BuiltinComponentTypeId {
   return BUILTIN_TYPE_SET.has(typeId);

@@ -15,6 +15,7 @@ import {
   type ComponentParams,
   type ComponentTypeId,
   type CustomIcRegistry,
+  type DisplayRadix,
   type LedColor,
   type PlacedComponent,
   type ProjectDocument,
@@ -388,6 +389,10 @@ function mergeComponentParams(base: ComponentParams, patch: ComponentParams): Co
     defaultState?: LogicLevel;
     halfPeriodTicks?: number;
     color?: LedColor;
+    value?: number;
+    radix?: DisplayRadix;
+    signed?: boolean;
+    activeLow?: boolean;
   } = {};
   for (const [key, value] of Object.entries(combined)) {
     if (value !== undefined) {

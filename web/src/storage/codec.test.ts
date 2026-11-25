@@ -283,4 +283,89 @@ describe('storage/codec', () => {
       }),
     ).toThrow(StorageError);
   });
+
+  it('round-trips COMP-011..COMP-021 and validates value, radix, signed, and activeLow params', () => {
+    const base = createEmptyProject('p-expanded', 'Expanded Library', '2026-11-25T00:00:00.000Z');
+    const expanded = {
+      ...base,
+      schematic: {
+        components: [
+          makeComponent(1, 'ff_d', 0, 0),
+          makeComponent(2, 'ff_sr', 4, 0),
+          makeComponent(3, 'ff_jk', 8, 0),
+          makeComponent(4, 'ff_t', 12, 0),
+          makeComponent(5, 'seq_latch_8', 16, 0),
+          makeComponent(6, 'seq_counter_8', 22, 0),
+          makeComponent(7, 'arith_adder_8', 28, 0),
+          makeComponent(8, 'io_input_8', 0, 12, 'IN8', { value: 172, radix: 'hex' }),
+          makeComponent(9, 'io_7seg', 8, 12, 'SEG', { color: 'green', activeLow: true }),
+          makeComponent(10, 'io_color_led', 16, 12),
+          makeComponent(11, 'io_scope_8', 22, 12, 'SC', { radix: 'bin', signed: true }),
+          makeComponent(12, 'io_input_8', 0, 24, 'ZERO', { value: -0, radix: 'dec' }),
+        ],
+        wires: [],
+      },
+    };
+
+    const parsed = parseProjectDocument(JSON.parse(JSON.stringify(expanded)));
+    expect(parsed.schematic.components).toHaveLength(12);
+    expect(parsed.schematic.components[7]?.params).toEqual({ value: 172, radix: 'hex' });
+    expect(parsed.schematic.components[8]?.params).toEqual({ color: 'green', activeLow: true });
+    expect(parsed.schematic.components[10]?.params).toEqual({ radix: 'bin', signed: true });
+
+    const comp11 = expanded.schematic.components[11];
+    if (comp11 === undefined) {
+      throw new Error('Expected component at index 11');
+    }
+    const plain = toPlainProjectDocument({
+      ...expanded,
+      schematic: {
+        components: [
+          {
+            ...comp11,
+            params: { value: -0, radix: undefined, signed: undefined, activeLow: undefined },
+          },
+        ],
+        wires: [],
+      },
+    } as unknown as Parameters<typeof toPlainProjectDocument>[0]);
+    const zeroComp = plain.schematic.components[0];
+    expect(Object.is(zeroComp?.params.value, 0)).toBe(true);
+    expect(Object.hasOwn(zeroComp?.params ?? {}, 'radix')).toBe(false);
+    expect(Object.hasOwn(zeroComp?.params ?? {}, 'signed')).toBe(false);
+    expect(Object.hasOwn(zeroComp?.params ?? {}, 'activeLow')).toBe(false);
+
+    const expectBadParams = (params: unknown) => {
+      expect(() =>
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [
+              {
+                id: 1,
+                typeId: 'io_input_8',
+                x: 0,
+                y: 0,
+                rotation: 0,
+                label: '',
+                params,
+              },
+            ],
+            wires: [],
+          },
+        }),
+      ).toThrow(StorageError);
+    };
+
+    for (const badValue of [-1, 256, 1.5, Number.NaN, '42', null]) {
+      expectBadParams({ value: badValue });
+    }
+    for (const badRadix of ['oct', 16, null]) {
+      expectBadParams({ radix: badRadix });
+    }
+    for (const badBool of ['true', 1, null]) {
+      expectBadParams({ signed: badBool });
+      expectBadParams({ activeLow: badBool });
+    }
+  });
 });

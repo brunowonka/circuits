@@ -638,7 +638,9 @@ describe('workspaceLogic (Option A headless controller)', () => {
   });
 
   it('guards post-await mutations and notifications after dispose() across async persistence methods', async () => {
-    const { logic, storageService } = createTestWorkspace({ withIndexedDb: true });
+    const { logic, storageService } = createTestWorkspace({
+      withIndexedDb: true,
+    });
     disposables.push(logic);
     await logic.init();
 
@@ -878,7 +880,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(logic.isDirty).toBe(false);
 
     // Create a large bundle separately
-    const tempService = createProjectStorageService({ localStorage: null, idbFactory: null });
+    const tempService = createProjectStorageService({
+      localStorage: null,
+      idbFactory: null,
+    });
     const bigProj = createEmptyProject('import-big', 'Oversized Import', '2026-11-22T20:10:00Z');
     const hugeComponents = Array.from({ length: 8 }, (_, idx) => ({
       id: asComponentId(idx + 1),
@@ -1155,8 +1160,14 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(logic.activeProject.schematic.components).toHaveLength(revCountBeforePeek);
     expect(logic.activeProject.title).not.toBe('Blocked During Peek');
 
-    expect(logic.handleKeyDown({ key: 'w' })).toEqual({ handled: false, preventDefault: false });
-    expect(logic.handleKeyDown({ key: 'r' })).toEqual({ handled: false, preventDefault: false });
+    expect(logic.handleKeyDown({ key: 'w' })).toEqual({
+      handled: false,
+      preventDefault: false,
+    });
+    expect(logic.handleKeyDown({ key: 'r' })).toEqual({
+      handled: false,
+      preventDefault: false,
+    });
     expect(logic.handleKeyDown({ key: 'Delete' })).toEqual({
       handled: false,
       preventDefault: false,
@@ -1205,6 +1216,8 @@ describe('workspaceLogic (Option A headless controller)', () => {
         expect(store.selectedWireIds).toEqual([wireId]);
       }
       store.toggleSwitch(s1.id);
+      expect(store.getPendingSwitchLevel(s1.id)).toBe(1);
+      await store.waitForWorkerSync();
       expect(store.getPendingSwitchLevel(s1.id)).toBeUndefined();
       const b1 = store.placeComponent('io_button', { x: 0, y: 4 });
       if (b1) {
@@ -1348,7 +1361,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
       await logic.waitForWorkerSync();
 
       const budgetRes = await logic.stepClockEdge(5);
-      expect(budgetRes).toEqual({ stepOutcome: 'budget_exhausted', ticksAdvanced: 5n });
+      expect(budgetRes).toEqual({
+        stepOutcome: 'budget_exhausted',
+        ticksAdvanced: 5n,
+      });
       expect(logic.statusNotice).toEqual({
         tone: 'warn',
         text: 'Edge paused (5t limit)',
@@ -1440,5 +1456,208 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(statusStripSvelteRaw).toContain('workspace.statusNotice');
     expect(statusStripSvelteRaw).toContain('role="status"');
     expect(statusStripSvelteRaw).toContain('aria-live="polite"');
+  });
+
+  it('supports io_input_8 stepByteInput mod-256 wrap, pokeByteInput validation, pendingByteTargets lifecycle, and param updates', async () => {
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const input8 = logic.placeComponent(
+      'io_input_8',
+      { x: 0, y: 0 },
+      { params: { value: 255, radix: 'hex' } },
+    );
+    expect(input8).not.toBeNull();
+    if (input8 === null) return;
+    await logic.waitForWorkerSync();
+    await logic.saveActiveProject();
+    expect(logic.isDirty).toBe(false);
+
+    // stepByteInput(+1) wraps 255 -> 0 without Undo history or dirtying project
+    const canUndoBefore = logic.canUndo;
+    const savedValueBefore = logic.activeProject.schematic.components.find(
+      (c) => c.id === input8.id,
+    )?.params.value;
+    logic.stepByteInput(input8.id, 1);
+    expect(logic.canUndo).toBe(canUndoBefore);
+    expect(logic.isDirty).toBe(false);
+    expect(
+      logic.activeProject.schematic.components.find((c) => c.id === input8.id)?.params.value,
+    ).toBe(savedValueBefore);
+    expect(logic.getComponentPinStates(input8.id)).toEqual({
+      out0: 0,
+      out1: 0,
+      out2: 0,
+      out3: 0,
+      out4: 0,
+      out5: 0,
+      out6: 0,
+      out7: 0,
+    });
+
+    // stepByteInput(-1) wraps 0 -> 255 and drives out0..out7 = 1
+    logic.stepByteInput(input8.id, -1);
+    expect(logic.getComponentPinStates(input8.id)).toEqual({
+      out0: 1,
+      out1: 1,
+      out2: 1,
+      out3: 1,
+      out4: 1,
+      out5: 1,
+      out6: 1,
+      out7: 1,
+    });
+
+    // Invalid pokeByteInput values are ignored without mutating state
+    logic.pokeByteInput(input8.id, -1);
+    logic.pokeByteInput(input8.id, 256);
+    logic.pokeByteInput(input8.id, 1.5);
+    logic.pokeByteInput(input8.id, Number.NaN);
+    expect(logic.getComponentPinStates(input8.id).out7).toBe(1);
+
+    // Step tick keeps live 255
+    await logic.stepTick();
+    expect(logic.getPendingByteInput(input8.id)).toBeUndefined();
+    expect(logic.getComponentPinStates(input8.id).out7).toBe(1);
+
+    // Optimistic pendingByteTargets lifecycle (prior to worker consumption / init())
+    const { logic: pendingLogic } = createTestWorkspace();
+    disposables.push(pendingLogic);
+    const pendingInput8 = pendingLogic.placeComponent(
+      'io_input_8',
+      { x: 0, y: 0 },
+      { params: { value: 255 } },
+    );
+    expect(pendingInput8).not.toBeNull();
+    if (pendingInput8 !== null) {
+      pendingLogic.stepByteInput(pendingInput8.id, 1);
+      expect(pendingLogic.getPendingByteInput(pendingInput8.id)).toBe(0);
+      expect(pendingLogic.getComponentPinStates(pendingInput8.id).out0).toBe(0);
+      pendingLogic.stepByteInput(pendingInput8.id, -1);
+      expect(pendingLogic.getPendingByteInput(pendingInput8.id)).toBe(255);
+      expect(pendingLogic.getComponentPinStates(pendingInput8.id).out7).toBe(1);
+
+      // Invalid pokeByteInput does not overwrite optimistic target
+      pendingLogic.pokeByteInput(pendingInput8.id, 256);
+      expect(pendingLogic.getPendingByteInput(pendingInput8.id)).toBe(255);
+
+      // Updating params.value clears pendingByteTargets so new default is not shadowed
+      pendingLogic.updateComponentProps(pendingInput8.id, {
+        params: { value: 42 },
+      });
+      expect(pendingLogic.getPendingByteInput(pendingInput8.id)).toBeUndefined();
+
+      pendingLogic.pokeByteInput(pendingInput8.id, 123);
+      expect(pendingLogic.getPendingByteInput(pendingInput8.id)).toBe(123);
+      await pendingLogic.init();
+      expect(pendingLogic.getPendingByteInput(pendingInput8.id)).toBeUndefined();
+    }
+
+    // Invalid params.value in updateComponentProps is rejected; valid value updates live output on PreserveState
+    logic.updateComponentProps(input8.id, { params: { value: 256 } });
+    logic.updateComponentProps(input8.id, { params: { value: -5 } });
+    logic.updateComponentProps(input8.id, { params: { value: 12.5 } });
+    expect(
+      logic.activeProject.schematic.components.find((c) => c.id === input8.id)?.params.value,
+    ).toBe(255);
+
+    logic.updateComponentProps(input8.id, {
+      params: { value: 42, radix: 'bin' },
+    });
+    expect(logic.getPendingByteInput(input8.id)).toBeUndefined();
+    await logic.waitForWorkerSync();
+    expect(
+      logic.activeProject.schematic.components.find((c) => c.id === input8.id)?.params,
+    ).toEqual({ value: 42, radix: 'bin' });
+    // 42 = 0b00101010
+    expect(logic.getComponentPinStates(input8.id)).toEqual({
+      out0: 0,
+      out1: 1,
+      out2: 0,
+      out3: 1,
+      out4: 0,
+      out5: 1,
+      out6: 0,
+      out7: 0,
+    });
+
+    // reset() restores initial params.value (42) after live pokes
+    logic.pokeByteInput(input8.id, 99);
+    expect(logic.getComponentPinStates(input8.id).out0).toBe(1);
+    await logic.reset();
+    expect(logic.getPendingByteInput(input8.id)).toBeUndefined();
+    expect(logic.getComponentPinStates(input8.id).out0).toBe(0);
+
+    // io_scope_8 and io_7seg parameter updates work cleanly
+    const scope8 = logic.placeComponent('io_scope_8', { x: 8, y: 0 });
+    const seg7 = logic.placeComponent('io_7seg', { x: 16, y: 0 });
+    expect(scope8).not.toBeNull();
+    expect(seg7).not.toBeNull();
+    if (scope8 === null || seg7 === null) return;
+
+    logic.updateComponentProps(scope8.id, {
+      params: { radix: 'dec', signed: true },
+    });
+    logic.updateComponentProps(seg7.id, {
+      params: { color: 'blue', activeLow: true },
+    });
+    expect(
+      logic.activeProject.schematic.components.find((c) => c.id === scope8.id)?.params,
+    ).toEqual({ radix: 'dec', signed: true });
+    expect(logic.activeProject.schematic.components.find((c) => c.id === seg7.id)?.params).toEqual({
+      color: 'blue',
+      activeLow: true,
+    });
+
+    // Mode A2 peek blocks pokeByteInput & stepByteInput
+    logic.placeComponent('port_input', { x: 0, y: 12 }, { label: 'A' });
+    logic.placeComponent('port_output', { x: 4, y: 12 }, { label: 'Y' });
+    logic.setPackageIcName('TestChip');
+    expect(logic.confirmPackageIc()).toBe(true);
+    const customDef = logic.activeProject.customIcs[0];
+    expect(customDef).toBeDefined();
+    if (customDef !== undefined) {
+      logic.enterIcPeek(customDef.typeId);
+      logic.stepByteInput(input8.id, 1);
+      logic.pokeByteInput(input8.id, 77);
+      expect(logic.getPendingByteInput(input8.id)).toBeUndefined();
+      logic.exitIcPeek();
+    }
+  });
+
+  it('keeps PartsPalette 7 categories, PropertyInspector COMP-011..COMP-021 branches, and PixiCanvas byte wiring intact', () => {
+    for (const cat of [
+      "'Logic Gates'",
+      "'Sequential'",
+      "'Arithmetic'",
+      "'Inputs & Sources'",
+      "'Indicators & Displays'",
+      "'Subcircuit Ports'",
+      "'Custom ICs'",
+    ]) {
+      expect(partsPaletteSvelteRaw).toContain(cat);
+    }
+
+    for (const typeId of [
+      'ff_d',
+      'ff_sr',
+      'ff_jk',
+      'ff_t',
+      'seq_latch_8',
+      'seq_counter_8',
+      'arith_adder_8',
+      'io_input_8',
+      'io_7seg',
+      'io_color_led',
+      'io_scope_8',
+    ]) {
+      expect(propertyInspectorSvelteRaw).toContain(typeId);
+    }
+    expect(propertyInspectorSvelteRaw).toContain('disabled={workspace.activePeekIc !== null}');
+
+    expect(pixiCanvasSvelteRaw).toContain('getPendingByteInput');
+    expect(pixiCanvasSvelteRaw).toContain('onStepByteInput');
+    expect(pixiCanvasSvelteRaw).toContain('NO_PENDING_BYTE');
   });
 });

@@ -13,6 +13,7 @@ import {
 } from '../core';
 import {
   INPUT_KIND_BUTTON_SET,
+  INPUT_KIND_BYTE_SET,
   INPUT_KIND_SWITCH_SET,
   type InputKind,
   type LoadNetlistMode,
@@ -32,10 +33,21 @@ const PIN_SIGNATURES: Readonly<Record<BuiltinComponentTypeId, PinSignature>> = {
   gate_or: { inputs: 2, outputs: 1 },
   gate_nor: { inputs: 2, outputs: 1 },
   gate_xor: { inputs: 2, outputs: 1 },
+  ff_d: { inputs: 2, outputs: 2 },
+  ff_sr: { inputs: 3, outputs: 2 },
+  ff_jk: { inputs: 3, outputs: 2 },
+  ff_t: { inputs: 2, outputs: 2 },
+  seq_latch_8: { inputs: 9, outputs: 8 },
+  seq_counter_8: { inputs: 2, outputs: 8 },
+  arith_adder_8: { inputs: 17, outputs: 9 },
   io_button: { inputs: 0, outputs: 1 },
   io_switch: { inputs: 0, outputs: 1 },
   io_clock: { inputs: 0, outputs: 1 },
+  io_input_8: { inputs: 0, outputs: 8 },
   io_led: { inputs: 1, outputs: 0 },
+  io_7seg: { inputs: 8, outputs: 0 },
+  io_color_led: { inputs: 8, outputs: 0 },
+  io_scope_8: { inputs: 8, outputs: 0 },
 };
 
 function isBuiltinTypeId(raw: unknown): raw is BuiltinComponentTypeId {
@@ -82,7 +94,7 @@ function validatePinBindings(
 
   const validatedPins: NetlistPinBinding[] = [];
   for (const rawPin of rawPins) {
-    if (typeof rawPin !== 'object' || rawPin === null) {
+    if (typeof rawPin !== 'object' || rawPin === null || Array.isArray(rawPin)) {
       return {
         ok: false,
         error: validationFailure(`Component #${compId} has malformed pin binding.`, {
@@ -113,6 +125,15 @@ function validatePinBindings(
       rawNodeId < 0 ||
       rawNodeId >= nodeCount
     ) {
+      const validU32NodeId =
+        typeof rawNodeId === 'number' &&
+        Number.isInteger(rawNodeId) &&
+        rawNodeId >= 0 &&
+        rawNodeId <= 0xffff_ffff
+          ? rawNodeId === 0
+            ? 0
+            : rawNodeId
+          : undefined;
       return {
         ok: false,
         error: validationFailure(
@@ -121,14 +142,12 @@ function validatePinBindings(
             kind: 'NodeOutOfBounds',
             message: `NodeId ${String(rawNodeId)} out of bounds [0..${nodeCount}).`,
             componentId: compId,
-            ...(typeof rawNodeId === 'number' && Number.isInteger(rawNodeId)
-              ? { nodeId: rawNodeId }
-              : {}),
+            ...(validU32NodeId !== undefined ? { nodeId: validU32NodeId } : {}),
           },
         ),
       };
     }
-    validatedPins.push({ bitWidth: 1, nodes: [asNodeId(rawNodeId)] });
+    validatedPins.push({ bitWidth: 1, nodes: [asNodeId(rawNodeId === 0 ? 0 : rawNodeId)] });
   }
 
   return { ok: true, pins: validatedPins };
@@ -192,7 +211,7 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
     return validationFailure('Netlist components must be an array.');
   }
 
-  const nodeCount = obj.nodeCount;
+  const nodeCount = obj.nodeCount === 0 ? 0 : obj.nodeCount;
   const seenIds = new Set<ComponentId>();
   const driverByNode = new Map<NodeId, ComponentId>();
   const validatedComponents: NetlistComponent[] = [];
@@ -260,10 +279,12 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
       driverByNode.set(outNode, compId);
     }
 
-    const rawParams =
-      typeof compObj.params === 'object' && compObj.params !== null
-        ? (compObj.params as Record<string, unknown>)
-        : {};
+    const hasParamsProp = Object.hasOwn(compObj, 'params') && compObj.params !== undefined;
+    const isPlainParams =
+      typeof compObj.params === 'object' &&
+      compObj.params !== null &&
+      !Array.isArray(compObj.params);
+    const rawParams = isPlainParams ? (compObj.params as Record<string, unknown>) : {};
 
     if (typeId === 'io_switch') {
       const defaultState = rawParams.defaultState;
@@ -282,7 +303,7 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
         typeId: 'io_switch',
         inputs: inRes.pins,
         outputs: outRes.pins,
-        params: { defaultState },
+        params: { defaultState: defaultState === 0 ? 0 : 1 },
       });
     } else if (typeId === 'io_clock') {
       const halfPeriodTicks = rawParams.halfPeriodTicks;
@@ -307,6 +328,33 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
         outputs: outRes.pins,
         params: { halfPeriodTicks },
       });
+    } else if (typeId === 'io_input_8') {
+      if (hasParamsProp && !isPlainParams) {
+        return validationFailure(`io_input_8 #${compId} params must be an object.`, {
+          kind: 'InvalidParam',
+          message: 'io_input_8.params must be an object.',
+          componentId: compId,
+        });
+      }
+      let validatedValue: number | undefined;
+      if (Object.hasOwn(rawParams, 'value') && rawParams.value !== undefined) {
+        const rawVal = rawParams.value;
+        if (typeof rawVal !== 'number' || !Number.isInteger(rawVal) || rawVal < 0 || rawVal > 255) {
+          return validationFailure(`io_input_8 #${compId} requires integer value in 0..=255.`, {
+            kind: 'InvalidParam',
+            message: 'io_input_8.params.value must be an integer in 0..=255.',
+            componentId: compId,
+          });
+        }
+        validatedValue = rawVal === 0 ? 0 : rawVal;
+      }
+      validatedComponents.push({
+        id: compId,
+        typeId: 'io_input_8',
+        inputs: inRes.pins,
+        outputs: outRes.pins,
+        params: validatedValue === undefined ? {} : { value: validatedValue },
+      });
     } else {
       validatedComponents.push({
         id: compId,
@@ -330,8 +378,10 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
 }
 
 type GateTypeId = 'gate_not' | 'gate_and' | 'gate_nand' | 'gate_or' | 'gate_nor' | 'gate_xor';
+type FlipFlopTypeId = 'ff_d' | 'ff_sr' | 'ff_jk' | 'ff_t';
+type ObserverTypeId = 'io_led' | 'io_7seg' | 'io_color_led' | 'io_scope_8';
 
-type MockComponentState =
+type EvalUnitState =
   | {
       readonly kind: 'gate';
       readonly typeId: GateTypeId;
@@ -339,6 +389,51 @@ type MockComponentState =
       readonly outNode: NodeId;
       currentOutput: LogicLevel;
     }
+  | {
+      readonly kind: 'flipflop';
+      readonly typeId: FlipFlopTypeId;
+      readonly inNodes: readonly NodeId[];
+      readonly clkNode: NodeId;
+      readonly qNode: NodeId;
+      readonly qBarNode: NodeId;
+      storedQ: LogicLevel;
+      prevClk: LogicLevel;
+      outQCurrent: LogicLevel;
+      outQBarCurrent: LogicLevel;
+    }
+  | {
+      readonly kind: 'latch8';
+      readonly typeId: 'seq_latch_8';
+      readonly dNodes: readonly NodeId[];
+      readonly enNode: NodeId;
+      readonly qNodes: readonly NodeId[];
+      storedValue: number;
+      outCurrent: number;
+    }
+  | {
+      readonly kind: 'counter8';
+      readonly typeId: 'seq_counter_8';
+      readonly clkNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly qNodes: readonly NodeId[];
+      count: number;
+      prevClk: LogicLevel;
+      outCurrent: number;
+    }
+  | {
+      readonly kind: 'adder8';
+      readonly typeId: 'arith_adder_8';
+      readonly aNodes: readonly NodeId[];
+      readonly bNodes: readonly NodeId[];
+      readonly cinNode: NodeId;
+      readonly sumNodes: readonly NodeId[];
+      readonly coutNode: NodeId;
+      currentSum: number;
+      currentCout: LogicLevel;
+    };
+
+type MockComponentState =
+  | EvalUnitState
   | {
       readonly kind: 'io_button';
       readonly typeId: 'io_button';
@@ -362,9 +457,47 @@ type MockComponentState =
       currentOutput: LogicLevel;
     }
   | {
-      readonly kind: 'io_led';
-      readonly typeId: 'io_led';
-      readonly inNode: NodeId;
+      readonly kind: 'io_input_8';
+      readonly typeId: 'io_input_8';
+      readonly outNodes: readonly NodeId[];
+      defaultValue: number;
+      currentValue: number;
+      hasBeenActuated: boolean;
+    }
+  | {
+      readonly kind: 'observer';
+      readonly typeId: ObserverTypeId;
+    };
+
+type PendingEvalUpdate =
+  | {
+      readonly kind: 'gate';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'gate' }>;
+      readonly nextOutput: LogicLevel;
+    }
+  | {
+      readonly kind: 'flipflop';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'flipflop' }>;
+      readonly nextQ: LogicLevel;
+      readonly nextQBar: LogicLevel;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'latch8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'latch8' }>;
+      readonly nextValue: number;
+    }
+  | {
+      readonly kind: 'counter8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'counter8' }>;
+      readonly nextCount: number;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'adder8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'adder8' }>;
+      readonly nextSum: number;
+      readonly nextCout: LogicLevel;
     };
 
 interface PhysicalButtonRecord {
@@ -373,16 +506,40 @@ interface PhysicalButtonRecord {
   readonly arenaGen: number;
 }
 
+function readBit(nodeStates: Uint8Array, nodeId: NodeId): LogicLevel {
+  return ((nodeStates[nodeId] ?? 0) & 1) as LogicLevel;
+}
+
+function readByte(nodeStates: Uint8Array, nodes: readonly NodeId[]): number {
+  let byte = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node !== undefined && ((nodeStates[node] ?? 0) & 1) === 1) {
+      byte |= 1 << i;
+    }
+  }
+  return byte;
+}
+
+function writeByte(nodeStates: Uint8Array, nodes: readonly NodeId[], byte: number): void {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    if (node !== undefined) {
+      nodeStates[node] = (byte >>> i) & 1;
+    }
+  }
+}
+
 function evalGate(
   typeId: GateTypeId,
   nodeStates: Uint8Array,
   inNodes: readonly NodeId[],
 ): LogicLevel {
-  const a = ((nodeStates[inNodes[0] ?? 0] ?? 0) & 1) as LogicLevel;
+  const a = readBit(nodeStates, inNodes[0] ?? asNodeId(0));
   if (typeId === 'gate_not') {
     return a === 0 ? 1 : 0;
   }
-  const b = ((nodeStates[inNodes[1] ?? 0] ?? 0) & 1) as LogicLevel;
+  const b = readBit(nodeStates, inNodes[1] ?? asNodeId(0));
   switch (typeId) {
     case 'gate_and':
       return a === 1 && b === 1 ? 1 : 0;
@@ -397,11 +554,109 @@ function evalGate(
   }
 }
 
+function evaluateUnit(unit: EvalUnitState, nodeStates: Uint8Array): PendingEvalUpdate | null {
+  switch (unit.kind) {
+    case 'gate': {
+      const nextOutput = evalGate(unit.typeId, nodeStates, unit.inNodes);
+      if (nextOutput !== unit.currentOutput) {
+        return { kind: 'gate', unit, nextOutput };
+      }
+      return null;
+    }
+    case 'flipflop': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rising = unit.prevClk === 0 && currClk === 1;
+      let nextQ: LogicLevel = unit.storedQ;
+      if (rising) {
+        switch (unit.typeId) {
+          case 'ff_d':
+            nextQ = readBit(nodeStates, unit.inNodes[0] ?? asNodeId(0));
+            break;
+          case 'ff_sr': {
+            const s = readBit(nodeStates, unit.inNodes[0] ?? asNodeId(0));
+            const r = readBit(nodeStates, unit.inNodes[2] ?? asNodeId(0));
+            if (s === 1 && r === 0) {
+              nextQ = 1;
+            } else if (s === 0 && r === 1) {
+              nextQ = 0;
+            }
+            // (0, 0) and (1, 1) both hold storedQ
+            break;
+          }
+          case 'ff_jk': {
+            const j = readBit(nodeStates, unit.inNodes[0] ?? asNodeId(0));
+            const k = readBit(nodeStates, unit.inNodes[2] ?? asNodeId(0));
+            if (j === 1 && k === 0) {
+              nextQ = 1;
+            } else if (j === 0 && k === 1) {
+              nextQ = 0;
+            } else if (j === 1 && k === 1) {
+              nextQ = unit.storedQ === 0 ? 1 : 0;
+            }
+            break;
+          }
+          case 'ff_t': {
+            const t = readBit(nodeStates, unit.inNodes[0] ?? asNodeId(0));
+            if (t === 1) {
+              nextQ = unit.storedQ === 0 ? 1 : 0;
+            }
+            break;
+          }
+        }
+      }
+      const nextQBar: LogicLevel = nextQ === 0 ? 1 : 0;
+      if (
+        nextQ !== unit.outQCurrent ||
+        nextQBar !== unit.outQBarCurrent ||
+        nextQ !== unit.storedQ ||
+        currClk !== unit.prevClk
+      ) {
+        return { kind: 'flipflop', unit, nextQ, nextQBar, nextPrevClk: currClk };
+      }
+      return null;
+    }
+    case 'latch8': {
+      const en = readBit(nodeStates, unit.enNode);
+      const nextValue = en === 1 ? readByte(nodeStates, unit.dNodes) : unit.storedValue;
+      if (nextValue !== unit.outCurrent || nextValue !== unit.storedValue) {
+        return { kind: 'latch8', unit, nextValue };
+      }
+      return null;
+    }
+    case 'counter8': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      let nextCount = unit.count;
+      if (rst === 1) {
+        nextCount = 0;
+      } else if (unit.prevClk === 0 && currClk === 1) {
+        nextCount = (unit.count + 1) & 0xff;
+      }
+      if (nextCount !== unit.outCurrent || nextCount !== unit.count || currClk !== unit.prevClk) {
+        return { kind: 'counter8', unit, nextCount, nextPrevClk: currClk };
+      }
+      return null;
+    }
+    case 'adder8': {
+      const aVal = readByte(nodeStates, unit.aNodes);
+      const bVal = readByte(nodeStates, unit.bNodes);
+      const cinVal = readBit(nodeStates, unit.cinNode);
+      const total = aVal + bVal + cinVal;
+      const nextSum = total & 0xff;
+      const nextCout: LogicLevel = total > 0xff ? 1 : 0;
+      if (nextSum !== unit.currentSum || nextCout !== unit.currentCout) {
+        return { kind: 'adder8', unit, nextSum, nextCout };
+      }
+      return null;
+    }
+  }
+}
+
 export class MockSimEngine {
   private activeNetlist: FlattenedNetlist | null = null;
   private nodeStates = new Uint8Array(0);
   private componentStates = new Map<ComponentId, MockComponentState>();
-  private gates: Extract<MockComponentState, { readonly kind: 'gate' }>[] = [];
+  private evalUnits: EvalUnitState[] = [];
   private clocks: Extract<MockComponentState, { readonly kind: 'io_clock' }>[] = [];
   private readonly physicalButtonState = new Map<ComponentId, PhysicalButtonRecord>();
   private currentTick = 0n;
@@ -485,7 +740,7 @@ export class MockSimEngine {
 
     const nextNodeStates = new Uint8Array(netlist.nodeCount);
     const nextComponentStates = new Map<ComponentId, MockComponentState>();
-    const nextGates: Extract<MockComponentState, { readonly kind: 'gate' }>[] = [];
+    const nextEvalUnits: EvalUnitState[] = [];
     const nextClocks: Extract<MockComponentState, { readonly kind: 'io_clock' }>[] = [];
     const heldSet = new Set(heldButtons);
 
@@ -559,20 +814,165 @@ export class MockSimEngine {
         };
         nextComponentStates.set(comp.id, clockState);
         nextClocks.push(clockState);
-      } else if (comp.typeId === 'io_led') {
-        const inNode = comp.inputs[0]?.nodes[0] ?? asNodeId(0);
+      } else if (comp.typeId === 'io_input_8') {
+        const outNodes = comp.outputs.map((p) => p.nodes[0] ?? asNodeId(0));
+        const defaultValue = comp.params.value ?? 0;
+        let currentValue = defaultValue;
+        let hasBeenActuated = false;
+
+        if (mode === 'preserveState' && sameType && prev.kind === 'io_input_8') {
+          hasBeenActuated = prev.hasBeenActuated;
+          if (defaultValue !== prev.defaultValue || (!hasBeenActuated && this.currentTick === 0n)) {
+            currentValue = defaultValue;
+          } else {
+            currentValue = prev.currentValue;
+          }
+        }
+
+        writeByte(nextNodeStates, outNodes, currentValue);
         nextComponentStates.set(comp.id, {
-          kind: 'io_led',
-          typeId: 'io_led',
-          inNode,
+          kind: 'io_input_8',
+          typeId: 'io_input_8',
+          outNodes,
+          defaultValue,
+          currentValue,
+          hasBeenActuated,
         });
+      } else if (
+        comp.typeId === 'io_led' ||
+        comp.typeId === 'io_7seg' ||
+        comp.typeId === 'io_color_led' ||
+        comp.typeId === 'io_scope_8'
+      ) {
+        nextComponentStates.set(comp.id, {
+          kind: 'observer',
+          typeId: comp.typeId,
+        });
+      } else if (
+        comp.typeId === 'ff_d' ||
+        comp.typeId === 'ff_sr' ||
+        comp.typeId === 'ff_jk' ||
+        comp.typeId === 'ff_t'
+      ) {
+        const inNodes = comp.inputs.map((p) => p.nodes[0] ?? asNodeId(0));
+        const clkNode = inNodes[1] ?? asNodeId(0);
+        const qNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
+        const qBarNode = comp.outputs[1]?.nodes[0] ?? asNodeId(0);
+
+        let storedQ: LogicLevel = 0;
+        let prevClk: LogicLevel = 0;
+        let outQCurrent: LogicLevel = 0;
+        let outQBarCurrent: LogicLevel = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'flipflop') {
+          storedQ = prev.storedQ;
+          prevClk = prev.prevClk;
+          outQCurrent = prev.outQCurrent;
+          outQBarCurrent = prev.outQBarCurrent;
+        }
+        nextNodeStates[qNode] = outQCurrent;
+        nextNodeStates[qBarNode] = outQBarCurrent;
+
+        const ffState: Extract<EvalUnitState, { readonly kind: 'flipflop' }> = {
+          kind: 'flipflop',
+          typeId: comp.typeId,
+          inNodes,
+          clkNode,
+          qNode,
+          qBarNode,
+          storedQ,
+          prevClk,
+          outQCurrent,
+          outQBarCurrent,
+        };
+        nextComponentStates.set(comp.id, ffState);
+        nextEvalUnits.push(ffState);
+      } else if (comp.typeId === 'seq_latch_8') {
+        const dNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const enNode = comp.inputs[8]?.nodes[0] ?? asNodeId(0);
+        const qNodes = comp.outputs.map((p) => p.nodes[0] ?? asNodeId(0));
+
+        let storedValue = 0;
+        let outCurrent = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'latch8') {
+          storedValue = prev.storedValue;
+          outCurrent = prev.outCurrent;
+        }
+        writeByte(nextNodeStates, qNodes, outCurrent);
+
+        const latchState: Extract<EvalUnitState, { readonly kind: 'latch8' }> = {
+          kind: 'latch8',
+          typeId: 'seq_latch_8',
+          dNodes,
+          enNode,
+          qNodes,
+          storedValue,
+          outCurrent,
+        };
+        nextComponentStates.set(comp.id, latchState);
+        nextEvalUnits.push(latchState);
+      } else if (comp.typeId === 'seq_counter_8') {
+        const clkNode = comp.inputs[0]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[1]?.nodes[0] ?? asNodeId(0);
+        const qNodes = comp.outputs.map((p) => p.nodes[0] ?? asNodeId(0));
+
+        let count = 0;
+        let prevClk: LogicLevel = 0;
+        let outCurrent = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'counter8') {
+          count = prev.count;
+          prevClk = prev.prevClk;
+          outCurrent = prev.outCurrent;
+        }
+        writeByte(nextNodeStates, qNodes, outCurrent);
+
+        const ctrState: Extract<EvalUnitState, { readonly kind: 'counter8' }> = {
+          kind: 'counter8',
+          typeId: 'seq_counter_8',
+          clkNode,
+          rstNode,
+          qNodes,
+          count,
+          prevClk,
+          outCurrent,
+        };
+        nextComponentStates.set(comp.id, ctrState);
+        nextEvalUnits.push(ctrState);
+      } else if (comp.typeId === 'arith_adder_8') {
+        const aNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const bNodes = comp.inputs.slice(8, 16).map((p) => p.nodes[0] ?? asNodeId(0));
+        const cinNode = comp.inputs[16]?.nodes[0] ?? asNodeId(0);
+        const sumNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const coutNode = comp.outputs[8]?.nodes[0] ?? asNodeId(0);
+
+        let currentSum = 0;
+        let currentCout: LogicLevel = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'adder8') {
+          currentSum = prev.currentSum;
+          currentCout = prev.currentCout;
+        }
+        writeByte(nextNodeStates, sumNodes, currentSum);
+        nextNodeStates[coutNode] = currentCout;
+
+        const adderState: Extract<EvalUnitState, { readonly kind: 'adder8' }> = {
+          kind: 'adder8',
+          typeId: 'arith_adder_8',
+          aNodes,
+          bNodes,
+          cinNode,
+          sumNodes,
+          coutNode,
+          currentSum,
+          currentCout,
+        };
+        nextComponentStates.set(comp.id, adderState);
+        nextEvalUnits.push(adderState);
       } else {
         const inNodes = comp.inputs.map((p) => p.nodes[0] ?? asNodeId(0));
         const outNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
         const currentOutput: LogicLevel =
           mode === 'preserveState' && sameType && prev.kind === 'gate' ? prev.currentOutput : 0;
         nextNodeStates[outNode] = currentOutput;
-        const gateState: Extract<MockComponentState, { readonly kind: 'gate' }> = {
+        const gateState: Extract<EvalUnitState, { readonly kind: 'gate' }> = {
           kind: 'gate',
           typeId: comp.typeId,
           inNodes,
@@ -580,14 +980,14 @@ export class MockSimEngine {
           currentOutput,
         };
         nextComponentStates.set(comp.id, gateState);
-        nextGates.push(gateState);
+        nextEvalUnits.push(gateState);
       }
     }
 
     this.activeNetlist = netlist;
     this.nodeStates = nextNodeStates;
     this.componentStates = nextComponentStates;
-    this.gates = nextGates;
+    this.evalUnits = nextEvalUnits;
     this.clocks = nextClocks;
   }
 
@@ -608,29 +1008,56 @@ export class MockSimEngine {
   applyInputPoke(
     componentId: ComponentId,
     kind: InputKind,
-    level: LogicLevel,
+    value: number,
     ringIdx = 0,
     arenaGen = 0,
   ): boolean {
-    if (kind === INPUT_KIND_BUTTON_SET) {
-      this.physicalButtonState.set(componentId, { level, ringIdx, arenaGen });
-    }
-
-    const state = this.componentStates.get(componentId);
-    if (state === undefined) {
+    if (
+      !Number.isSafeInteger(componentId) ||
+      componentId < 1 ||
+      componentId > MAX_SAFE_COMPONENT_ID
+    ) {
       return false;
     }
 
-    if (kind === INPUT_KIND_BUTTON_SET && state.kind === 'io_button') {
-      state.currentOutput = level;
-      this.nodeStates[state.outNode] = level;
-      return true;
+    if (kind === INPUT_KIND_BUTTON_SET || kind === INPUT_KIND_SWITCH_SET) {
+      if (value !== 0 && value !== 1) {
+        return false;
+      }
+      const level = (value === 0 ? 0 : 1) as LogicLevel;
+      if (kind === INPUT_KIND_BUTTON_SET) {
+        this.physicalButtonState.set(componentId, { level, ringIdx, arenaGen });
+      }
+      const state = this.componentStates.get(componentId);
+      if (state === undefined) {
+        return false;
+      }
+      if (kind === INPUT_KIND_BUTTON_SET && state.kind === 'io_button') {
+        state.currentOutput = level;
+        this.nodeStates[state.outNode] = level;
+        return true;
+      }
+      if (kind === INPUT_KIND_SWITCH_SET && state.kind === 'io_switch') {
+        state.currentOutput = level;
+        state.hasBeenActuated = true;
+        this.nodeStates[state.outNode] = level;
+        return true;
+      }
+      return false;
     }
 
-    if (kind === INPUT_KIND_SWITCH_SET && state.kind === 'io_switch') {
-      state.currentOutput = level;
+    if (kind === INPUT_KIND_BYTE_SET) {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+        return false;
+      }
+      const state = this.componentStates.get(componentId);
+      if (state === undefined || state.kind !== 'io_input_8') {
+        return false;
+      }
+      const byte = value === 0 ? 0 : value;
+      state.currentValue = byte;
       state.hasBeenActuated = true;
-      this.nodeStates[state.outNode] = level;
+      writeByte(this.nodeStates, state.outNodes, byte);
       return true;
     }
 
@@ -638,8 +1065,8 @@ export class MockSimEngine {
   }
 
   hasPendingGateChange(): boolean {
-    for (const gate of this.gates) {
-      if (evalGate(gate.typeId, this.nodeStates, gate.inNodes) !== gate.currentOutput) {
+    for (const unit of this.evalUnits) {
+      if (evaluateUnit(unit, this.nodeStates) !== null) {
         return true;
       }
     }
@@ -647,11 +1074,12 @@ export class MockSimEngine {
   }
 
   stepSingleTick(): bigint {
-    const nextOutputs: LogicLevel[] = new Array<LogicLevel>(this.gates.length);
-    for (let i = 0; i < this.gates.length; i++) {
-      const gate = this.gates[i];
-      if (gate === undefined) continue;
-      nextOutputs[i] = evalGate(gate.typeId, this.nodeStates, gate.inNodes);
+    const pending: PendingEvalUpdate[] = [];
+    for (const unit of this.evalUnits) {
+      const update = evaluateUnit(unit, this.nodeStates);
+      if (update !== null) {
+        pending.push(update);
+      }
     }
 
     this.currentTick += 1n;
@@ -665,12 +1093,38 @@ export class MockSimEngine {
       }
     }
 
-    for (let i = 0; i < this.gates.length; i++) {
-      const gate = this.gates[i];
-      const nextOut = nextOutputs[i];
-      if (gate === undefined || nextOut === undefined) continue;
-      gate.currentOutput = nextOut;
-      this.nodeStates[gate.outNode] = nextOut;
+    for (const update of pending) {
+      switch (update.kind) {
+        case 'gate':
+          update.unit.currentOutput = update.nextOutput;
+          this.nodeStates[update.unit.outNode] = update.nextOutput;
+          break;
+        case 'flipflop':
+          update.unit.storedQ = update.nextQ;
+          update.unit.prevClk = update.nextPrevClk;
+          update.unit.outQCurrent = update.nextQ;
+          update.unit.outQBarCurrent = update.nextQBar;
+          this.nodeStates[update.unit.qNode] = update.nextQ;
+          this.nodeStates[update.unit.qBarNode] = update.nextQBar;
+          break;
+        case 'latch8':
+          update.unit.storedValue = update.nextValue;
+          update.unit.outCurrent = update.nextValue;
+          writeByte(this.nodeStates, update.unit.qNodes, update.nextValue);
+          break;
+        case 'counter8':
+          update.unit.count = update.nextCount;
+          update.unit.prevClk = update.nextPrevClk;
+          update.unit.outCurrent = update.nextCount;
+          writeByte(this.nodeStates, update.unit.qNodes, update.nextCount);
+          break;
+        case 'adder8':
+          update.unit.currentSum = update.nextSum;
+          update.unit.currentCout = update.nextCout;
+          writeByte(this.nodeStates, update.unit.sumNodes, update.nextSum);
+          this.nodeStates[update.unit.coutNode] = update.nextCout;
+          break;
+      }
     }
 
     return this.currentTick;

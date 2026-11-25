@@ -335,6 +335,9 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     getPendingSwitchLevel(componentId: ComponentId): LogicLevel | undefined {
       return logic.getPendingSwitchLevel(componentId);
     },
+    getPendingByteInput(componentId: ComponentId): number | undefined {
+      return logic.getPendingByteInput(componentId);
+    },
     isButtonHeld(componentId: ComponentId): boolean {
       return logic.isButtonHeld(componentId);
     },
@@ -500,6 +503,12 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     },
     toggleSwitch(componentId: ComponentId): void {
       logic.toggleSwitch(componentId);
+    },
+    pokeByteInput(componentId: ComponentId, value: number): void {
+      logic.pokeByteInput(componentId, value);
+    },
+    stepByteInput(componentId: ComponentId, delta: 1 | -1): void {
+      logic.stepByteInput(componentId, delta);
     },
 
     saveActiveProject(overrideBackend?: StorageBackend): Promise<boolean> {

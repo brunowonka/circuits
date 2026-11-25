@@ -540,6 +540,7 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
                 RawComponentParams {
                     default_state: Some(default_state_u8),
                     half_period_ticks: None,
+                    value: None,
                 }
             }
             ComponentKindId::IoClock => {
@@ -557,6 +558,45 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
                 RawComponentParams {
                     default_state: None,
                     half_period_ticks: Some(half_period),
+                    value: None,
+                }
+            }
+            ComponentKindId::IoInput8 => {
+                if let Some(raw_params) = comp_obj.get("params") {
+                    if !raw_params.is_object() {
+                        return Err(validation_error_with_diag(
+                            format!("io_input_8 #{raw_id} params must be an object."),
+                            "InvalidParam",
+                            "io_input_8.params must be an object.".to_string(),
+                            Some(raw_id),
+                            None,
+                            None,
+                        ));
+                    }
+                }
+                let value = match params_obj.and_then(|p| p.get("value")) {
+                    None => None,
+                    Some(raw_val) => {
+                        let Some(parsed_u8) =
+                            parse_u32(Some(raw_val)).and_then(|v| u8::try_from(v).ok())
+                        else {
+                            return Err(validation_error_with_diag(
+                                format!("io_input_8 #{raw_id} requires integer value in 0..=255."),
+                                "InvalidParam",
+                                "io_input_8.params.value must be an integer in 0..=255."
+                                    .to_string(),
+                                Some(raw_id),
+                                None,
+                                None,
+                            ));
+                        };
+                        Some(u64::from(parsed_u8))
+                    }
+                };
+                RawComponentParams {
+                    default_state: None,
+                    half_period_ticks: None,
+                    value,
                 }
             }
             ComponentKindId::GateNot
@@ -565,8 +605,18 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
             | ComponentKindId::GateOr
             | ComponentKindId::GateNor
             | ComponentKindId::GateXor
+            | ComponentKindId::FfD
+            | ComponentKindId::FfSr
+            | ComponentKindId::FfJk
+            | ComponentKindId::FfT
+            | ComponentKindId::SeqLatch8
+            | ComponentKindId::SeqCounter8
+            | ComponentKindId::ArithAdder8
             | ComponentKindId::IoButton
-            | ComponentKindId::IoLed => RawComponentParams::default(),
+            | ComponentKindId::IoLed
+            | ComponentKindId::Io7Seg
+            | ComponentKindId::IoColorLed
+            | ComponentKindId::IoScope8 => RawComponentParams::default(),
         };
 
         components.push(RawComponent {

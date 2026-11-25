@@ -18,6 +18,8 @@ This directory contains the low-fidelity SVG and Markdown wireframe suite for **
 | [03-modals-and-persistence.md](./03-modals-and-persistence.md) | [03-modals-and-persistence.svg](./assets/03-modals-and-persistence.svg) | `1280 x 900` | Project Manager & `.json` import/export modal, Package Subcircuit as Custom IC modal, and `localStorage` ~5MB `QuotaExceededError` recovery dialog. |
 | [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) | [04-component-catalog-sheet.svg](./assets/04-component-catalog-sheet.svg) | `1280 x 1160` | `1u = 28px` sheet (`1u = 24px` canonical world) footprints for `COMP-001`–`COMP-010`, `port_input`/`port_output` markers, Custom IC blocks, upright `0°` `label` placement, and top-left rotation pivots. |
 | [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) | [05-renderer-theme-and-canvas-spec.svg](./assets/05-renderer-theme-and-canvas-spec.svg) | `1280 x 920` | Dark Hardware CAD hex/alpha palette (`theme.ts`), interactive wire/marquee/`Snap`/`Fit` states, multi-driver contention canvas overlay, and 4-tier `25%–400%` zoom LOD matrix. |
+| [06-expanded-component-catalog.md](./06-expanded-component-catalog.md) | [06-expanded-component-catalog.svg](./assets/06-expanded-component-catalog.svg) | `1280 x 1480` | `1u = 28px` sheet (`1u = 24px` canonical world) footprints & pin coordinates for `COMP-011`–`COMP-021`: flip-flops (`ff_d`, `ff_sr`, `ff_jk`, `ff_t`), `seq_latch_8`, `seq_counter_8`, `arith_adder_8`, `io_input_8`, `io_7seg`, `io_color_led`, and `io_scope_8`. |
+| [07-expanded-inspector-and-palette.md](./07-expanded-inspector-and-palette.md) | [07-expanded-inspector-and-palette.svg](./assets/07-expanded-inspector-and-palette.svg) | `1280 x 920` | Expanded 7-category Parts Palette (`Sequential`, `Arithmetic`), dual `▲`/`▼` hit-zones (`io_input_8`), decoded `BIN`/`DEC`/`DEC±`/`HEX` states (`io_scope_8`), `io_7seg` polarity, `io_color_led` RGB332 states, and contextual Inspector controls. |
 
 ---
 
@@ -35,6 +37,7 @@ flowchart LR
     Shell -- "Canvas Selection Changes" --> InspStates["02A. Contextual Inspector<br/>(None / Single Part / Multi-Select)"]
     Shell -- "Place, Wire, Drag, or Short Net" --> CanvasStates["02B. Canvas Tool & Error States<br/>(Ghost, Waypoint, Hit-Zone, Contention)"]
     Shell -- "PixiJS Render, Zoom LOD & Theme" --> RenderSpec["05. Renderer Theme, Snap/Fit & LOD<br/>(Dark CAD Tokens, Overlay, 25%-400%)"]
+    Shell -- "Sequential, Arithmetic & 8-Bit I/O" --> ExpandedSpec["06 / 07. Expanded Catalog, Palette & Inspector<br/>(COMP-011..021, Dual Hit-Zones, 7-Seg/RGB332/Scope)"]
 ```
 
 ---
@@ -81,6 +84,7 @@ Designed for modern desktop viewports (`>= 1024px` wide; canonical baseline `128
 | `REQ-NET-002`, `REQ-NET-004`, `REQ-NET-006`, `REQ-NET-007` | Multi-driver contention block, Custom IC packaging, port markers, circular subcircuit rejection | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md), [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) |
 | `REQ-REND-001`–`003`, `REQ-REND-005`, `ARCH-005` | Cached geometry tinting, `0`/`1` wire state contrast, additive LED halo glow, viewport culling & zoom LOD | [01-workspace-shell.md](./01-workspace-shell.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md), [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) |
 | `COMP-001`–`COMP-010` | Normative built-in logic gates, button, switch, clock source, and single-color LED | [04-component-catalog-sheet.md](./04-component-catalog-sheet.md) |
+| `COMP-011`–`COMP-021` | Flip-flops (`ff_d`, `ff_sr`, `ff_jk`, `ff_t`), 8-bit latch/counter/adder, 8-bit input config, 7-segment display, 8-bit color LED, and 8-bit scope | [06-expanded-component-catalog.md](./06-expanded-component-catalog.md), [07-expanded-inspector-and-palette.md](./07-expanded-inspector-and-palette.md) |
 
 ---
 

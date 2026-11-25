@@ -1,5 +1,8 @@
 import { type ComponentId, type LogicLevel, type NodeId, asComponentId } from '../core';
 import {
+  INPUT_KIND_BUTTON_SET,
+  INPUT_KIND_BYTE_SET,
+  INPUT_KIND_SWITCH_SET,
   type InputKind,
   SIM_STATUS_UNINITIALIZED,
   type SimStatus,
@@ -260,6 +263,7 @@ export function validateArenaHeader(sab: unknown): ArenaLayout {
 export interface DrainedInputEvent {
   readonly componentId: ComponentId;
   readonly kind: InputKind;
+  readonly value: number;
   readonly level: LogicLevel;
   readonly ringIdx: number;
 }
@@ -274,7 +278,7 @@ export class ArenaProducer {
   private writeIdx: number;
   private readonly pendingPokes = new Map<
     ComponentId,
-    { readonly kind: InputKind; readonly level: LogicLevel }
+    { readonly kind: InputKind; readonly value: number }
   >();
 
   constructor(sab: SharedArrayBuffer) {
@@ -287,11 +291,7 @@ export class ArenaProducer {
     this.writeIdx = Atomics.load(this.u32, U32_WRITE_IDX);
   }
 
-  private tryWriteSlotToRing(
-    componentId: ComponentId,
-    kind: InputKind,
-    level: LogicLevel,
-  ): boolean {
+  private tryWriteSlotToRing(componentId: ComponentId, kind: InputKind, value: number): boolean {
     const readIdx = Atomics.load(this.u32, U32_READ_IDX);
     const used = (this.writeIdx - readIdx) >>> 0;
     if (used >= this.ringCapacity) {
@@ -302,7 +302,7 @@ export class ArenaProducer {
     const slotByteOffset = this.ringSlotsOffset + slot * 16;
     const u64Index = slotByteOffset >>> 3;
     const u32EventIndex = (slotByteOffset >>> 2) + 2;
-    const packed = (level & 0xff) | ((kind & 0xff) << 8);
+    const packed = (value & 0xff) | ((kind & 0xff) << 8);
 
     Atomics.store(this.u64, u64Index, BigInt(componentId));
     Atomics.store(this.u32, u32EventIndex, packed);
@@ -313,18 +313,35 @@ export class ArenaProducer {
     return true;
   }
 
-  enqueue(componentId: ComponentId, kind: InputKind, level: LogicLevel): void {
+  enqueue(componentId: ComponentId, kind: InputKind, value: number): void {
     const validId = asComponentId(componentId);
+    if (
+      kind !== INPUT_KIND_BUTTON_SET &&
+      kind !== INPUT_KIND_SWITCH_SET &&
+      kind !== INPUT_KIND_BYTE_SET
+    ) {
+      throw new RangeError(`Invalid InputKind: ${String(kind)} (expected 1 | 2 | 3).`);
+    }
+    if (kind === INPUT_KIND_BYTE_SET) {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+        throw new RangeError(`ByteSet value must be an integer in 0..255, got ${String(value)}.`);
+      }
+    } else if (value !== 0 && value !== 1) {
+      throw new RangeError(
+        `Bit input value must be 0 or 1 for kind ${kind}, got ${String(value)}.`,
+      );
+    }
+    const normalizedValue = value === 0 ? 0 : value;
 
     if (this.pendingPokes.size > 0) {
       this.flushPendingPokes();
     }
 
-    if (this.pendingPokes.size === 0 && this.tryWriteSlotToRing(validId, kind, level)) {
+    if (this.pendingPokes.size === 0 && this.tryWriteSlotToRing(validId, kind, normalizedValue)) {
       return;
     }
 
-    this.pendingPokes.set(validId, { kind, level });
+    this.pendingPokes.set(validId, { kind, value: normalizedValue });
     const prevOverflow = Atomics.load(this.u32, U32_COALESCED_OVERFLOW_COUNT);
     Atomics.store(this.u32, U32_COALESCED_OVERFLOW_COUNT, (prevOverflow + 1) >>> 0);
   }
@@ -332,7 +349,7 @@ export class ArenaProducer {
   flushPendingPokes(): number {
     let flushed = 0;
     for (const [componentId, entry] of this.pendingPokes.entries()) {
-      if (!this.tryWriteSlotToRing(componentId, entry.kind, entry.level)) {
+      if (!this.tryWriteSlotToRing(componentId, entry.kind, entry.value)) {
         break;
       }
       this.pendingPokes.delete(componentId);
@@ -411,10 +428,12 @@ export class ArenaConsumer {
 
       const componentId = asComponentId(Number(Atomics.load(this.u64, u64Index)));
       const packed = Atomics.load(this.u32, u32EventIndex);
+      const value = packed & 0xff;
       events.push({
         componentId,
-        level: (packed & 0x01) as LogicLevel,
         kind: ((packed >>> 8) & 0xff) as InputKind,
+        value,
+        level: (value & 0x01) as LogicLevel,
         ringIdx: idx,
       });
     }

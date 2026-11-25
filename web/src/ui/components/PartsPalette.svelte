@@ -10,6 +10,8 @@ const { workspace }: Props = $props();
 
 const CATEGORIES: readonly PaletteCategory[] = [
   'Logic Gates',
+  'Sequential',
+  'Arithmetic',
   'Inputs & Sources',
   'Indicators & Displays',
   'Subcircuit Ports',
@@ -180,18 +182,34 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                     >
                       <span class="row-left">
                         <span class="part-glyph" aria-hidden="true">
-                          {#if item.typeId === 'io_button'}
+                          {#if item.typeId === 'ff_d' || item.typeId === 'ff_sr' || item.typeId === 'ff_jk' || item.typeId === 'ff_t'}
+                            &#9707;
+                          {:else if item.typeId === 'seq_latch_8'}
+                            &#9638;
+                          {:else if item.typeId === 'seq_counter_8'}
+                            &#8635;
+                          {:else if item.typeId === 'arith_adder_8'}
+                            &#931;
+                          {:else if item.typeId === 'io_button'}
                             &#9673;
                           {:else if item.typeId === 'io_switch'}
                             &#9645;
                           {:else if item.typeId === 'io_clock'}
                             &#9098;
+                          {:else if item.typeId === 'io_input_8'}
+                            &#8645;
                           {:else if item.typeId === 'io_led'}
                             &#9679;
+                          {:else if item.typeId === 'io_7seg'}
+                            &#9647;
+                          {:else if item.typeId === 'io_color_led'}
+                            &#9678;
+                          {:else if item.typeId === 'io_scope_8'}
+                            &#9776;
                           {:else if item.typeId === 'port_input'}
                             &#8674;
                           {:else if item.typeId === 'port_output'}
-                            &#8674;
+                            &#8672;
                           {:else}
                             &#9635;
                           {/if}

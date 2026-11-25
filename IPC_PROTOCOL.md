@@ -184,7 +184,7 @@ All custom subcircuits are recursively flattened on the Main Thread prior to ser
 Each input or output pin slot carries an explicit `bitWidth` alongside its ordered LSB-first array of 1-bit `NodeId`s (`nodes.length === bitWidth`). In v1, every pin has `bitWidth: 1` and `nodes: [nodeId]`. Future $N$-bit bus pins (e.g., 8-bit RAM data ports or multi-bit display ports) will set `bitWidth: N` and pass `N` 1-bit `NodeId`s (`nodes[0..N-1]`, bit `0` = LSB) without changing the wire envelope or breaking 1-bit engine primitives (`REQ-SIM-003`).
 
 ```ts
-/** Canonical built-in component `typeId`s (`COMPONENTS.md` COMP-001..COMP-010, `REQ-COMP-002`). */
+/** Canonical built-in component `typeId`s (`COMPONENTS.md` COMP-001..COMP-021, `REQ-COMP-002`). */
 export type BuiltinComponentTypeId =
   | 'gate_not'
   | 'gate_and'
@@ -192,10 +192,21 @@ export type BuiltinComponentTypeId =
   | 'gate_or'
   | 'gate_nor'
   | 'gate_xor'
+  | 'ff_d'
+  | 'ff_sr'
+  | 'ff_jk'
+  | 'ff_t'
+  | 'seq_latch_8'
+  | 'seq_counter_8'
+  | 'arith_adder_8'
   | 'io_button'
   | 'io_switch'
   | 'io_clock'
-  | 'io_led';
+  | 'io_input_8'
+  | 'io_led'
+  | 'io_7seg'
+  | 'io_color_led'
+  | 'io_scope_8';
 
 /** Bus-extensible pin connection (`REQ-NET-003`). `nodes.length` MUST equal `bitWidth` (v1: `1`). */
 export interface NetlistPinBinding {
@@ -214,6 +225,11 @@ export interface IoClockParams {
   readonly halfPeriodTicks: number;
 }
 
+export interface IoInput8Params {
+  /** Optional integer `0..255` (default `0`, validated into `ByteValue(u8)`). */
+  readonly value?: number;
+}
+
 interface NetlistComponentBase<TType extends BuiltinComponentTypeId, TParams> {
   readonly id: ComponentId;
   readonly typeId: TType;
@@ -229,10 +245,21 @@ export type NetlistComponent =
   | NetlistComponentBase<'gate_or', EmptyParams>
   | NetlistComponentBase<'gate_nor', EmptyParams>
   | NetlistComponentBase<'gate_xor', EmptyParams>
+  | NetlistComponentBase<'ff_d', EmptyParams>
+  | NetlistComponentBase<'ff_sr', EmptyParams>
+  | NetlistComponentBase<'ff_jk', EmptyParams>
+  | NetlistComponentBase<'ff_t', EmptyParams>
+  | NetlistComponentBase<'seq_latch_8', EmptyParams>
+  | NetlistComponentBase<'seq_counter_8', EmptyParams>
+  | NetlistComponentBase<'arith_adder_8', EmptyParams>
   | NetlistComponentBase<'io_button', EmptyParams>
   | NetlistComponentBase<'io_switch', IoSwitchParams>
   | NetlistComponentBase<'io_clock', IoClockParams>
-  | NetlistComponentBase<'io_led', EmptyParams>;
+  | NetlistComponentBase<'io_input_8', IoInput8Params>
+  | NetlistComponentBase<'io_led', EmptyParams>
+  | NetlistComponentBase<'io_7seg', EmptyParams>
+  | NetlistComponentBase<'io_color_led', EmptyParams>
+  | NetlistComponentBase<'io_scope_8', EmptyParams>;
 
 export interface FlattenedNetlist {
   readonly schemaVersion: 1;
@@ -244,7 +271,7 @@ export interface FlattenedNetlist {
 }
 ```
 
-### 3.2 Normative Component Wire Signatures & Visual Stripping (`COMP-001`–`010`, `ARCH-003`)
+### 3.2 Normative Component Wire Signatures & Visual Stripping (`COMP-001`–`021`, `ARCH-003`)
 
 | Spec ID | `typeId` | `inputs` (Index: Name, Width) | `outputs` (Index: Name, Width) | Wire `params` | Stripped Main-Thread-Only Fields (`ARCH-003`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -258,9 +285,20 @@ export interface FlattenedNetlist {
 | **COMP-008** | `io_switch` | `[]` | `[0]: out (1b)` | `{ "defaultState": 0 \| 1 }` | `x`, `y`, `rotation`, `label` |
 | **COMP-009** | `io_clock` | `[]` | `[0]: out (1b)` | `{ "halfPeriodTicks": u64 >= 1 }` | `x`, `y`, `rotation`, `label` |
 | **COMP-010** | `io_led` | `[0]: in (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label`, **`color`** |
+| **COMP-011** | `ff_d` | `[0]: d (1b)`, `[1]: clk (1b)` | `[0]: q (1b)`, `[1]: q_bar (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-012** | `ff_sr` | `[0]: s (1b)`, `[1]: clk (1b)`, `[2]: r (1b)` | `[0]: q (1b)`, `[1]: q_bar (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-013** | `ff_jk` | `[0]: j (1b)`, `[1]: clk (1b)`, `[2]: k (1b)` | `[0]: q (1b)`, `[1]: q_bar (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-014** | `ff_t` | `[0]: t (1b)`, `[1]: clk (1b)` | `[0]: q (1b)`, `[1]: q_bar (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-015** | `seq_latch_8` | `[0..7]: d0..d7 (1b)`, `[8]: en (1b)` | `[0..7]: q0..q7 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-016** | `seq_counter_8` | `[0]: clk (1b)`, `[1]: rst (1b)` | `[0..7]: q0..q7 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-017** | `arith_adder_8` | `[0..7]: a0..a7 (1b)`, `[8..15]: b0..b7 (1b)`, `[16]: cin (1b)` | `[0..7]: sum0..sum7 (1b)`, `[8]: cout (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-018** | `io_input_8` | `[]` | `[0..7]: out0..out7 (1b)` | `{ "value"?: u8 (0..255, default 0) }` | `x`, `y`, `rotation`, `label`, **`radix`** |
+| **COMP-019** | `io_7seg` | `[0..7]: a, b, c, d, e, f, g, dp (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label`, **`color`**, **`activeLow`** |
+| **COMP-020** | `io_color_led` | `[0..7]: b0, b1, g0, g1, g2, r0, r1, r2 (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-021** | `io_scope_8` | `[0..7]: in0..in7 (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label`, **`radix`**, **`signed`** |
 
-- **`io_led` Observational Sink Rule (`COMP-010`, `REQ-COMP-002`)**: `io_led` **MUST** be accepted by `ValidatedNetlist` as a valid `1`-input, `0`-output observational sink so every catalog `typeId` maps 1-to-1 across editor and simulator; it schedules zero downstream gate events, and its `color` (`'red' | 'green' | 'yellow' | 'blue'`) **MUST** be stripped before netlist serialization (`ARCH-003`).
-- **Forward-Compatible Catalog Growth (`REQ-COMP-003`, `STYLE-RS-005`)**: Adding `COMP-011+` in future milestones adds a new `typeId` variant to `ComponentKind` (forcing exhaustive compile-time `match` updates in `sim-core` without `_ =>` wildcards) while keeping `schemaVersion: 1` wire structure (`inputs`, `outputs`, `params`) unchanged for all `COMP-001`–`COMP-010` circuits.
+- **Observational Sink Rule (`COMP-010`, `COMP-019`–`021`, `REQ-COMP-002`)**: `io_led` (`1`-in/`0`-out) and `io_7seg`, `io_color_led`, and `io_scope_8` (`8`-in/`0`-out) **MUST** be accepted by `ValidatedNetlist` as valid observational sinks so every catalog `typeId` maps 1-to-1 across editor and simulator; they schedule zero downstream evaluation events, and all visual-only params (`color`, `activeLow`, `radix`, `signed`) **MUST** be stripped before netlist serialization (`ARCH-003`).
+- **Forward-Compatible Catalog Growth (`REQ-COMP-003`, `STYLE-RS-005`)**: Adding `COMP-022+` in future milestones adds a new `typeId` variant to `ComponentKind` (forcing exhaustive compile-time `match` updates in `sim-core` without `_ =>` wildcards) while keeping `schemaVersion: 1` wire structure (`inputs`, `outputs`, `params`) unchanged for all `COMP-001`–`COMP-021` circuits.
 
 #### Example Wire Payload (`FlattenedNetlist` JSON)
 ```json
@@ -317,7 +355,7 @@ export interface FlattenedNetlist {
 | `UnsupportedBitWidth { component_id: ComponentId, pin: PinIndex, found_bit_width: u32, found_nodes: usize }` | In v1, `bitWidth == 1` and `nodes.len() == 1` (`REQ-NET-003`). |
 | `NodeOutOfBounds { component_id: ComponentId, node_id: u32, node_count: u32 }` | Every referenced `NodeId < node_count`. |
 | `MultiDriverNode { node_id: NodeId, first_driver: ComponentId, second_driver: ComponentId }` | Defense-in-depth enforcement of `REQ-NET-002`: at most 1 output pin drives any `NodeId`. |
-| `InvalidParam { component_id: ComponentId, param: &'static str, reason: String }` | `defaultState` in `{0, 1}`; `halfPeriodTicks >= 1` (`HalfPeriodTicks(NonZeroU64)`). |
+| `InvalidParam { component_id: ComponentId, param: &'static str, reason: String }` | `defaultState` in `{0, 1}`; `halfPeriodTicks >= 1` (`HalfPeriodTicks(NonZeroU64)`); `io_input_8.params.value` (when present) integer in `0..=255` (`ByteValue(u8)`). |
 
 ### 3.4 Power-On Evaluation & Live Hot-Reload State Migration (`REQ-SIM-004`, `REQ-SIM-006`, `REQ-SIM-011`)
 
@@ -327,19 +365,23 @@ export interface FlattenedNetlist {
    - `io_switch`: `current_output = defaultState`, `has_been_actuated = false`; writes `defaultState` onto `out` node immediately at `Tick(0)`.
    - `io_button`: `current_output = High` if listed in `Reset.heldButtons`, else `Low` (`COMP-007`); writes `current_output` onto `out` node immediately at `Tick(0)`.
    - `io_clock`: `current_output = Low` (`0`), `ticks_until_next_edge = half_period.get()`; next toggle scheduled for `Tick(half_period)`.
-3. **Tick `0 → 1` Gate Settling (`COMP-001`, `COMP-003`, `COMP-005`, `REQ-SIM-004`)**:
-   - All primitive gates (`COMP-001`–`006`) start with `current_output = Low` (`0`) at `Tick(0)`.
-   - Every gate is evaluated against `Tick(0)` node states; any gate whose boolean truth-table result is `High` (`1`)—such as `gate_not`, `gate_nand`, or `gate_nor` with `0` inputs, or `gate_and`/`gate_or`/`gate_xor` driven by a `defaultState = 1` switch—schedules a `Low → High` output transition for **`Tick(1)`** (`1` gate propagation delay, never mutating `Tick(0)` combinational outputs synchronously).
+   - `io_input_8`: `current_value = default_value` (`params.value ?? 0`), `has_been_actuated = false`; writes LSB-first bits `0..7` of `default_value` onto `out0..out7` immediately at `Tick(0)`.
+3. **Tick `0 → 1` Unit Settling (`COMP-001`–`006`, `COMP-011`–`017`, `REQ-SIM-004`)**:
+   - All combinational gates (`COMP-001`–`006`), `arith_adder_8` (`COMP-017`), flip-flops (`COMP-011`–`014`: `stored_q = Low`, `prev_clk = Low`, `out_q_current = Low`, `out_q_bar_current = Low`), `seq_latch_8` (`stored_value = 0x00`, `out_current = 0x00`), and `seq_counter_8` (`count = 0x00`, `prev_clk = Low`, `out_current = 0x00`) start with output nodes at `Low` (`0`) at `Tick(0)`.
+   - Every combinational and sequential evaluation unit is inspected against `Tick(0)` node states:
+     - Inverting gates (`gate_not`, `gate_nand`, `gate_nor` with `0` inputs) or combinational units (`gate_and`/`gate_or`/`gate_xor`/`arith_adder_8`) driven by active `Tick(0)` primary sources (`io_switch`/`io_input_8`) schedule transitions for **`Tick(1)`**.
+     - Flip-flops (`ff_d`, `ff_sr`, `ff_jk`, `ff_t`) always schedule for `Tick(1)` so `q_bar` settles `0 → 1` (`Q = 0, Q_bar = 1`) when no `clk` rising edge occurred at `Tick(0)` (and capture any `Tick(0)` `clk == 1` rising edge against `prev_clk == 0`).
+     - `seq_latch_8` schedules for `Tick(1)` if `en == High && d_byte != 0x00`; `seq_counter_8` schedules for `Tick(1)` if `clk == High && rst == Low` (`0 → 1` rising edge increments `count` to `1`).
 
 #### B. Live Hot-Reload (`mode: 'preserveState'`) (`REQ-SIM-011`, `REQ-EDIT-002`, `REQ-UI-003`)
 State migration is keyed **strictly by `(ComponentId, ComponentKindDiscriminant)`** (matching both `id` and `typeId`):
 1. **Type Replacement Reset**: If a component at `ComponentId` `X` had `typeId: 'io_switch'` and is replaced with `typeId: 'io_clock'` at the same `X`, the mismatching discriminant discards the old state and initializes `X` fresh. Removed `(ComponentId)` entries are dropped cleanly.
-2. **SR-Latch-Safe Output Restoration (`REQ-SIM-006` + `REQ-SIM-011`)**:
-   - Cross-coupled `NAND`/`NOR` SR latches have no dedicated latch primitive—their memory lives in the driven outputs of primitive `gate_nand` (`COMP-003`) and `gate_nor` (`COMP-005`) gates.
-   - Therefore, on `preserveState`, **every** surviving `(ComponentId, ComponentKind)` (primitive gates `COMP-001`–`006`, `io_button`, `io_switch`, `io_clock`, and future flip-flops/RAM/VRAM) restores its last driven `current_output` onto its new output `NodeId` at `current_tick` (all newly undriven nodes default to `Low`).
-   - Next, the engine evaluates every primitive gate (`COMP-001`–`006`) against the restored node states at `current_tick`:
-     - If `eval_truth_table(inputs) == gate.current_output` (e.g., an untouched quiescent `NAND` SR latch holding `(Q=1, ~Q=0)` with `S=1, R=1`), **zero events are scheduled** and the latch state is preserved without glitching or oscillating.
-     - If `eval_truth_table(inputs) != gate.current_output` (e.g., a newly wired input or a newly placed `gate_not`/`gate_nand`/`gate_nor`), an output transition is scheduled for **`current_tick + 1`**.
+2. **Stateful & SR-Latch-Safe Output Restoration (`REQ-SIM-006` + `REQ-SIM-011`)**:
+   - Cross-coupled `NAND`/`NOR` SR latches store memory in the driven outputs of primitive `gate_nand` (`COMP-003`) and `gate_nor` (`COMP-005`) gates; sequential components (`COMP-011`–`016`) and `arith_adder_8` (`COMP-017`) carry their last driven outputs and internal registers (`stored_q`, `prev_clk`, `stored_value`, `count`).
+   - Therefore, on `preserveState`, **every** surviving `(ComponentId, ComponentKind)` restores its internal state and writes its last driven outputs onto its new output `NodeId`(s) at `current_tick` (all newly undriven nodes default to `Low`).
+   - Next, the engine evaluates every evaluation unit against the restored node states at `current_tick`:
+     - If `needs_tick_work(unit, node_states)` is `false` (all outputs already match and, for edge-triggered `ff_*` / `seq_counter_8`, `curr_clk == prev_clk`), **zero events are scheduled** and latch/flip-flop/counter states hold without glitching or oscillating.
+     - If `needs_tick_work(unit, node_states)` is `true` (an output would change or `curr_clk != prev_clk`), the unit is scheduled into `current_queue` for **`current_tick + 1`**.
 3. **`io_switch.defaultState` Live Inspector Edit Rule (`REQ-UI-003`, `COMP-008`)**:
    - On `preserveState` for a matching `(ComponentId, IoSwitch)`:
      - Stored `default_state` **always** updates to `params.defaultState` (taking effect on future `Reset`).
@@ -351,6 +393,12 @@ State migration is keyed **strictly by `(ComponentId, ComponentKindDiscriminant)
      - `current_output` is preserved.
      - If `new_half_period == old_half_period`, `ticks_until_next_edge` is preserved unchanged.
      - If `new_half_period != old_half_period`, `ticks_until_next_edge = ticks_until_next_edge.min(new_half_period.0.get()).max(1)` so shortening a long period takes effect within at most `new_half_period` ticks without underflow or panics.
+5. **`io_input_8.value` Live Inspector Edit Rule (`REQ-UI-003`, `COMP-018`)**:
+   - Each `io_input_8` stores `{ current_value: ByteValue, default_value: ByteValue, has_been_actuated: bool }`.
+   - On `preserveState` for a matching `(ComponentId, IoInput8)`:
+     - If `new_default_value != old.default_value` (Inspector `Value` property edit): updates both `default_value = new_default_value` and `current_value = new_default_value` immediately onto `out0..out7` at `current_tick`, scheduling fanout for changed bits.
+     - Else if `!old.has_been_actuated && current_tick == Tick(0)`: updates `current_value = new_default_value` onto `out0..out7`.
+     - Else (unrelated schematic edit while running or after canvas `▲`/`▼` poke): preserves `old.current_value` and `old.has_been_actuated` untouched.
 
 ---
 
@@ -505,7 +553,7 @@ export type WorkerToMainMessage =
    - Drains SPSC input ring.
    - **Zero-Clock Case**: If the active netlist contains **zero** `io_clock` components, returns **immediately** without advancing ticks: flushes SAB and replies `CommandAck { stepOutcome: 'no_clocks', ticksAdvanced: 0n }`.
    - **With `io_clock` Components**: Determines the earliest next clock toggle tick `T_edge = min_c(current_tick + c.ticks_until_next_edge)` (`T_edge >= current_tick + 1`). Advances toward `T_edge`:
-     - Whenever the pending gate-event queue is empty prior to `T_edge`, jumps `current_tick` directly to `T_edge` in $O(1)$ time (`REQ-SIM-008`), toggles all clocks scheduled at `T_edge` (driving their output nodes at `T_edge` and queuing fanout gates for `T_edge + 1`), flushes SAB, and replies `CommandAck { stepOutcome: 'clock_edge_reached', ticksAdvanced: T_edge - start_tick }`.
+     - Whenever the pending evaluation queue contains zero units with pending work (`needs_tick_work == false`, meaning no output node would change and no queued edge-triggered sequential unit has `curr_clk != prev_clk`), jumps `current_tick` directly to `T_edge` in $O(1)$ time (`REQ-SIM-008`), toggles all clocks scheduled at `T_edge` (driving their output nodes at `T_edge` and queuing fanout units for `T_edge + 1`), flushes SAB, and replies `CommandAck { stepOutcome: 'clock_edge_reached', ticksAdvanced: T_edge - start_tick }`. (When an edge-triggered `ff_*` or `seq_counter_8` sees a falling clock edge `1 → 0`, `curr_clk != prev_clk` consumes 1 tick to update `prev_clk = Low` before $O(1)$ idle jumping resumes.)
      - If asynchronous oscillators (e.g. a 3-`NOT` ring oscillator) keep the gate queue non-empty while `T_edge` is millions of ticks away, active gate-tick evaluations are capped at `budget = maxActiveTicksBudget ?? 1_000_000` ticks. If `T_edge` is not reached within `budget` active ticks, the Worker stops cleanly at `start_tick + budget`, flushes SAB, and replies `CommandAck { stepOutcome: 'budget_exhausted', ticksAdvanced: BigInt(budget) }` so `Pause`/`Reset` remain immediately responsive.
 6. **`Reset` (SPSC Fence & Pre-Drained Button Reconciliation Rule, `COMP-007`, `COMP-008`)**:
    - The Worker maintains `physicalButtonState: Map<ComponentId, { level: LogicLevel; ringIdx: number; arenaGen: number }>` updated on every drained `ButtonSet` event at SPSC cursor `ringIdx`.
@@ -664,7 +712,7 @@ For slot index `slot = idx & (RING_CAPACITY - 1)` at `slotByteOffset = RING_SLOT
 | Slot Offset | Size | Atomic Typed View | Encoding |
 | :--- | :---: | :--- | :--- |
 | `+0x00` | `8B` | `BigUint64Array[slotByteOffset >> 3]` | `componentId` (`1 .. Number.MAX_SAFE_INTEGER`), written via `BigInt(componentId)` and read via `Number(...) as ComponentId` strictly inside `web/src/worker/` |
-| `+0x08` | `4B` | `Uint32Array[slotByteOffset >> 2 + 2]` | `packedEvent = (logicLevel & 0xFF) \| ((inputKind & 0xFF) << 8) \| ((pinIndex & 0xFF) << 16)`<br/>• `logicLevel`: `0` (`Low`) or `1` (`High`)<br/>• `inputKind`: `1 = ButtonSet` (`COMP-007`), `2 = SwitchSet` (`COMP-008`)<br/>• `pinIndex`: `0` in v1 |
+| `+0x08` | `4B` | `Uint32Array[slotByteOffset >> 2 + 2]` | `packedEvent = (value & 0xFF) \| ((inputKind & 0xFF) << 8) \| ((pinIndex & 0xFF) << 16)`<br/>• `value`: `0 \| 1` (`LogicLevel`) for `ButtonSet`/`SwitchSet`; `0..255` (`u8`) for `ByteSet`<br/>• `inputKind`: `1 = ButtonSet` (`COMP-007`), `2 = SwitchSet` (`COMP-008`), `3 = ByteSet` (`COMP-018`)<br/>• `pinIndex`: `0` in v1 |
 | `+0x0C` | `4B` | `Uint32Array[slotByteOffset >> 2 + 3]` | `0` (reserved) |
 
 ### 6.2 Acquire / Release Memory Ordering & Wrap-Around Arithmetic (`IPC-006`)
@@ -672,7 +720,7 @@ Both `WRITE_IDX` and `READ_IDX` are **unmasked monotonic `u32` counters** advanc
 
 - **Producer (`ArenaProducer` on Main Thread — NEVER calls `Atomics.wait`)**:
   ```ts
-  private tryWriteSlotToRing(componentId: ComponentId, kind: InputKind, level: LogicLevel): boolean {
+  private tryWriteSlotToRing(componentId: ComponentId, kind: InputKind, value: number): boolean {
     if (!Number.isSafeInteger(componentId) || componentId < 1) {
       throw new RangeError(`Invalid ComponentId: ${componentId}`);
     }
@@ -684,7 +732,7 @@ Both `WRITE_IDX` and `READ_IDX` are **unmasked monotonic `u32` counters** advanc
     const slot = this.writeIdx & this.ringMask;
     const u64Index = (this.ringSlotsOffset + slot * 16) >>> 3;
     const u32EventIndex = ((this.ringSlotsOffset + slot * 16) >>> 2) + 2;
-    const packed = (level & 0xff) | ((kind & 0xff) << 8);
+    const packed = (value & 0xff) | ((kind & 0xff) << 8);
 
     // 1. Write payload words FIRST (BigUint64Array conversion isolated inside worker/)
     Atomics.store(this.u64, u64Index, BigInt(componentId));
@@ -726,7 +774,7 @@ Both `WRITE_IDX` and `READ_IDX` are **unmasked monotonic `u32` counters** advanc
       const packed = Atomics.load(this.u32, u32EventIndex);
       events.push({
         componentId,
-        level: (packed & 0x01) as LogicLevel,
+        value: packed & 0xff, // 0|1 for ButtonSet/SwitchSet; 0..255 for ByteSet
         kind: ((packed >>> 8) & 0xff) as InputKind,
         ringIdx: idx,
       });
@@ -742,23 +790,23 @@ Both `WRITE_IDX` and `READ_IDX` are **unmasked monotonic `u32` counters** advanc
   }
   ```
 
-### 6.3 Guaranteed Non-Lossy Backpressure & Release Coalescing (`REQ-EDIT-007`, `COMP-007`)
-Dropping an SPSC event when the 256-slot ring is temporarily full **MUST NEVER** happen, because dropping a `pointerup`, `pointerupoutside`, `pointercancel`, or window `blur` (`level = 0`) event on an `io_button` would leave the momentary button permanently stuck `High (1)`.
+### 6.3 Guaranteed Non-Lossy Backpressure & Release Coalescing (`REQ-EDIT-007`, `COMP-007`, `COMP-018`)
+Dropping an SPSC event when the 256-slot ring is temporarily full **MUST NEVER** happen, because dropping a `pointerup`, `pointerupoutside`, `pointercancel`, or window `blur` (`value = 0`) event on an `io_button` would leave the momentary button permanently stuck `High (1)`.
 
-`ArenaProducer` maintains an in-memory insertion-ordered `pendingPokes: Map<ComponentId, { kind: InputKind; level: LogicLevel }>` bounded by the number of interactive components in the schematic:
-1. **Input Guard & Strict Ordering Rule**: At the start of every `enqueue(componentId, kind, level)` call, `ArenaProducer` first asserts `Number.isSafeInteger(componentId) && componentId >= 1` (throwing `RangeError` synchronously even on the overflow path), then if `pendingPokes.size > 0`, **MUST** call `flushPendingPokes()` first so a new poke never overtakes previously queued overflow pokes.
+`ArenaProducer` maintains an in-memory insertion-ordered `pendingPokes: Map<ComponentId, { kind: InputKind; value: number }>` bounded by the number of interactive components in the schematic:
+1. **Input Guard & Strict Ordering Rule**: At the start of every `enqueue(componentId, kind, value)` call, `ArenaProducer` first asserts `Number.isSafeInteger(componentId) && componentId >= 1` (throwing `RangeError` synchronously even on the overflow path) and validates `value` per `kind` (`0 | 1` for `ButtonSet`/`SwitchSet`; integer `0..255` for `ByteSet`), then if `pendingPokes.size > 0`, **MUST** call `flushPendingPokes()` first so a new poke never overtakes previously queued overflow pokes.
 2. **Direct Fast Path**: If `pendingPokes.size === 0` after Step 1 and `tryWriteSlotToRing(...)` succeeds, `enqueue` completes in $O(1)$.
-3. **Coalescing Overflow Path**: If the ring is full (`used >= RING_CAPACITY`), `pendingPokes.set(componentId, { kind, level })` updates that component's pending entry in place (preserving FIFO order across distinct components while replacing stale intermediate values for the same `componentId` with its latest authoritative actuator state—so `press(1)` followed by `release(0)` while full **always** resolves to `0`!) and increments `COALESCED_OVERFLOW_COUNT` via `Atomics.store`.
+3. **Coalescing Overflow Path**: If the ring is full (`used >= RING_CAPACITY`), `pendingPokes.set(componentId, { kind, value })` updates that component's pending entry in place (preserving FIFO order across distinct components while replacing stale intermediate values for the same `componentId` with its latest authoritative actuator state—so `press(1)` followed by `release(0)` while full **always** resolves to `0`, and rapid `io_input_8` clicks resolve to the latest byte!) and increments `COALESCED_OVERFLOW_COUNT` via `Atomics.store`.
 4. **Automatic Drain Hooks**: `flushPendingPokes()` is invoked on every `requestAnimationFrame` tick, immediately before sending state-preserving control `postMessage`s (`LoadNetlist(preserveState)`, `StepTick`, `StepClockEdge`, `Pause`), and immediately upon switching `ArenaProducer` to `nextArena` during `preserveState` growth. On `Reset` or `LoadNetlist(coldReset)`, pre-command `pendingPokes` entries are cleared once `heldButtons` is captured so stale pre-reset actuator pokes are never flushed into the reset circuit (nor into `nextArena`).
 
-### 6.4 Paused Primary-Input Actuation vs. Gate Delay (`COMP-007`, `COMP-008`, `REQ-SIM-004`, `REQ-SIM-010`)
-- `io_button` and `io_switch` are **0-delay physical primary sources**, whereas primitive logic gates (`COMP-001`–`006`) have a **1-tick propagation delay** (`REQ-SIM-004`).
+### 6.4 Paused Primary-Input Actuation vs. Gate Delay (`COMP-007`, `COMP-008`, `COMP-018`, `REQ-SIM-004`, `REQ-SIM-010`)
+- `io_button`, `io_switch`, and `io_input_8` are **0-delay physical primary sources**, whereas combinational and sequential evaluation units (`COMP-001`–`006`, `COMP-011`–`017`) have a **1-tick propagation delay** (`REQ-SIM-004`).
 - While `SIM_STATUS === Paused`, the Worker runs a lightweight `16ms` (~60Hz) idle poll calling `consumer.drainUpTo()`.
 - If any poke is drained while `Paused`:
-  1. The actuated `io_button` or `io_switch` updates its `current_output` (`SwitchSet` also sets `has_been_actuated = true`) and updates its driven output node `node_states[outNodeId]` **immediately at `current_tick`**.
-  2. If `node_states[outNodeId]` transitioned (`0 -> 1` or `1 -> 0`), fanout primitive gates reading `outNodeId` are **queued for `current_tick + 1`**.
-  3. **`CURRENT_TICK` MUST NOT increment** and downstream gates **MUST NOT** evaluate until the user triggers `StepTick`, `StepClockEdge`, or `Run`.
-  4. The Worker immediately publishes the updated `node_states` and `FRAME_PUBLISH_SEQ` to SAB so the switch/button lever and attached net wire illuminate immediately at 60fps while paused.
+  1. The actuated `io_button` or `io_switch` updates its `current_output` (`SwitchSet` also sets `has_been_actuated = true`) and updates its driven output node `node_states[outNodeId]` **immediately at `current_tick`**. An `io_input_8` (`ByteSet`) updates its `current_value` (`has_been_actuated = true`) and writes all 8 LSB-first bits onto `node_states[out0..out7]` **atomically at `current_tick`**.
+  2. For every driven output `NodeId` whose state transitioned (`0 -> 1` or `1 -> 0`), downstream fanout evaluation units reading that `NodeId` are **queued for `current_tick + 1`**.
+  3. **`CURRENT_TICK` MUST NOT increment** and downstream units **MUST NOT** evaluate until the user triggers `StepTick`, `StepClockEdge`, or `Run`.
+  4. The Worker immediately publishes the updated `node_states` and `FRAME_PUBLISH_SEQ` to SAB so the actuator and attached net wires illuminate immediately at 60fps while paused.
 
 ---
 
@@ -766,7 +814,7 @@ Dropping an SPSC event when the 256-slot ring is temporarily full **MUST NEVER**
 
 ### 7.1 Zero-Unsafe, Minimal-Crate `sim-wasm` Surface (`STYLE-RS-001`–`008`)
 - `crates/sim-core/Cargo.toml`: empty `[dependencies]`; `#![forbid(unsafe_code)]` in `src/lib.rs`; workspace Clippy lints `unwrap_used = "deny"` and `expect_used = "deny"` (`STYLE-RS-007`, `STYLE-RS-008`).
-- Every public API boundary on `sim_core::SimEngine` accepts and returns semantic domain types exclusively (`ValidatedNetlist`, `ComponentId`, `NodeId`, `PinIndex`, `Tick`, `HalfPeriodTicks`, `LogicLevel`, `StepClockOutcome` — never bare `u32`/`u64`/`u8`/`bool` domain values per `STYLE-RS-003`), plus `pub fn copy_node_states_to(&self, out: &mut [u8])` for safe bulk byte staging.
+- Every public API boundary on `sim_core::SimEngine` accepts and returns semantic domain types exclusively (`ValidatedNetlist`, `ComponentId`, `NodeId`, `PinIndex`, `Tick`, `HalfPeriodTicks`, `LogicLevel`, `ByteValue`, `StepClockOutcome` — never bare `u32`/`u64`/`u8`/`bool` domain values per `STYLE-RS-003`), plus `pub fn copy_node_states_to(&self, out: &mut [u8])` for safe bulk byte staging.
 - `crates/sim-wasm/Cargo.toml`: `[dependencies]` restricted strictly to `sim-core`, `wasm-bindgen`, `serde`, and `serde_json` (`STYLE-RS-002`).
 - `WasmSimEngine` translates raw `#[wasm_bindgen]` FFI primitives into validated `sim-core` semantic types at the boundary, owns a contiguous `staging_nodes: Vec<u8>` buffer inside Wasm linear memory, and exposes raw pointer + length getters:
 
@@ -805,8 +853,8 @@ impl WasmSimEngine {
     /// Returns empty string `""` on ok, or JSON `WasmCommandErrorDto` (`INVALID_COMMAND_ARGS`) on error.
     pub fn reset(&mut self, held_buttons_json: &str) -> String { /* ... */ }
 
-    /// Applies an SPSC poke (`input_kind`: 1 = ButtonSet, 2 = SwitchSet; `level`: 0 | 1) at `current_tick`.
-    pub fn apply_input_poke(&mut self, component_id: u64, input_kind: u8, level: u8) -> bool { /* ... */ }
+    /// Applies an SPSC poke (`input_kind`: 1 = ButtonSet, 2 = SwitchSet, 3 = ByteSet; `value`: 0 | 1 or 0..=255) at `current_tick`.
+    pub fn apply_input_poke(&mut self, component_id: u64, input_kind: u8, value: u8) -> bool { /* ... */ }
 
     /// Steps 1 gate-delay tick (`StepTick`). Returns updated `current_tick`.
     pub fn step_single_tick(&mut self) -> u64 { /* ... */ }
@@ -971,6 +1019,17 @@ To enable Phase 2 (Svelte UI) and Phase 3 (PixiJS schematic editor & netlist com
 | **COMP-008** | `io_switch` (Toggle Switch) | §3.2, §3.4.A–B (`defaultState` rules), §6.1, §6.4 |
 | **COMP-009** | `io_clock` (Clock Source) | §2.4, §3.2, §3.4.A–B (`halfPeriodTicks`), §4.2 (`StepClockEdge`) |
 | **COMP-010** | `io_led` (Single-Color LED) | §3.2 (1-in/0-out sink parity; `color` stripped per `ARCH-003`) |
+| **COMP-011** | `ff_d` (D Flip-Flop) | §3.1, §3.2, §3.4.A–B, §4.2 (`curr_clk != prev_clk` idle-jump guard) |
+| **COMP-012** | `ff_sr` (SR Flip-Flop) | §3.1, §3.2, §3.4.A–B, §4.2 |
+| **COMP-013** | `ff_jk` (JK Flip-Flop) | §3.1, §3.2, §3.4.A–B, §4.2 |
+| **COMP-014** | `ff_t` (T Flip-Flop) | §3.1, §3.2, §3.4.A–B, §4.2 |
+| **COMP-015** | `seq_latch_8` (8-Bit Latch) | §3.1, §3.2, §3.4.A–B |
+| **COMP-016** | `seq_counter_8` (8-Bit Counter) | §3.1, §3.2, §3.4.A–B, §4.2 (`curr_clk != prev_clk` idle-jump guard) |
+| **COMP-017** | `arith_adder_8` (8-Bit Adder) | §3.1, §3.2, §3.4.A–B |
+| **COMP-018** | `io_input_8` (8-Bit Input Config) | §3.1 (`IoInput8Params`), §3.2 (`radix` stripped per `ARCH-003`), §3.3, §3.4.A–B, §6.1–6.4 (`ByteSet = 3`), §7.1 |
+| **COMP-019** | `io_7seg` (7-Segment Display) | §3.1, §3.2 (8-in/0-out sink parity; `color`, `activeLow` stripped per `ARCH-003`) |
+| **COMP-020** | `io_color_led` (8-Bit Color LED) | §3.1, §3.2 (8-in/0-out RGB332 sink parity) |
+| **COMP-021** | `io_scope_8` (8-Bit Scope) | §3.1, §3.2 (8-in/0-out sink parity; `radix`, `signed` stripped per `ARCH-003`) |
 | **STYLE-RS-001** | Zero Runtime Dependencies in `sim-core` | §1.2, §7.1 |
 | **STYLE-RS-002** | Minimal FFI Dependencies in `sim-wasm` | §1.2, §7.1 |
 | **STYLE-RS-003** | Ubiquitous Semantic Newtypes | §2.1, §2.4, §7.1 |

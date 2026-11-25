@@ -682,6 +682,29 @@ export function compileSchematic(
         outputs,
         params: { halfPeriodTicks: rawHalf },
       });
+    } else if (typeId === 'io_input_8') {
+      const rawValue = prim.sourceComp.params.value;
+      if (
+        rawValue !== undefined &&
+        (typeof rawValue !== 'number' ||
+          !Number.isSafeInteger(rawValue) ||
+          rawValue < 0 ||
+          rawValue > 255)
+      ) {
+        diagnostics.push({
+          code: 'INVALID_COMPONENT_PARAM',
+          message: `io_input_8 #${prim.id} requires integer value in 0..255, got ${String(rawValue)}.`,
+          componentId: prim.id,
+        });
+        continue;
+      }
+      emittedComponents.push({
+        id: prim.id,
+        typeId: 'io_input_8',
+        inputs,
+        outputs,
+        params: rawValue === undefined ? {} : { value: rawValue === 0 ? 0 : rawValue },
+      });
     } else {
       emittedComponents.push({
         id: prim.id,

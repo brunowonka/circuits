@@ -55,6 +55,17 @@ EXPECTED_UI_IDS = {
     "COMP-008",
     "COMP-009",
     "COMP-010",
+    "COMP-011",
+    "COMP-012",
+    "COMP-013",
+    "COMP-014",
+    "COMP-015",
+    "COMP-016",
+    "COMP-017",
+    "COMP-018",
+    "COMP-019",
+    "COMP-020",
+    "COMP-021",
 }
 
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")

@@ -50,6 +50,7 @@ export {
   getComponentLabelAnchor,
   getComponentWorldBounds,
   getInnerActuatorBounds,
+  getInnerActuatorZones,
   getPinHitRadiusWorld,
   getRotatedFootprint,
   getWireHitToleranceWorld,
@@ -61,9 +62,11 @@ export {
   segmentIntersectsRect,
   transformLocalPoint,
   type ActuatorHitZone,
+  type ActuatorZoneId,
   type CanvasHitResult,
   type ComponentLabelAnchor,
   type MarqueeSelectionResult,
+  type TaggedActuatorHitZone,
   type WireSnapTarget,
 } from './hitTest';
 

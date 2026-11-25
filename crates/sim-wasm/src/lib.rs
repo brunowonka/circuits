@@ -6,8 +6,8 @@ mod dto;
 
 use serde::{Deserialize, Serialize};
 use sim_core::{
-    ComponentId, InputKind, LoadMode, LogicLevel, NetlistGeneration, PokeOutcome, SimEngine,
-    TickCount, MAX_SAFE_COMPONENT_ID,
+    ByteValue, ComponentId, InputKind, InputPayload, LoadMode, LogicLevel, NetlistGeneration,
+    PokeOutcome, SimEngine, TickCount, MAX_SAFE_COMPONENT_ID,
 };
 use wasm_bindgen::prelude::*;
 
@@ -118,19 +118,25 @@ impl WasmSimEngine {
         String::new()
     }
 
-    /// Applies an SPSC poke (`input_kind`: 1 = ButtonSet, 2 = SwitchSet; `level`: 0 | 1) at `current_tick`.
-    pub fn apply_input_poke(&mut self, component_id: u64, input_kind: u8, level: u8) -> bool {
+    /// Applies an SPSC poke (`input_kind`: 1 = ButtonSet, 2 = SwitchSet, 3 = ByteSet; `value`: 0 | 1 or 0..=255) at `current_tick`.
+    pub fn apply_input_poke(&mut self, component_id: u64, input_kind: u8, value: u8) -> bool {
         let Some(cid) = ComponentId::new(component_id) else {
             return false;
         };
         let Some(kind) = InputKind::from_u8(input_kind) else {
             return false;
         };
-        let Some(lvl) = LogicLevel::from_u8(level) else {
-            return false;
+        let payload = match kind {
+            InputKind::ButtonSet | InputKind::SwitchSet => {
+                let Some(lvl) = LogicLevel::from_u8(value) else {
+                    return false;
+                };
+                InputPayload::Bit(lvl)
+            }
+            InputKind::ByteSet => InputPayload::Byte(ByteValue(value)),
         };
         matches!(
-            self.engine.apply_input_poke(cid, kind, lvl),
+            self.engine.apply_input_poke(cid, kind, payload),
             PokeOutcome::Applied
         )
     }
@@ -321,5 +327,104 @@ mod tests {
         assert_eq!(engine.node_count(), 2);
         assert_eq!(engine.netlist_generation(), 7);
         assert_eq!(engine.staging_nodes, vec![1, 0]);
+    }
+
+    fn pins_json(start: u32, count: u32) -> String {
+        let items: Vec<String> = (start..start + count)
+            .map(|n| format!(r#"{{"bitWidth":1,"nodes":[{n}]}}"#))
+            .collect();
+        format!("[{}]", items.join(","))
+    }
+
+    #[test]
+    fn staging_nodes_reflects_comp_011_to_021_behaviors_via_ffi() {
+        let mut engine = WasmSimEngine::new();
+
+        // 1. io_input_8 -> arith_adder_8 -> io_color_led & io_scope_8
+        let adder_net = format!(
+            r#"{{
+                "schemaVersion": 1,
+                "netlistGeneration": 1,
+                "nodeCount": 26,
+                "components": [
+                    {{ "id": 1, "typeId": "io_input_8", "inputs": [], "outputs": {out_a}, "params": {{ "value": 255 }} }},
+                    {{ "id": 2, "typeId": "io_input_8", "inputs": [], "outputs": {out_b}, "params": {{}} }},
+                    {{ "id": 3, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[16]}}], "params": {{ "defaultState": 0 }} }},
+                    {{ "id": 4, "typeId": "arith_adder_8", "inputs": {in_add}, "outputs": {out_add}, "params": {{}} }},
+                    {{ "id": 5, "typeId": "io_color_led", "inputs": {in_sink}, "outputs": [], "params": {{}} }},
+                    {{ "id": 6, "typeId": "io_scope_8", "inputs": {in_sink}, "outputs": [], "params": {{}} }}
+                ]
+            }}"#,
+            out_a = pins_json(0, 8),
+            out_b = pins_json(8, 8),
+            in_add = pins_json(0, 17),
+            out_add = pins_json(17, 9),
+            in_sink = pins_json(17, 8),
+        );
+        assert_eq!(engine.load_netlist(&adder_net, false, "[]", 64), "");
+        let _ = engine.sync_node_states_ptr();
+        assert_eq!(&engine.staging_nodes[0..8], &[1, 1, 1, 1, 1, 1, 1, 1]);
+        assert_eq!(&engine.staging_nodes[8..16], &[0, 0, 0, 0, 0, 0, 0, 0]);
+
+        // ByteSet poke b = 1 while paused (0-delay), then step 1 tick -> 255 + 1 = 0, cout = 1
+        assert!(engine.apply_input_poke(2, 3, 1));
+        assert_eq!(engine.current_tick(), 0);
+        let _ = engine.sync_node_states_ptr();
+        assert_eq!(&engine.staging_nodes[8..16], &[1, 0, 0, 0, 0, 0, 0, 0]);
+
+        assert_eq!(engine.step_single_tick(), 1);
+        let _ = engine.sync_node_states_ptr();
+        assert_eq!(&engine.staging_nodes[17..25], &[0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(engine.staging_nodes[25], 1);
+
+        // 2. ff_d, ff_sr (S=1,R=1 hold), ff_jk (toggle), ff_t (toggle) + seq_latch_8 + seq_counter_8 + io_7seg
+        let seq_net = format!(
+            r#"{{
+                "schemaVersion": 1,
+                "netlistGeneration": 2,
+                "nodeCount": 36,
+                "components": [
+                    {{ "id": 1, "typeId": "io_clock", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[0]}}], "params": {{ "halfPeriodTicks": 10 }} }},
+                    {{ "id": 2, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[1]}}], "params": {{ "defaultState": 1 }} }},
+                    {{ "id": 3, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[2]}}], "params": {{ "defaultState": 1 }} }},
+                    {{ "id": 4, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[3]}}], "params": {{ "defaultState": 0 }} }},
+                    {{ "id": 5, "typeId": "ff_d", "inputs": [{{"bitWidth":1,"nodes":[1]}},{{"bitWidth":1,"nodes":[0]}}], "outputs": [{{"bitWidth":1,"nodes":[4]}},{{"bitWidth":1,"nodes":[5]}}], "params": {{}} }},
+                    {{ "id": 6, "typeId": "ff_sr", "inputs": [{{"bitWidth":1,"nodes":[1]}},{{"bitWidth":1,"nodes":[0]}},{{"bitWidth":1,"nodes":[2]}}], "outputs": [{{"bitWidth":1,"nodes":[6]}},{{"bitWidth":1,"nodes":[7]}}], "params": {{}} }},
+                    {{ "id": 7, "typeId": "ff_jk", "inputs": [{{"bitWidth":1,"nodes":[1]}},{{"bitWidth":1,"nodes":[0]}},{{"bitWidth":1,"nodes":[2]}}], "outputs": [{{"bitWidth":1,"nodes":[8]}},{{"bitWidth":1,"nodes":[9]}}], "params": {{}} }},
+                    {{ "id": 8, "typeId": "ff_t", "inputs": [{{"bitWidth":1,"nodes":[1]}},{{"bitWidth":1,"nodes":[0]}}], "outputs": [{{"bitWidth":1,"nodes":[10]}},{{"bitWidth":1,"nodes":[11]}}], "params": {{}} }},
+                    {{ "id": 9, "typeId": "io_input_8", "inputs": [], "outputs": {in_byte}, "params": {{ "value": 172 }} }},
+                    {{ "id": 10, "typeId": "seq_latch_8", "inputs": {in_latch}, "outputs": {out_latch}, "params": {{}} }},
+                    {{ "id": 11, "typeId": "seq_counter_8", "inputs": [{{"bitWidth":1,"nodes":[0]}},{{"bitWidth":1,"nodes":[3]}}], "outputs": {out_ctr}, "params": {{}} }},
+                    {{ "id": 12, "typeId": "io_7seg", "inputs": {out_ctr}, "outputs": [], "params": {{}} }}
+                ]
+            }}"#,
+            in_byte = pins_json(12, 8),
+            in_latch = r#"[{"bitWidth":1,"nodes":[12]},{"bitWidth":1,"nodes":[13]},{"bitWidth":1,"nodes":[14]},{"bitWidth":1,"nodes":[15]},{"bitWidth":1,"nodes":[16]},{"bitWidth":1,"nodes":[17]},{"bitWidth":1,"nodes":[18]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[1]}]"#,
+            out_latch = pins_json(20, 8),
+            out_ctr = pins_json(28, 8),
+        );
+        assert_eq!(engine.load_netlist(&seq_net, false, "[]", 64), "");
+        assert_eq!(engine.step_single_tick(), 1);
+        let _ = engine.sync_node_states_ptr();
+        // At Tick 1: all FFs settled to Q=0, Q_bar=1; latch captured 172 (0xAC = 00110101 LSB-first)
+        assert_eq!(&engine.staging_nodes[4..12], &[0, 1, 0, 1, 0, 1, 0, 1]);
+        assert_eq!(&engine.staging_nodes[20..28], &[0, 0, 1, 1, 0, 1, 0, 1]);
+
+        // Step through 2 rising edges (Ticks 10 and 30) using step_clock_edge + 1 settle tick
+        assert_eq!(engine.step_clock_edge(100), 1); // Tick 10: clk 0->1
+        assert_eq!(engine.step_single_tick(), 11);
+        let _ = engine.sync_node_states_ptr();
+        // ff_d=1, ff_sr holds 0 (S=1,R=1), ff_jk=1, ff_t=1, counter=1
+        assert_eq!(&engine.staging_nodes[4..12], &[1, 0, 0, 1, 1, 0, 1, 0]);
+        assert_eq!(&engine.staging_nodes[28..36], &[1, 0, 0, 0, 0, 0, 0, 0]);
+
+        // Falling edge at Tick 20, then 2nd rising edge at Tick 30
+        assert_eq!(engine.step_clock_edge(100), 1); // Tick 20: clk 1->0
+        assert_eq!(engine.step_clock_edge(100), 1); // Tick 30: clk 0->1 (idle guard preserved falling edge!)
+        assert_eq!(engine.step_single_tick(), 31);
+        let _ = engine.sync_node_states_ptr();
+        // ff_jk=0, ff_t=0, counter=2
+        assert_eq!(&engine.staging_nodes[8..12], &[0, 1, 0, 1]);
+        assert_eq!(&engine.staging_nodes[28..36], &[0, 1, 0, 0, 0, 0, 0, 0]);
     }
 }

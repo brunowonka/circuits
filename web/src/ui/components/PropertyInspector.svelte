@@ -1,12 +1,29 @@
 <script lang="ts">
 import {
   type ComponentId,
+  type DisplayRadix,
   LED_COLOR_TOKENS,
   type LedColor,
   type PlacedComponent,
   type RotationDeg,
+  formatByteValue,
   getComponentDescriptor,
+  rgb332ToRgb,
 } from '../../core';
+import {
+  ADDER_A_PIN_NAMES,
+  ADDER_B_PIN_NAMES,
+  ADDER_SUM_PIN_NAMES,
+  COLOR_LED_PIN_NAMES,
+  INPUT8_PIN_NAMES,
+  LATCH_D_PIN_NAMES,
+  Q_BYTE_PIN_NAMES,
+  SCOPE8_PIN_NAMES,
+  formatInput8EditValue,
+  formatRgbHex,
+  parseInput8Value,
+  readBitGroup,
+} from '../state/inspectorHelpers';
 import type { WorkspaceStore } from '../state/workspace.svelte';
 import { formatFrequencyHz } from '../state/workspaceLogic';
 
@@ -19,6 +36,43 @@ const { workspace }: Props = $props();
 const ROTATIONS: readonly RotationDeg[] = [0, 90, 180, 270];
 const LED_COLORS: readonly LedColor[] = ['red', 'green', 'yellow', 'blue'];
 const CLOCK_PRESETS: readonly number[] = [1, 10, 100];
+const RADIX_OPTIONS: readonly {
+  readonly value: DisplayRadix;
+  readonly label: string;
+}[] = [
+  { value: 'bin', label: 'BIN' },
+  { value: 'dec', label: 'DEC' },
+  { value: 'hex', label: 'HEX' },
+];
+const INPUT8_PRESETS: readonly {
+  readonly value: number;
+  readonly label: string;
+}[] = [
+  { value: 0, label: '0 (0x00)' },
+  { value: 128, label: '128 (0x80)' },
+  { value: 255, label: '255 (0xFF)' },
+];
+
+const FF_RULES: Readonly<Record<string, { readonly name: string; readonly summary: string }>> = {
+  ff_d: {
+    name: 'D Flip-Flop (COMP-011)',
+    summary: 'Rising edge clk (0→1): Q⁺ = D, Q̄⁺ = ¬Q⁺ (1 tick). Reset: Q = 0, Q̄ = 1.',
+  },
+  ff_sr: {
+    name: 'SR Flip-Flop (COMP-012)',
+    summary:
+      'Rising edge clk (0→1): S=1,R=0 → Set (1); S=0,R=1 → Reset (0); S=0,R=0 or S=1,R=1 → Hold. Reset: Q = 0, Q̄ = 1.',
+  },
+  ff_jk: {
+    name: 'JK Flip-Flop (COMP-013)',
+    summary:
+      'Rising edge clk (0→1): J=1,K=0 → Set (1); J=0,K=1 → Reset (0); J=K=1 → Toggle (¬Q); J=K=0 → Hold. Reset: Q = 0, Q̄ = 1.',
+  },
+  ff_t: {
+    name: 'T Flip-Flop (COMP-014)',
+    summary: 'Rising edge clk (0→1): T=1 → Toggle (¬Q); T=0 → Hold (1 tick). Reset: Q = 0, Q̄ = 1.',
+  },
+};
 
 const GATE_EQUATIONS: Readonly<Record<string, string>> = {
   gate_not: 'Y = ¬A',
@@ -29,8 +83,16 @@ const GATE_EQUATIONS: Readonly<Record<string, string>> = {
   gate_xor: 'Y = A ⊕ B',
 };
 
-let clockValidationErrorState = $state<{ compId: ComponentId; message: string } | null>(null);
+let clockValidationErrorState = $state<{
+  compId: ComponentId;
+  message: string;
+} | null>(null);
 let clockInputEl: HTMLInputElement | undefined = $state(undefined);
+let input8ValidationErrorState = $state<{
+  compId: ComponentId;
+  message: string;
+} | null>(null);
+let input8ValueEl: HTMLInputElement | undefined = $state(undefined);
 
 const selectedComp = $derived(
   workspace.inspectorMode === 'single' ? (workspace.selectedComponents[0] ?? null) : null,
@@ -44,10 +106,21 @@ const clockValidationError = $derived(
     : null,
 );
 
+const input8ValidationError = $derived(
+  selectedComp !== null &&
+    selectedComp.typeId === 'io_input_8' &&
+    input8ValidationErrorState?.compId === selectedComp.id
+    ? input8ValidationErrorState.message
+    : null,
+);
+
 $effect(() => {
   const activeId = selectedComp?.id ?? null;
   if (clockValidationErrorState !== null && clockValidationErrorState.compId !== activeId) {
     clockValidationErrorState = null;
+  }
+  if (input8ValidationErrorState !== null && input8ValidationErrorState.compId !== activeId) {
+    input8ValidationErrorState = null;
   }
 });
 
@@ -130,6 +203,43 @@ function commitClockPreset(comp: PlacedComponent, ticks: number): void {
   workspace.updateComponentProps(comp.id, {
     params: { halfPeriodTicks: ticks },
   });
+}
+
+function isFlipFlopType(typeId: string): boolean {
+  return typeId in FF_RULES;
+}
+
+function handleInput8ValueCommit(comp: PlacedComponent, event: Event): void {
+  const input = event.currentTarget as HTMLInputElement;
+  const activeRadix: DisplayRadix = comp.params.radix ?? 'dec';
+  const currentVal = comp.params.value ?? 0;
+  if (workspace.activePeekIc !== null) {
+    input.value = formatInput8EditValue(currentVal, activeRadix);
+    return;
+  }
+  const parsed = parseInput8Value(input.value);
+  if (parsed === null) {
+    input.value = formatInput8EditValue(currentVal, activeRadix);
+    input8ValidationErrorState = {
+      compId: comp.id,
+      message: 'Value must be an integer 0..255 (or 0x00..0xFF, 0b00000000..11111111).',
+    };
+    return;
+  }
+  input8ValidationErrorState = null;
+  input.value = formatInput8EditValue(parsed, activeRadix);
+  workspace.updateComponentProps(comp.id, { params: { value: parsed } });
+}
+
+function commitInput8Value(comp: PlacedComponent, nextVal: number): void {
+  if (workspace.activePeekIc !== null) return;
+  const clamped = Math.max(0, Math.min(255, Math.round(nextVal)));
+  const activeRadix: DisplayRadix = comp.params.radix ?? 'dec';
+  input8ValidationErrorState = null;
+  if (input8ValueEl !== undefined) {
+    input8ValueEl.value = formatInput8EditValue(clamped, activeRadix);
+  }
+  workspace.updateComponentProps(comp.id, { params: { value: clamped } });
 }
 
 function handleInputEnter(event: KeyboardEvent): void {
@@ -388,6 +498,262 @@ function handleInputEnter(event: KeyboardEvent): void {
           </div>
           <div class="info-box mono-val">
             Lit: {tokens.lit} | Unlit: {tokens.unlit} | Blend: add
+          </div>
+        {:else if selectedComp.typeId === 'io_input_8'}
+          {@const activeRadix = selectedComp.params.radix ?? 'dec'}
+          {@const initialVal = selectedComp.params.value ?? 0}
+          {@const liveVal =
+            workspace.getPendingByteInput(selectedComp.id) ??
+            ('out0' in pinStates ? readBitGroup(pinStates, INPUT8_PIN_NAMES) : initialVal)}
+          <span class="field-label">Display Radix</span>
+          <div class="segmented">
+            {#each RADIX_OPTIONS as opt (opt.value)}
+              <button
+                type="button"
+                class="seg-btn"
+                class:active={activeRadix === opt.value}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() =>
+                  workspace.updateComponentProps(selectedComp.id, { params: { radix: opt.value } })}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+
+          <label class="field-label" for="input8-initial-value">Initial / Reset Value (0..255)</label>
+          <div class="stepper-row">
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Decrement initial value"
+              disabled={workspace.activePeekIc !== null || initialVal <= 0}
+              onclick={() => commitInput8Value(selectedComp, initialVal - 1)}
+            >
+              &minus;
+            </button>
+            {#key `${selectedComp.id}-${activeRadix}`}
+              <input
+                bind:this={input8ValueEl}
+                id="input8-initial-value"
+                class="text-input mono-input"
+                type="text"
+                value={formatInput8EditValue(initialVal, activeRadix)}
+                disabled={workspace.activePeekIc !== null}
+                oninput={() => {
+                  if (input8ValidationErrorState?.compId === selectedComp.id) {
+                    input8ValidationErrorState = null;
+                  }
+                }}
+                onchange={(e) => handleInput8ValueCommit(selectedComp, e)}
+                onkeydown={handleInputEnter}
+              />
+            {/key}
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Increment initial value"
+              disabled={workspace.activePeekIc !== null || initialVal >= 255}
+              onclick={() => commitInput8Value(selectedComp, initialVal + 1)}
+            >
+              +
+            </button>
+          </div>
+          <p class="muted-note">Accepts 0..255, 0x00..0xFF, or 0b00000000..11111111</p>
+          {#if input8ValidationError}
+            <p class="validation-error">{input8ValidationError}</p>
+          {/if}
+
+          <div class="preset-row">
+            {#each INPUT8_PRESETS as preset (preset.value)}
+              <button
+                type="button"
+                class="preset-btn"
+                class:active={initialVal === preset.value}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() => commitInput8Value(selectedComp, preset.value)}
+              >
+                {preset.label}
+              </button>
+            {/each}
+          </div>
+
+          <div class="info-box">
+            <div class="mono-val">
+              Live Output: {formatByteValue(liveVal, 'dec', false)} |{' '}
+              {formatByteValue(liveVal, 'hex', false)} | {formatByteValue(liveVal, 'bin', false)}
+            </div>
+            <div class="muted-note">
+              Click &#9650;/&#9660; on canvas to step live (no Undo); Reset restores Initial Value.
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'io_scope_8'}
+          {@const activeRadix = selectedComp.params.radix ?? 'dec'}
+          {@const isSigned = selectedComp.params.signed === true}
+          {@const liveVal = readBitGroup(pinStates, SCOPE8_PIN_NAMES)}
+          <span class="field-label">Display Radix</span>
+          <div class="segmented">
+            {#each RADIX_OPTIONS as opt (opt.value)}
+              <button
+                type="button"
+                class="seg-btn"
+                class:active={activeRadix === opt.value}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() =>
+                  workspace.updateComponentProps(selectedComp.id, { params: { radix: opt.value } })}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+
+          <span class="field-label">Decimal Sign</span>
+          <div class="segmented">
+            <button
+              type="button"
+              class="seg-btn"
+              class:active={!isSigned}
+              disabled={workspace.activePeekIc !== null || activeRadix !== 'dec'}
+              onclick={() =>
+                workspace.updateComponentProps(selectedComp.id, { params: { signed: false } })}
+            >
+              Unsigned (0..255)
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              class:active={isSigned}
+              disabled={workspace.activePeekIc !== null || activeRadix !== 'dec'}
+              onclick={() =>
+                workspace.updateComponentProps(selectedComp.id, { params: { signed: true } })}
+            >
+              Signed (-128..127)
+            </button>
+          </div>
+          {#if activeRadix !== 'dec'}
+            <p class="muted-note">Sign mode applies when Display Radix is DEC.</p>
+          {/if}
+
+          <div class="info-box">
+            <div class="section-title">LIVE DECODED READOUT (SAB)</div>
+            <div class="mono-val">
+              BIN: {formatByteValue(liveVal, 'bin', false)} | DEC:{' '}
+              {formatByteValue(liveVal, 'dec', false)} (Signed:{' '}
+              {formatByteValue(liveVal, 'dec', true)}) | HEX: {formatByteValue(liveVal, 'hex', false)}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'io_7seg'}
+          {@const activeColor = selectedComp.params.color ?? 'red'}
+          {@const isActiveLow = selectedComp.params.activeLow === true}
+          <span class="field-label">Segment Color (COMP-019)</span>
+          <div class="swatch-grid">
+            {#each LED_COLORS as color (color)}
+              <button
+                type="button"
+                class="swatch-btn"
+                class:active={activeColor === color}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() =>
+                  workspace.updateComponentProps(selectedComp.id, { params: { color } })}
+              >
+                <span class="swatch-dot" style:background-color={LED_COLOR_TOKENS[color].lit}></span>
+                <span class="swatch-name">{color}</span>
+              </button>
+            {/each}
+          </div>
+
+          <span class="field-label">Input Polarity</span>
+          <div class="segmented">
+            <button
+              type="button"
+              class="seg-btn"
+              class:active={!isActiveLow}
+              disabled={workspace.activePeekIc !== null}
+              onclick={() =>
+                workspace.updateComponentProps(selectedComp.id, { params: { activeLow: false } })}
+            >
+              Active High (1=On)
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              class:active={isActiveLow}
+              disabled={workspace.activePeekIc !== null}
+              onclick={() =>
+                workspace.updateComponentProps(selectedComp.id, { params: { activeLow: true } })}
+            >
+              Active Low (0=On)
+            </button>
+          </div>
+          <p class="muted-note">Direct mapping: pins a..g + dp (no built-in BCD decoder).</p>
+        {:else if selectedComp.typeId === 'io_color_led'}
+          {@const rawByte = readBitGroup(pinStates, COLOR_LED_PIN_NAMES)}
+          {@const rgb = rgb332ToRgb(rawByte)}
+          {@const previewHex = rawByte === 0 ? '#1E2430' : formatRgbHex(rgb.r, rgb.g, rgb.b)}
+          <div class="info-box">
+            <div class="color-led-preview-row">
+              <span
+                class="color-led-swatch"
+                style:background-color={previewHex}
+                aria-label={`Color LED preview ${previewHex}`}
+              ></span>
+              <div class="mono-val">
+                RGB332: {formatByteValue(rawByte, 'hex', false)} &rarr; {previewHex}
+              </div>
+            </div>
+            <div class="mono-val">
+              Channels: R={rgb.r}, G={rgb.g}, B={rgb.b}
+            </div>
+            <div class="muted-note">
+              R[7:5]=r2..r0 | G[4:2]=g2..g0 | B[1:0]=b1..b0 (0x00 unlit)
+            </div>
+          </div>
+        {:else if isFlipFlopType(selectedComp.typeId)}
+          {@const ffRule = FF_RULES[selectedComp.typeId]}
+          <div class="info-box">
+            <div>{ffRule?.name}</div>
+            <div class="muted-note">{ffRule?.summary}</div>
+            <div class="mono-val">
+              Live State: Q={pinStates.q ?? 0} | Q&#772;={pinStates.q_bar ?? 1}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'seq_latch_8'}
+          {@const qByte = readBitGroup(pinStates, Q_BYTE_PIN_NAMES)}
+          {@const dByte = readBitGroup(pinStates, LATCH_D_PIN_NAMES)}
+          <div class="info-box">
+            <div>8-Bit Level-Sensitive D-Latch (<code>COMP-015</code>)</div>
+            <div class="muted-note">
+              EN=1 transparent (Q=D, 1 tick); EN=0 holds Q. Reset: Q=0x00.
+            </div>
+            <div class="mono-val">
+              Q: {formatByteValue(qByte, 'hex', false)} ({qByte}) | D:{' '}
+              {formatByteValue(dByte, 'hex', false)} | EN={pinStates.en ?? 0}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'seq_counter_8'}
+          {@const qByte = readBitGroup(pinStates, Q_BYTE_PIN_NAMES)}
+          <div class="info-box">
+            <div>8-Bit Binary Counter (<code>COMP-016</code>)</div>
+            <div class="muted-note">
+              Active-high RST=1 clears Q=0x00; rising CLK (0→1) with RST=0 increments (Q+1)&amp;0xFF.
+            </div>
+            <div class="mono-val">
+              Count: {formatByteValue(qByte, 'hex', false)} ({qByte}) | RST={pinStates.rst ?? 0}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'arith_adder_8'}
+          {@const aByte = readBitGroup(pinStates, ADDER_A_PIN_NAMES)}
+          {@const bByte = readBitGroup(pinStates, ADDER_B_PIN_NAMES)}
+          {@const sumByte = readBitGroup(pinStates, ADDER_SUM_PIN_NAMES)}
+          {@const cin = pinStates.cin ?? 0}
+          {@const cout = pinStates.cout ?? 0}
+          <div class="info-box">
+            <div>8-Bit Combinational Adder (<code>COMP-017</code>)</div>
+            <div class="muted-note">Computes &#123;Cout, Sum[7:0]&#125; = A + B + Cin (1 tick).</div>
+            <div class="mono-val">
+              A={aByte} + B={bByte} + Cin={cin} &rarr; Sum={sumByte} (
+              {formatByteValue(sumByte, 'hex', false)}), Cout={cout}
+            </div>
           </div>
         {:else if selectedComp.typeId === 'port_input' || selectedComp.typeId === 'port_output'}
           <div class="info-box">
@@ -777,6 +1143,55 @@ function handleInputEnter(event: KeyboardEvent): void {
     height: 12px;
     border-radius: 50%;
     border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+
+  .stepper-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .stepper-row .text-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .stepper-btn {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-default);
+    background: var(--bg-ctrl);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .stepper-btn:hover:not(:disabled) {
+    background: var(--bg-ctrl-hover);
+    border-color: var(--border-strong);
+  }
+
+  .stepper-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .color-led-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .color-led-swatch {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    flex-shrink: 0;
   }
 
   .pins-table {

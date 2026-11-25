@@ -14,6 +14,7 @@ import {
   type CustomComponentTypeId,
   type CustomIcRegistry,
   DeleteComponentsCommand,
+  type DisplayRadix,
   type DuplicateComponentsCommand,
   type ExtractedPort,
   type FlattenedNetlist,
@@ -58,6 +59,7 @@ import {
   getDefaultParams,
   getMaxComponentId,
   isCustomComponentTypeId,
+  isLogicLevel,
   normalizeCustomIcTypeId,
   planWireSplitCommit,
   pointsToWireSegments,
@@ -429,6 +431,7 @@ export interface WorkspaceLogic {
   getComponentPinStates(componentId: ComponentId): Readonly<Record<string, LogicLevel>>;
   getLedVisualState(comp: PlacedComponent): LedVisualState;
   getPendingSwitchLevel(componentId: ComponentId): LogicLevel | undefined;
+  getPendingByteInput(componentId: ComponentId): number | undefined;
   isButtonHeld(componentId: ComponentId): boolean;
   registerFrameHook(callback: () => void): () => void;
   registerFitHandler(handler: () => void): () => void;
@@ -495,6 +498,8 @@ export interface WorkspaceLogic {
   releaseButton(componentId: ComponentId): void;
   releaseAllButtons(): void;
   toggleSwitch(componentId: ComponentId): void;
+  pokeByteInput(componentId: ComponentId, value: number): void;
+  stepByteInput(componentId: ComponentId, delta: 1 | -1): void;
 
   // Persistence & Modals
   saveActiveProject(overrideBackend?: StorageBackend): Promise<boolean>;
@@ -613,14 +618,33 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   let scratchNodeStates = new Uint8Array(64);
   let targetHz = 1;
   const heldButtons = new Set<ComponentId>();
-  interface PendingSwitchTarget {
-    readonly level: LogicLevel;
+  interface PendingPokeMeta {
     readonly seqAtPoke: number;
     readonly arenaGenAtPoke?: number;
     readonly writeIdxAtPoke?: number;
     readonly hadPendingOverflow?: boolean;
   }
+  interface PendingSwitchTarget extends PendingPokeMeta {
+    readonly level: LogicLevel;
+  }
+  interface PendingByteTarget extends PendingPokeMeta {
+    readonly value: number;
+  }
   const pendingSwitchTargets = new Map<ComponentId, PendingSwitchTarget>();
+  const pendingByteTargets = new Map<ComponentId, PendingByteTarget>();
+  const preSyncButtonPokes = new Map<ComponentId, LogicLevel>();
+  const preSyncSwitchPokes = new Map<ComponentId, LogicLevel>();
+  const preSyncBytePokes = new Map<ComponentId, number>();
+  const actuatedInputIds = new Set<ComponentId>();
+  interface CompiledComponentSnapshot {
+    readonly typeId: ComponentTypeId;
+    readonly defaultValue?: number;
+    readonly defaultState?: LogicLevel;
+  }
+  let lastCompiledComponentSnapshot = new Map<ComponentId, CompiledComponentSnapshot>();
+  let syncedComponentEntries = new Map<ComponentId, CompiledComponentSnapshot>();
+  let syncedComponentNodes = new Map<ComponentId, Readonly<Record<string, NodeId>>>();
+  let pendingLoadNetlistCount = 0;
   let workerError: SimulationClientErrorInfo | null = null;
   let statusNotice: StatusNotice | null = null;
   let statusNoticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -744,13 +768,205 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   };
 
   const releaseRemovedHeldButtons = (nextProject: ProjectDocument): void => {
-    if (heldButtons.size === 0) return;
+    if (heldButtons.size === 0 && preSyncButtonPokes.size === 0) return;
     const nextIds = new Set(nextProject.schematic.components.map((c) => c.id));
     for (const id of [...heldButtons]) {
       if (!nextIds.has(id)) {
         heldButtons.delete(id);
+        preSyncButtonPokes.delete(id);
         if (simClient.mode !== 'uninitialized') {
           simClient.pokeInput(id, 'button', 0);
+        }
+      }
+    }
+    for (const id of [...preSyncButtonPokes.keys()]) {
+      if (!nextIds.has(id)) {
+        preSyncButtonPokes.delete(id);
+      }
+    }
+  };
+
+  const VALID_LED_COLORS: ReadonlySet<string> = new Set<LedColor>([
+    'red',
+    'green',
+    'yellow',
+    'blue',
+  ]);
+  const VALID_DISPLAY_RADICES: ReadonlySet<string> = new Set(['bin', 'dec', 'hex']);
+
+  const buildComponentSnapshot = (
+    schematic: SchematicDocument,
+  ): Map<ComponentId, CompiledComponentSnapshot> => {
+    const map = new Map<ComponentId, CompiledComponentSnapshot>();
+    for (const c of schematic.components) {
+      if (c.typeId === 'io_input_8') {
+        map.set(c.id, {
+          typeId: c.typeId,
+          defaultValue: (c.params.value ?? 0) & 0xff,
+        });
+      } else if (c.typeId === 'io_switch') {
+        map.set(c.id, {
+          typeId: c.typeId,
+          defaultState: c.params.defaultState ?? 0,
+        });
+      } else {
+        map.set(c.id, { typeId: c.typeId });
+      }
+    }
+    return map;
+  };
+
+  const reconcilePendingTargetsForSchematicChange = (mode: LoadNetlistMode): void => {
+    const nextSnapshot = buildComponentSnapshot(activeProject.schematic);
+    if (mode === 'coldReset') {
+      pendingSwitchTargets.clear();
+      pendingByteTargets.clear();
+      preSyncButtonPokes.clear();
+      preSyncSwitchPokes.clear();
+      preSyncBytePokes.clear();
+      actuatedInputIds.clear();
+      lastCompiledComponentSnapshot = nextSnapshot;
+      return;
+    }
+
+    const touchedIds = new Set<ComponentId>([
+      ...pendingSwitchTargets.keys(),
+      ...pendingByteTargets.keys(),
+      ...preSyncButtonPokes.keys(),
+      ...preSyncSwitchPokes.keys(),
+      ...preSyncBytePokes.keys(),
+      ...actuatedInputIds.keys(),
+      ...syncedComponentEntries.keys(),
+      ...syncedComponentNodes.keys(),
+    ]);
+
+    for (const id of touchedIds) {
+      const next = nextSnapshot.get(id);
+      const prev = lastCompiledComponentSnapshot.get(id);
+      if (next === undefined || (prev !== undefined && prev.typeId !== next.typeId)) {
+        pendingSwitchTargets.delete(id);
+        pendingByteTargets.delete(id);
+        preSyncButtonPokes.delete(id);
+        preSyncSwitchPokes.delete(id);
+        preSyncBytePokes.delete(id);
+        actuatedInputIds.delete(id);
+        syncedComponentEntries.delete(id);
+        syncedComponentNodes.delete(id);
+        continue;
+      }
+      if (
+        next.typeId === 'io_input_8' &&
+        prev !== undefined &&
+        next.defaultValue !== prev.defaultValue
+      ) {
+        pendingByteTargets.delete(id);
+        preSyncBytePokes.delete(id);
+        syncedComponentEntries.delete(id);
+        syncedComponentNodes.delete(id);
+      }
+      if (
+        next.typeId === 'io_switch' &&
+        prev !== undefined &&
+        next.defaultState !== prev.defaultState &&
+        !actuatedInputIds.has(id)
+      ) {
+        pendingSwitchTargets.delete(id);
+        preSyncSwitchPokes.delete(id);
+        if (telemetry.tick === 0n) {
+          syncedComponentEntries.delete(id);
+          syncedComponentNodes.delete(id);
+        }
+      }
+    }
+
+    lastCompiledComponentSnapshot = nextSnapshot;
+  };
+
+  const replayPreSyncPokes = async (capturedEpoch: number): Promise<void> => {
+    if (disposed || sessionEpoch !== capturedEpoch || simClient.mode === 'uninitialized') {
+      return;
+    }
+    if (
+      preSyncButtonPokes.size === 0 &&
+      preSyncSwitchPokes.size === 0 &&
+      preSyncBytePokes.size === 0
+    ) {
+      return;
+    }
+    const existingIds = new Set(activeProject.schematic.components.map((c) => c.id));
+    const buttonEntries = [...preSyncButtonPokes.entries()];
+    const switchEntries = [...preSyncSwitchPokes.entries()];
+    const byteEntries = [...preSyncBytePokes.entries()];
+    preSyncButtonPokes.clear();
+    preSyncSwitchPokes.clear();
+    preSyncBytePokes.clear();
+
+    let replayedAny = false;
+    for (const [compId, level] of buttonEntries) {
+      if (!existingIds.has(compId)) continue;
+      replayedAny = true;
+      simClient.pokeInput(compId, 'button', level);
+    }
+    for (const [compId, level] of switchEntries) {
+      if (!existingIds.has(compId)) continue;
+      replayedAny = true;
+      const prePokeSeq = simClient.readTelemetry().framePublishSeq;
+      simClient.pokeInput(compId, 'switch', level);
+      const ringProgress =
+        typeof simClient.getInputRingProgress === 'function'
+          ? simClient.getInputRingProgress()
+          : null;
+      const seqAtPoke =
+        ringProgress !== null &&
+        ringProgress.readerArenaGeneration < ringProgress.producerArenaGeneration
+          ? 0
+          : prePokeSeq;
+      pendingSwitchTargets.set(compId, {
+        level,
+        seqAtPoke,
+        ...(ringProgress !== null
+          ? {
+              arenaGenAtPoke: ringProgress.producerArenaGeneration,
+              writeIdxAtPoke: ringProgress.producerWriteIdx,
+              hadPendingOverflow: ringProgress.pendingPokeCount > 0,
+            }
+          : {}),
+      });
+    }
+    for (const [compId, value] of byteEntries) {
+      if (!existingIds.has(compId)) continue;
+      replayedAny = true;
+      const prePokeSeq = simClient.readTelemetry().framePublishSeq;
+      simClient.pokeByteInput(compId, value);
+      const ringProgress =
+        typeof simClient.getInputRingProgress === 'function'
+          ? simClient.getInputRingProgress()
+          : null;
+      const seqAtPoke =
+        ringProgress !== null &&
+        ringProgress.readerArenaGeneration < ringProgress.producerArenaGeneration
+          ? 0
+          : prePokeSeq;
+      pendingByteTargets.set(compId, {
+        value,
+        seqAtPoke,
+        ...(ringProgress !== null
+          ? {
+              arenaGenAtPoke: ringProgress.producerArenaGeneration,
+              writeIdxAtPoke: ringProgress.producerWriteIdx,
+              hadPendingOverflow: ringProgress.pendingPokeCount > 0,
+            }
+          : {}),
+      });
+    }
+    if (replayedAny && simClient.mode === 'worker-sab') {
+      const currentStatus = simClient.readTelemetry().simStatus;
+      if (currentStatus === SIM_STATUS_PAUSED) {
+        await simClient.setRunState(false);
+      } else if (currentStatus === SIM_STATUS_RUNNING) {
+        await simClient.setRunState(false);
+        if (!disposed && sessionEpoch === capturedEpoch) {
+          await simClient.setRunState(true);
         }
       }
     }
@@ -758,6 +974,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
   const compileAndUpload = (mode: LoadNetlistMode): void => {
     clearStatusNotice(false);
+    reconcilePendingTargetsForSchematicChange(mode);
     netlistGeneration = netlistGeneration >= 0xffff_ffff ? 1 : netlistGeneration + 1;
     const result = compileSchematic(activeProject.schematic, {
       netlistGeneration,
@@ -768,9 +985,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     if (!result.ok) {
       compileDiagnostics = result.diagnostics;
-      if (mode === 'coldReset') {
-        pendingSwitchTargets.clear();
-      }
       notify();
       if (mode === 'coldReset' && simClient.mode !== 'uninitialized') {
         const emptyNetlist: FlattenedNetlist = {
@@ -779,8 +993,24 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           nodeCount: 0,
           components: [],
         };
+        const capturedEpoch = sessionEpoch;
+        pendingLoadNetlistCount += 1;
         void enqueueWorkerTask(async () => {
-          await simClient.loadNetlist(emptyNetlist, 'coldReset');
+          try {
+            await simClient.loadNetlist(emptyNetlist, 'coldReset');
+            if (!disposed && sessionEpoch === capturedEpoch) {
+              pendingLoadNetlistCount = Math.max(0, pendingLoadNetlistCount - 1);
+              if (pendingLoadNetlistCount === 0) {
+                syncedComponentEntries = new Map();
+                syncedComponentNodes = new Map();
+              }
+            }
+          } catch (err) {
+            if (!disposed && sessionEpoch === capturedEpoch) {
+              pendingLoadNetlistCount = Math.max(0, pendingLoadNetlistCount - 1);
+            }
+            throw err;
+          }
         });
       }
       return;
@@ -793,15 +1023,40 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     lastValidJunctionPoints = result.junctionPoints;
     lastValidPorts = result.ports;
     lastValidPrimitiveCount = result.primitiveCount;
-    if (mode === 'coldReset') {
-      pendingSwitchTargets.clear();
-    }
     notify();
 
     if (simClient.mode !== 'uninitialized') {
       const compiledNetlist = result.netlist;
+      const compiledNodes = result.componentNodes;
+      const compiledSnapshot = buildComponentSnapshot(activeProject.schematic);
+      const capturedEpoch = sessionEpoch;
+      pendingLoadNetlistCount += 1;
       void enqueueWorkerTask(async () => {
-        await simClient.loadNetlist(compiledNetlist, mode);
+        try {
+          await simClient.loadNetlist(compiledNetlist, mode);
+          if (!disposed && sessionEpoch === capturedEpoch) {
+            pendingLoadNetlistCount = Math.max(0, pendingLoadNetlistCount - 1);
+            if (pendingLoadNetlistCount === 0) {
+              syncedComponentEntries = compiledSnapshot;
+              syncedComponentNodes = new Map(compiledNodes);
+              await replayPreSyncPokes(capturedEpoch);
+            } else {
+              const nextSyncedNodes = new Map<ComponentId, Readonly<Record<string, NodeId>>>();
+              for (const id of syncedComponentEntries.keys()) {
+                const nodeMap = compiledNodes.get(id);
+                if (nodeMap !== undefined) {
+                  nextSyncedNodes.set(id, nodeMap);
+                }
+              }
+              syncedComponentNodes = nextSyncedNodes;
+            }
+          }
+        } catch (err) {
+          if (!disposed && sessionEpoch === capturedEpoch) {
+            pendingLoadNetlistCount = Math.max(0, pendingLoadNetlistCount - 1);
+          }
+          throw err;
+        }
       });
     }
   };
@@ -845,51 +1100,88 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       }
     }
 
-    // Clear any optimistic switch entries only after worker/mock consumes the poke and publishes
-    if (pendingSwitchTargets.size > 0) {
+    // Clear any optimistic switch/byte entries only after worker/mock consumes the poke and publishes
+    if (pendingSwitchTargets.size > 0 || pendingByteTargets.size > 0) {
       const ringProgress =
         typeof simClient.getInputRingProgress === 'function'
           ? simClient.getInputRingProgress()
           : null;
-      for (const [compId, entry] of [...pendingSwitchTargets.entries()]) {
-        if (
-          ringProgress !== null &&
-          entry.arenaGenAtPoke !== undefined &&
-          entry.writeIdxAtPoke !== undefined
-        ) {
-          if (ringProgress.readerArenaGeneration > entry.arenaGenAtPoke) {
-            pendingSwitchTargets.delete(compId);
-          } else if (ringProgress.readerArenaGeneration === entry.arenaGenAtPoke) {
-            if (entry.hadPendingOverflow === true) {
-              if (ringProgress.pendingPokeCount === 0) {
-                if (
-                  ((ringProgress.consumerReadIdx - ringProgress.producerWriteIdx) | 0) >= 0 &&
-                  nextTel.framePublishSeq !== entry.seqAtPoke
-                ) {
-                  pendingSwitchTargets.delete(compId);
-                } else {
-                  pendingSwitchTargets.set(compId, {
-                    level: entry.level,
-                    seqAtPoke: nextTel.framePublishSeq,
-                    arenaGenAtPoke: entry.arenaGenAtPoke,
-                    writeIdxAtPoke: ringProgress.producerWriteIdx,
-                    hadPendingOverflow: false,
-                  });
-                }
-              }
-            } else if (
-              ((ringProgress.consumerReadIdx - entry.writeIdxAtPoke) | 0) >= 0 &&
-              nextTel.framePublishSeq !== entry.seqAtPoke
-            ) {
-              pendingSwitchTargets.delete(compId);
-            }
+      const reconcilePending = <T extends PendingPokeMeta>(
+        targets: Map<ComponentId, T>,
+        preSyncMap: ReadonlyMap<ComponentId, unknown>,
+        withOverflowCleared: (entry: T, seqAtPoke: number, writeIdxAtPoke: number) => T,
+      ): void => {
+        for (const [compId, entry] of [...targets.entries()]) {
+          if (preSyncMap.has(compId)) {
+            continue;
           }
-        } else if (
-          simClient.mode !== 'uninitialized' &&
-          nextTel.framePublishSeq !== entry.seqAtPoke
-        ) {
-          pendingSwitchTargets.delete(compId);
+          if (
+            ringProgress !== null &&
+            entry.arenaGenAtPoke !== undefined &&
+            entry.writeIdxAtPoke !== undefined
+          ) {
+            if (ringProgress.readerArenaGeneration > entry.arenaGenAtPoke) {
+              targets.delete(compId);
+            } else if (ringProgress.readerArenaGeneration === entry.arenaGenAtPoke) {
+              if (entry.hadPendingOverflow === true) {
+                if (ringProgress.pendingPokeCount === 0) {
+                  if (
+                    ((ringProgress.consumerReadIdx - ringProgress.producerWriteIdx) | 0) >= 0 &&
+                    nextTel.framePublishSeq !== entry.seqAtPoke
+                  ) {
+                    targets.delete(compId);
+                  } else {
+                    targets.set(
+                      compId,
+                      withOverflowCleared(
+                        entry,
+                        nextTel.framePublishSeq,
+                        ringProgress.producerWriteIdx,
+                      ),
+                    );
+                  }
+                }
+              } else if (
+                ((ringProgress.consumerReadIdx - entry.writeIdxAtPoke) | 0) >= 0 &&
+                nextTel.framePublishSeq !== entry.seqAtPoke
+              ) {
+                targets.delete(compId);
+              }
+            }
+          } else if (
+            simClient.mode !== 'uninitialized' &&
+            nextTel.framePublishSeq !== entry.seqAtPoke
+          ) {
+            targets.delete(compId);
+          }
         }
+      };
+
+      if (pendingSwitchTargets.size > 0) {
+        reconcilePending(
+          pendingSwitchTargets,
+          preSyncSwitchPokes,
+          (entry, seqAtPoke, writeIdxAtPoke) => ({
+            level: entry.level,
+            seqAtPoke,
+            ...(entry.arenaGenAtPoke !== undefined ? { arenaGenAtPoke: entry.arenaGenAtPoke } : {}),
+            writeIdxAtPoke,
+            hadPendingOverflow: false,
+          }),
+        );
+      }
+      if (pendingByteTargets.size > 0) {
+        reconcilePending(
+          pendingByteTargets,
+          preSyncBytePokes,
+          (entry, seqAtPoke, writeIdxAtPoke) => ({
+            value: entry.value,
+            seqAtPoke,
+            ...(entry.arenaGenAtPoke !== undefined ? { arenaGenAtPoke: entry.arenaGenAtPoke } : {}),
+            writeIdxAtPoke,
+            hadPendingOverflow: false,
+          }),
+        );
       }
     }
 
@@ -946,8 +1238,17 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   ): void => {
     sessionEpoch += 1;
     clearStatusNotice(false);
+    pendingLoadNetlistCount = 0;
     releaseAllButtons();
     pendingSwitchTargets.clear();
+    pendingByteTargets.clear();
+    preSyncButtonPokes.clear();
+    preSyncSwitchPokes.clear();
+    preSyncBytePokes.clear();
+    actuatedInputIds.clear();
+    syncedComponentEntries = new Map();
+    syncedComponentNodes = new Map();
+    lastCompiledComponentSnapshot = new Map();
     commandHistory.clear();
     internedPaths.clear();
     activeProject = toPlainProjectDocument(project);
@@ -1069,7 +1370,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     for (const id of [...heldButtons]) {
       heldButtons.delete(id);
       if (simClient.mode !== 'uninitialized') {
-        simClient.pokeInput(id, 'button', 0);
+        if (pendingLoadNetlistCount > 0) {
+          preSyncButtonPokes.set(id, 0);
+        } else {
+          simClient.pokeInput(id, 'button', 0);
+        }
       }
     }
     if (!disposed) {
@@ -1279,12 +1584,78 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       return {};
     }
     const result: Record<string, LogicLevel> = {};
-    for (const [pinName, nodeId] of Object.entries(nodes)) {
-      result[pinName] = getNodeLogicLevel(nodeId);
+    if (pendingLoadNetlistCount > 0 && simClient.mode !== 'uninitialized') {
+      const comp = activeProject.schematic.components.find((c) => c.id === componentId);
+      const syncedEntry = syncedComponentEntries.get(componentId);
+      const syncedNodes = syncedComponentNodes.get(componentId);
+      for (const pinName of Object.keys(nodes)) {
+        const syncedNodeId = syncedNodes?.[pinName];
+        result[pinName] =
+          syncedEntry !== undefined &&
+          comp !== undefined &&
+          syncedEntry.typeId === comp.typeId &&
+          syncedNodeId !== undefined
+            ? getNodeLogicLevel(syncedNodeId)
+            : 0;
+      }
+      if (comp !== undefined) {
+        if (comp.typeId === 'io_button' && 'out' in result) {
+          result.out = heldButtons.has(componentId) ? 1 : 0;
+        } else if (
+          comp.typeId === 'io_switch' &&
+          'out' in result &&
+          (syncedEntry === undefined ||
+            syncedEntry.typeId !== 'io_switch' ||
+            (!actuatedInputIds.has(componentId) &&
+              telemetry.tick === 0n &&
+              (comp.params.defaultState ?? 0) !== syncedEntry.defaultState))
+        ) {
+          result.out = comp.params.defaultState ?? 0;
+        } else if (comp.typeId === 'io_input_8') {
+          const defaultVal = (comp.params.value ?? 0) & 0xff;
+          if (
+            syncedEntry === undefined ||
+            syncedEntry.typeId !== 'io_input_8' ||
+            defaultVal !== syncedEntry.defaultValue ||
+            (!actuatedInputIds.has(componentId) && telemetry.tick === 0n)
+          ) {
+            for (let i = 0; i < 8; i++) {
+              const pinName = `out${i}`;
+              if (pinName in result) {
+                result[pinName] = ((defaultVal >>> i) & 1) === 1 ? 1 : 0;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      for (const [pinName, nodeId] of Object.entries(nodes)) {
+        result[pinName] = getNodeLogicLevel(nodeId);
+      }
     }
+    const preSyncSwitch = preSyncSwitchPokes.get(componentId);
     const pendingSwitch = pendingSwitchTargets.get(componentId);
     if (pendingSwitch !== undefined && 'out' in result) {
       result.out = pendingSwitch.level;
+    } else if (preSyncSwitch !== undefined && 'out' in result) {
+      result.out = preSyncSwitch;
+    }
+    const preSyncByte = preSyncBytePokes.get(componentId);
+    const pendingByte = pendingByteTargets.get(componentId);
+    if (pendingByte !== undefined) {
+      for (let i = 0; i < 8; i++) {
+        const pinName = `out${i}`;
+        if (pinName in result) {
+          result[pinName] = ((pendingByte.value >>> i) & 1) === 1 ? 1 : 0;
+        }
+      }
+    } else if (preSyncByte !== undefined) {
+      for (let i = 0; i < 8; i++) {
+        const pinName = `out${i}`;
+        if (pinName in result) {
+          result[pinName] = ((preSyncByte >>> i) & 1) === 1 ? 1 : 0;
+        }
+      }
     }
     return result;
   };
@@ -1568,6 +1939,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     getPendingSwitchLevel(componentId: ComponentId): LogicLevel | undefined {
       return pendingSwitchTargets.get(componentId)?.level;
     },
+    getPendingByteInput(componentId: ComponentId): number | undefined {
+      return pendingByteTargets.get(componentId)?.value;
+    },
     isButtonHeld(componentId: ComponentId): boolean {
       return heldButtons.has(componentId);
     },
@@ -1734,13 +2108,92 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     updateComponentProps(componentId, patch) {
       if (disposed || peekIcStack.length > 0) return;
-      if (patch.params?.halfPeriodTicks !== undefined) {
-        const ticks = patch.params.halfPeriodTicks;
-        if (!Number.isSafeInteger(ticks) || ticks < 1) {
+      if (
+        patch.rotation !== undefined &&
+        patch.rotation !== 0 &&
+        patch.rotation !== 90 &&
+        patch.rotation !== 180 &&
+        patch.rotation !== 270
+      ) {
+        return;
+      }
+      if (patch.label !== undefined && typeof patch.label !== 'string') {
+        return;
+      }
+      let nextPatch: ComponentPropsPatch = patch;
+      if (patch.params !== undefined) {
+        if (
+          typeof patch.params !== 'object' ||
+          patch.params === null ||
+          Array.isArray(patch.params)
+        ) {
           return;
         }
+        const rawParams = patch.params;
+        const cleanParams: {
+          defaultState?: LogicLevel;
+          halfPeriodTicks?: number;
+          color?: LedColor;
+          value?: number;
+          radix?: DisplayRadix;
+          signed?: boolean;
+          activeLow?: boolean;
+        } = {};
+        if (rawParams.defaultState !== undefined) {
+          if (!isLogicLevel(rawParams.defaultState)) {
+            return;
+          }
+          cleanParams.defaultState = rawParams.defaultState === 0 ? 0 : 1;
+        }
+        if (rawParams.halfPeriodTicks !== undefined) {
+          const ticks = rawParams.halfPeriodTicks;
+          if (typeof ticks !== 'number' || !Number.isSafeInteger(ticks) || ticks < 1) {
+            return;
+          }
+          cleanParams.halfPeriodTicks = ticks;
+        }
+        if (rawParams.color !== undefined) {
+          if (typeof rawParams.color !== 'string' || !VALID_LED_COLORS.has(rawParams.color)) {
+            return;
+          }
+          cleanParams.color = rawParams.color;
+        }
+        if (rawParams.value !== undefined) {
+          const val = rawParams.value;
+          if (typeof val !== 'number' || !Number.isSafeInteger(val) || val < 0 || val > 255) {
+            return;
+          }
+          cleanParams.value = val === 0 ? 0 : val;
+        }
+        if (rawParams.radix !== undefined) {
+          if (typeof rawParams.radix !== 'string' || !VALID_DISPLAY_RADICES.has(rawParams.radix)) {
+            return;
+          }
+          cleanParams.radix = rawParams.radix;
+        }
+        if (rawParams.signed !== undefined) {
+          if (typeof rawParams.signed !== 'boolean') {
+            return;
+          }
+          cleanParams.signed = rawParams.signed;
+        }
+        if (rawParams.activeLow !== undefined) {
+          if (typeof rawParams.activeLow !== 'boolean') {
+            return;
+          }
+          cleanParams.activeLow = rawParams.activeLow;
+        }
+        nextPatch = {
+          ...(patch.label !== undefined ? { label: patch.label } : {}),
+          ...(patch.rotation !== undefined ? { rotation: patch.rotation } : {}),
+          params: cleanParams,
+        };
       }
-      executeCommand(new UpdateComponentPropsCommand(componentId, patch));
+      if (nextPatch.params?.value !== undefined) {
+        pendingByteTargets.delete(componentId);
+        preSyncBytePokes.delete(componentId);
+      }
+      executeCommand(new UpdateComponentPropsCommand(componentId, nextPatch));
     },
 
     addWires(wires) {
@@ -1993,7 +2446,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         return { stepOutcome: 'no_clocks', ticksAdvanced: 0n };
       }
       const capturedEpoch = sessionEpoch;
-      let result: StepClockEdgeResult = { stepOutcome: 'no_clocks', ticksAdvanced: 0n };
+      let result: StepClockEdgeResult = {
+        stepOutcome: 'no_clocks',
+        ticksAdvanced: 0n,
+      };
       await enqueueWorkerTask(async () => {
         result = await simClient.stepClockEdge(maxActiveTicksBudget);
         if (disposed || sessionEpoch !== capturedEpoch) {
@@ -2027,6 +2483,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           await simClient.setRunState(false);
         }
         pendingSwitchTargets.clear();
+        pendingByteTargets.clear();
+        preSyncButtonPokes.clear();
+        preSyncSwitchPokes.clear();
+        preSyncBytePokes.clear();
+        actuatedInputIds.clear();
         await simClient.reset();
       });
     },
@@ -2047,7 +2508,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       if (disposed || peekIcStack.length > 0 || heldButtons.has(componentId)) return;
       heldButtons.add(componentId);
       if (simClient.mode !== 'uninitialized') {
-        simClient.pokeInput(componentId, 'button', 1);
+        if (pendingLoadNetlistCount > 0) {
+          preSyncButtonPokes.set(componentId, 1);
+        } else {
+          simClient.pokeInput(componentId, 'button', 1);
+        }
       }
       pollTelemetryNow();
       notify();
@@ -2057,7 +2522,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       if (!heldButtons.has(componentId)) return;
       heldButtons.delete(componentId);
       if (simClient.mode !== 'uninitialized') {
-        simClient.pokeInput(componentId, 'button', 0);
+        if (pendingLoadNetlistCount > 0) {
+          preSyncButtonPokes.set(componentId, 0);
+        } else {
+          simClient.pokeInput(componentId, 'button', 0);
+        }
       }
       if (!disposed) {
         pollTelemetryNow();
@@ -2070,14 +2539,21 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     toggleSwitch(componentId) {
       if (disposed || peekIcStack.length > 0) return;
       const comp = activeProject.schematic.components.find((c) => c.id === componentId);
-      const pinLevel = getComponentPinStates(componentId).out;
       const currentLevel: LogicLevel =
-        pinLevel !== undefined ? pinLevel : (comp?.params.defaultState ?? 0);
+        simClient.mode === 'uninitialized'
+          ? (pendingSwitchTargets.get(componentId)?.level ?? comp?.params.defaultState ?? 0)
+          : (getComponentPinStates(componentId).out ?? comp?.params.defaultState ?? 0);
       const nextLevel: LogicLevel = currentLevel === 1 ? 0 : 1;
 
+      actuatedInputIds.add(componentId);
       const prePokeSeq = simClient.readTelemetry().framePublishSeq;
+      const deferPreSyncPoke = simClient.mode !== 'uninitialized' && pendingLoadNetlistCount > 0;
       if (simClient.mode !== 'uninitialized') {
-        simClient.pokeInput(componentId, 'switch', nextLevel);
+        if (deferPreSyncPoke) {
+          preSyncSwitchPokes.set(componentId, nextLevel);
+        } else {
+          simClient.pokeInput(componentId, 'switch', nextLevel);
+        }
       }
       const ringProgress =
         typeof simClient.getInputRingProgress === 'function'
@@ -2101,6 +2577,72 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       });
       pollTelemetryNow();
       notify();
+    },
+
+    pokeByteInput(componentId, value) {
+      if (disposed || peekIcStack.length > 0) return;
+      if (!Number.isSafeInteger(value) || value < 0 || value > 255) {
+        return;
+      }
+      const normalizedValue = value === 0 ? 0 : value;
+      actuatedInputIds.add(componentId);
+      const prePokeSeq = simClient.readTelemetry().framePublishSeq;
+      const deferPreSyncPoke = simClient.mode !== 'uninitialized' && pendingLoadNetlistCount > 0;
+      if (simClient.mode !== 'uninitialized') {
+        if (deferPreSyncPoke) {
+          preSyncBytePokes.set(componentId, normalizedValue);
+        } else {
+          simClient.pokeByteInput(componentId, normalizedValue);
+        }
+      }
+      const ringProgress =
+        typeof simClient.getInputRingProgress === 'function'
+          ? simClient.getInputRingProgress()
+          : null;
+      const seqAtPoke =
+        ringProgress !== null &&
+        ringProgress.readerArenaGeneration < ringProgress.producerArenaGeneration
+          ? 0
+          : prePokeSeq;
+      pendingByteTargets.set(componentId, {
+        value: normalizedValue,
+        seqAtPoke,
+        ...(ringProgress !== null
+          ? {
+              arenaGenAtPoke: ringProgress.producerArenaGeneration,
+              writeIdxAtPoke: ringProgress.producerWriteIdx,
+              hadPendingOverflow: ringProgress.pendingPokeCount > 0,
+            }
+          : {}),
+      });
+      pollTelemetryNow();
+      notify();
+    },
+
+    stepByteInput(componentId, delta) {
+      if (disposed || peekIcStack.length > 0) return;
+      const pending =
+        pendingByteTargets.get(componentId)?.value ?? preSyncBytePokes.get(componentId);
+      let currentByte: number;
+      if (pending !== undefined) {
+        currentByte = pending;
+      } else {
+        const pinStates = getComponentPinStates(componentId);
+        if (simClient.mode !== 'uninitialized' && 'out0' in pinStates) {
+          let packed = 0;
+          for (let i = 0; i < 8; i++) {
+            if (pinStates[`out${i}`] === 1) {
+              packed |= 1 << i;
+            }
+          }
+          currentByte = packed;
+        } else {
+          const comp = activeProject.schematic.components.find((c) => c.id === componentId);
+          currentByte = (comp?.params.value ?? 0) & 0xff;
+        }
+      }
+      const nextByte = (currentByte + delta + 256) & 0xff;
+      logic.pokeByteInput(componentId, nextByte);
     },
 
     saveActiveProject,

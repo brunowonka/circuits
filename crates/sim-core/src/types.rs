@@ -138,6 +138,25 @@ impl LogicLevel {
     }
 }
 
+/// Validated 8-bit unsigned byte value (`0..=255`, `COMP-018`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct ByteValue(pub u8);
+
+impl ByteValue {
+    /// Zero byte (`0x00`).
+    pub const ZERO: Self = Self(0);
+
+    /// Extracts bit `pin` (`0..=7`, LSB-first) as `LogicLevel` (`Low` if `pin.0 >= 8`).
+    #[must_use]
+    pub const fn bit(self, pin: PinIndex) -> LogicLevel {
+        if pin.0 < 8 && ((self.0 >> pin.0) & 1) != 0 {
+            LogicLevel::High
+        } else {
+            LogicLevel::Low
+        }
+    }
+}
+
 /// Direction of a component pin slot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PinDirection {
@@ -168,15 +187,17 @@ impl fmt::Display for PinDirection {
 pub enum InputKind {
     ButtonSet = 1,
     SwitchSet = 2,
+    ByteSet = 3,
 }
 
 impl InputKind {
-    /// Decodes a wire `InputKind` byte (`1 = ButtonSet`, `2 = SwitchSet`).
+    /// Decodes a wire `InputKind` byte (`1 = ButtonSet`, `2 = SwitchSet`, `3 = ByteSet`).
     #[must_use]
     pub const fn from_u8(raw: u8) -> Option<Self> {
         match raw {
             1 => Some(Self::ButtonSet),
             2 => Some(Self::SwitchSet),
+            3 => Some(Self::ByteSet),
             _ => None,
         }
     }
@@ -187,8 +208,16 @@ impl InputKind {
         match self {
             Self::ButtonSet => 1,
             Self::SwitchSet => 2,
+            Self::ByteSet => 3,
         }
     }
+}
+
+/// Typed payload for `SimEngine::apply_input_poke` (`STYLE-RS-003`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InputPayload {
+    Bit(LogicLevel),
+    Byte(ByteValue),
 }
 
 /// Outcome of `SimEngine::step_clock_edge` (`IPC_PROTOCOL.md` §4.2).
@@ -226,7 +255,7 @@ pub enum PokeOutcome {
     Ignored,
 }
 
-/// Discriminant identifying each built-in component kind (`COMP-001`–`010`).
+/// Discriminant identifying each built-in component kind (`COMP-001`–`021`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ComponentKindId {
     GateNot,
@@ -235,10 +264,21 @@ pub enum ComponentKindId {
     GateOr,
     GateNor,
     GateXor,
+    FfD,
+    FfSr,
+    FfJk,
+    FfT,
+    SeqLatch8,
+    SeqCounter8,
+    ArithAdder8,
     IoButton,
     IoSwitch,
     IoClock,
+    IoInput8,
     IoLed,
+    Io7Seg,
+    IoColorLed,
+    IoScope8,
 }
 
 impl ComponentKindId {
@@ -252,15 +292,26 @@ impl ComponentKindId {
             "gate_or" => Some(Self::GateOr),
             "gate_nor" => Some(Self::GateNor),
             "gate_xor" => Some(Self::GateXor),
+            "ff_d" => Some(Self::FfD),
+            "ff_sr" => Some(Self::FfSr),
+            "ff_jk" => Some(Self::FfJk),
+            "ff_t" => Some(Self::FfT),
+            "seq_latch_8" => Some(Self::SeqLatch8),
+            "seq_counter_8" => Some(Self::SeqCounter8),
+            "arith_adder_8" => Some(Self::ArithAdder8),
             "io_button" => Some(Self::IoButton),
             "io_switch" => Some(Self::IoSwitch),
             "io_clock" => Some(Self::IoClock),
+            "io_input_8" => Some(Self::IoInput8),
             "io_led" => Some(Self::IoLed),
+            "io_7seg" => Some(Self::Io7Seg),
+            "io_color_led" => Some(Self::IoColorLed),
+            "io_scope_8" => Some(Self::IoScope8),
             _ => None,
         }
     }
 
-    /// Returns the canonical wire `typeId` string (`COMPONENTS.md` `COMP-001`–`010`).
+    /// Returns the canonical wire `typeId` string (`COMPONENTS.md` `COMP-001`–`021`).
     #[must_use]
     pub const fn as_type_id(self) -> &'static str {
         match self {
@@ -270,10 +321,21 @@ impl ComponentKindId {
             Self::GateOr => "gate_or",
             Self::GateNor => "gate_nor",
             Self::GateXor => "gate_xor",
+            Self::FfD => "ff_d",
+            Self::FfSr => "ff_sr",
+            Self::FfJk => "ff_jk",
+            Self::FfT => "ff_t",
+            Self::SeqLatch8 => "seq_latch_8",
+            Self::SeqCounter8 => "seq_counter_8",
+            Self::ArithAdder8 => "arith_adder_8",
             Self::IoButton => "io_button",
             Self::IoSwitch => "io_switch",
             Self::IoClock => "io_clock",
+            Self::IoInput8 => "io_input_8",
             Self::IoLed => "io_led",
+            Self::Io7Seg => "io_7seg",
+            Self::IoColorLed => "io_color_led",
+            Self::IoScope8 => "io_scope_8",
         }
     }
 
@@ -282,8 +344,19 @@ impl ComponentKindId {
     pub const fn input_arity(self) -> u8 {
         match self {
             Self::GateNot | Self::IoLed => 1,
-            Self::GateAnd | Self::GateNand | Self::GateOr | Self::GateNor | Self::GateXor => 2,
-            Self::IoButton | Self::IoSwitch | Self::IoClock => 0,
+            Self::GateAnd
+            | Self::GateNand
+            | Self::GateOr
+            | Self::GateNor
+            | Self::GateXor
+            | Self::FfD
+            | Self::FfT
+            | Self::SeqCounter8 => 2,
+            Self::FfSr | Self::FfJk => 3,
+            Self::Io7Seg | Self::IoColorLed | Self::IoScope8 => 8,
+            Self::SeqLatch8 => 9,
+            Self::ArithAdder8 => 17,
+            Self::IoButton | Self::IoSwitch | Self::IoClock | Self::IoInput8 => 0,
         }
     }
 
@@ -300,7 +373,10 @@ impl ComponentKindId {
             | Self::IoButton
             | Self::IoSwitch
             | Self::IoClock => 1,
-            Self::IoLed => 0,
+            Self::FfD | Self::FfSr | Self::FfJk | Self::FfT => 2,
+            Self::SeqLatch8 | Self::SeqCounter8 | Self::IoInput8 => 8,
+            Self::ArithAdder8 => 9,
+            Self::IoLed | Self::Io7Seg | Self::IoColorLed | Self::IoScope8 => 0,
         }
     }
 
@@ -312,7 +388,20 @@ impl ComponentKindId {
             Self::GateAnd | Self::GateNand | Self::GateOr | Self::GateNor | Self::GateXor => {
                 &["a", "b"]
             }
-            Self::IoButton | Self::IoSwitch | Self::IoClock => &[],
+            Self::FfD => &["d", "clk"],
+            Self::FfSr => &["s", "clk", "r"],
+            Self::FfJk => &["j", "clk", "k"],
+            Self::FfT => &["t", "clk"],
+            Self::SeqLatch8 => &["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "en"],
+            Self::SeqCounter8 => &["clk", "rst"],
+            Self::ArithAdder8 => &[
+                "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "b0", "b1", "b2", "b3", "b4", "b5",
+                "b6", "b7", "cin",
+            ],
+            Self::Io7Seg => &["a", "b", "c", "d", "e", "f", "g", "dp"],
+            Self::IoColorLed => &["b0", "b1", "g0", "g1", "g2", "r0", "r1", "r2"],
+            Self::IoScope8 => &["in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7"],
+            Self::IoButton | Self::IoSwitch | Self::IoClock | Self::IoInput8 => &[],
         }
     }
 
@@ -329,8 +418,50 @@ impl ComponentKindId {
             | Self::IoButton
             | Self::IoSwitch
             | Self::IoClock => &["out"],
-            Self::IoLed => &[],
+            Self::FfD | Self::FfSr | Self::FfJk | Self::FfT => &["q", "q_bar"],
+            Self::SeqLatch8 | Self::SeqCounter8 => {
+                &["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7"]
+            }
+            Self::ArithAdder8 => &[
+                "sum0", "sum1", "sum2", "sum3", "sum4", "sum5", "sum6", "sum7", "cout",
+            ],
+            Self::IoInput8 => &[
+                "out0", "out1", "out2", "out3", "out4", "out5", "out6", "out7",
+            ],
+            Self::IoLed | Self::Io7Seg | Self::IoColorLed | Self::IoScope8 => &[],
         }
+    }
+}
+
+/// Zero-allocation stack container holding up to 9 component output `NodeId`s in pin-index order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OutputNodes {
+    nodes: [NodeId; 9],
+    len: u8,
+}
+
+impl OutputNodes {
+    const EMPTY: Self = Self {
+        nodes: [NodeId(0); 9],
+        len: 0,
+    };
+
+    /// Returns the populated output `NodeId`s in pin-index order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[NodeId] {
+        self.nodes.get(..usize::from(self.len)).unwrap_or(&[])
+    }
+
+    /// Returns the number of output `NodeId`s (`0..=9`).
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    /// Returns `true` when this component has zero output pins.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
     }
 }
 
@@ -366,6 +497,49 @@ pub enum ComponentKind {
         b: NodeId,
         output: NodeId,
     },
+    FfD {
+        d: NodeId,
+        clk: NodeId,
+        q: NodeId,
+        q_bar: NodeId,
+    },
+    FfSr {
+        s: NodeId,
+        clk: NodeId,
+        r: NodeId,
+        q: NodeId,
+        q_bar: NodeId,
+    },
+    FfJk {
+        j: NodeId,
+        clk: NodeId,
+        k: NodeId,
+        q: NodeId,
+        q_bar: NodeId,
+    },
+    FfT {
+        t: NodeId,
+        clk: NodeId,
+        q: NodeId,
+        q_bar: NodeId,
+    },
+    SeqLatch8 {
+        d: [NodeId; 8],
+        en: NodeId,
+        q: [NodeId; 8],
+    },
+    SeqCounter8 {
+        clk: NodeId,
+        rst: NodeId,
+        q: [NodeId; 8],
+    },
+    ArithAdder8 {
+        a: [NodeId; 8],
+        b: [NodeId; 8],
+        cin: NodeId,
+        sum: [NodeId; 8],
+        cout: NodeId,
+    },
     IoButton {
         output: NodeId,
     },
@@ -377,8 +551,21 @@ pub enum ComponentKind {
         output: NodeId,
         half_period: HalfPeriodTicks,
     },
+    IoInput8 {
+        outputs: [NodeId; 8],
+        default_value: ByteValue,
+    },
     IoLed {
         input: NodeId,
+    },
+    Io7Seg {
+        segments: [NodeId; 8],
+    },
+    IoColorLed {
+        inputs: [NodeId; 8],
+    },
+    IoScope8 {
+        inputs: [NodeId; 8],
     },
 }
 
@@ -393,10 +580,21 @@ impl ComponentKind {
             Self::GateOr { .. } => ComponentKindId::GateOr,
             Self::GateNor { .. } => ComponentKindId::GateNor,
             Self::GateXor { .. } => ComponentKindId::GateXor,
+            Self::FfD { .. } => ComponentKindId::FfD,
+            Self::FfSr { .. } => ComponentKindId::FfSr,
+            Self::FfJk { .. } => ComponentKindId::FfJk,
+            Self::FfT { .. } => ComponentKindId::FfT,
+            Self::SeqLatch8 { .. } => ComponentKindId::SeqLatch8,
+            Self::SeqCounter8 { .. } => ComponentKindId::SeqCounter8,
+            Self::ArithAdder8 { .. } => ComponentKindId::ArithAdder8,
             Self::IoButton { .. } => ComponentKindId::IoButton,
             Self::IoSwitch { .. } => ComponentKindId::IoSwitch,
             Self::IoClock { .. } => ComponentKindId::IoClock,
+            Self::IoInput8 { .. } => ComponentKindId::IoInput8,
             Self::IoLed { .. } => ComponentKindId::IoLed,
+            Self::Io7Seg { .. } => ComponentKindId::Io7Seg,
+            Self::IoColorLed { .. } => ComponentKindId::IoColorLed,
+            Self::IoScope8 { .. } => ComponentKindId::IoScope8,
         }
     }
 
@@ -406,9 +604,8 @@ impl ComponentKind {
         self.kind_id().as_type_id()
     }
 
-    /// Returns the driven output `NodeId`, or `None` for observational sinks (`IoLed`).
-    #[must_use]
-    pub const fn output_node(self) -> Option<NodeId> {
+    /// Visits every driven output `NodeId` of this component in pin-index order without heap allocation.
+    pub fn for_each_output_node(self, mut visit: impl FnMut(NodeId)) {
         match self {
             Self::GateNot { output, .. }
             | Self::GateAnd { output, .. }
@@ -418,8 +615,88 @@ impl ComponentKind {
             | Self::GateXor { output, .. }
             | Self::IoButton { output }
             | Self::IoSwitch { output, .. }
-            | Self::IoClock { output, .. } => Some(output),
-            Self::IoLed { .. } => None,
+            | Self::IoClock { output, .. } => visit(output),
+            Self::FfD { q, q_bar, .. }
+            | Self::FfSr { q, q_bar, .. }
+            | Self::FfJk { q, q_bar, .. }
+            | Self::FfT { q, q_bar, .. } => {
+                visit(q);
+                visit(q_bar);
+            }
+            Self::SeqLatch8 { q: nodes, .. }
+            | Self::SeqCounter8 { q: nodes, .. }
+            | Self::IoInput8 { outputs: nodes, .. } => {
+                for node in nodes {
+                    visit(node);
+                }
+            }
+            Self::ArithAdder8 { sum, cout, .. } => {
+                for node in sum {
+                    visit(node);
+                }
+                visit(cout);
+            }
+            Self::IoLed { .. }
+            | Self::Io7Seg { .. }
+            | Self::IoColorLed { .. }
+            | Self::IoScope8 { .. } => {}
+        }
+    }
+
+    /// Returns all driven output `NodeId`s in pin-index order in a stack-allocated `OutputNodes`.
+    #[must_use]
+    pub const fn output_nodes(self) -> OutputNodes {
+        match self {
+            Self::GateNot { output, .. }
+            | Self::GateAnd { output, .. }
+            | Self::GateNand { output, .. }
+            | Self::GateOr { output, .. }
+            | Self::GateNor { output, .. }
+            | Self::GateXor { output, .. }
+            | Self::IoButton { output }
+            | Self::IoSwitch { output, .. }
+            | Self::IoClock { output, .. } => {
+                let mut out = OutputNodes::EMPTY;
+                out.nodes[0] = output;
+                out.len = 1;
+                out
+            }
+            Self::FfD { q, q_bar, .. }
+            | Self::FfSr { q, q_bar, .. }
+            | Self::FfJk { q, q_bar, .. }
+            | Self::FfT { q, q_bar, .. } => {
+                let mut out = OutputNodes::EMPTY;
+                out.nodes[0] = q;
+                out.nodes[1] = q_bar;
+                out.len = 2;
+                out
+            }
+            Self::SeqLatch8 { q: nodes, .. }
+            | Self::SeqCounter8 { q: nodes, .. }
+            | Self::IoInput8 { outputs: nodes, .. } => OutputNodes {
+                nodes: [
+                    nodes[0],
+                    nodes[1],
+                    nodes[2],
+                    nodes[3],
+                    nodes[4],
+                    nodes[5],
+                    nodes[6],
+                    nodes[7],
+                    NodeId(0),
+                ],
+                len: 8,
+            },
+            Self::ArithAdder8 { sum, cout, .. } => OutputNodes {
+                nodes: [
+                    sum[0], sum[1], sum[2], sum[3], sum[4], sum[5], sum[6], sum[7], cout,
+                ],
+                len: 9,
+            },
+            Self::IoLed { .. }
+            | Self::Io7Seg { .. }
+            | Self::IoColorLed { .. }
+            | Self::IoScope8 { .. } => OutputNodes::EMPTY,
         }
     }
 }

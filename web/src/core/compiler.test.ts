@@ -564,4 +564,77 @@ describe('core netlist compiler & custom IC validation', () => {
       expect(Object.hasOwn(diag ?? {}, 'conflictedWireIds')).toBe(false);
     }
   });
+
+  it('compiles COMP-011..COMP-021 pin bindings, validates io_input_8.value, and strips visual-only params', () => {
+    const res = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_input_8', 0, 0, 'A', { value: 172, radix: 'hex' }), // out0..7 @(5,1..8)
+          comp(2, 'io_scope_8', 5, 0, 'S', { radix: 'bin', signed: true }), // in0..7 @(5,1..8)
+          comp(3, 'io_7seg', 12, 0, 'SEG', { color: 'blue', activeLow: true }),
+          comp(4, 'io_color_led', 20, 0),
+          comp(5, 'ff_d', 0, 12),
+          comp(6, 'ff_sr', 6, 12),
+          comp(7, 'ff_jk', 12, 12),
+          comp(8, 'ff_t', 18, 12),
+          comp(9, 'seq_latch_8', 24, 12),
+          comp(10, 'seq_counter_8', 32, 12),
+          comp(11, 'arith_adder_8', 40, 12),
+          comp(12, 'io_input_8', 0, 30, 'DEFAULT'), // omitted value
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 9 },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const byId = new Map(res.netlist.components.map((c) => [c.id, c]));
+    const in8 = byId.get(asComponentId(1));
+    expect(in8?.outputs).toHaveLength(8);
+    expect(in8?.params).toEqual({ value: 172 });
+    expect(Object.hasOwn(in8?.params ?? {}, 'radix')).toBe(false);
+
+    const scope8 = byId.get(asComponentId(2));
+    expect(scope8?.inputs).toHaveLength(8);
+    expect(scope8?.params).toEqual({});
+    expect(in8?.outputs.map((p) => p.nodes[0])).toEqual(scope8?.inputs.map((p) => p.nodes[0]));
+
+    const sevenSeg = byId.get(asComponentId(3));
+    expect(sevenSeg?.inputs).toHaveLength(8);
+    expect(sevenSeg?.params).toEqual({});
+
+    expect(byId.get(asComponentId(4))?.inputs).toHaveLength(8);
+    expect(byId.get(asComponentId(5))?.inputs).toHaveLength(2);
+    expect(byId.get(asComponentId(5))?.outputs).toHaveLength(2);
+    expect(byId.get(asComponentId(6))?.inputs).toHaveLength(3);
+    expect(byId.get(asComponentId(7))?.inputs).toHaveLength(3);
+    expect(byId.get(asComponentId(8))?.inputs).toHaveLength(2);
+    expect(byId.get(asComponentId(9))?.inputs).toHaveLength(9);
+    expect(byId.get(asComponentId(9))?.outputs).toHaveLength(8);
+    expect(byId.get(asComponentId(10))?.inputs).toHaveLength(2);
+    expect(byId.get(asComponentId(10))?.outputs).toHaveLength(8);
+    expect(byId.get(asComponentId(11))?.inputs).toHaveLength(17);
+    expect(byId.get(asComponentId(11))?.outputs).toHaveLength(9);
+
+    const in8Default = byId.get(asComponentId(12));
+    expect(in8Default?.params).toEqual({});
+    expect(Object.hasOwn(in8Default?.params ?? {}, 'value')).toBe(false);
+
+    for (const badVal of [-1, 256, 1.5, Number.NaN]) {
+      const badRes = compileSchematic(
+        {
+          components: [comp(1, 'io_input_8', 0, 0, '', { value: badVal })],
+          wires: [],
+        },
+        { netlistGeneration: 1 },
+      );
+      expect(badRes.ok).toBe(false);
+      if (!badRes.ok) {
+        expect(badRes.diagnostics[0]?.code).toBe('INVALID_COMPONENT_PARAM');
+        expect(badRes.diagnostics[0]?.componentId).toBe(asComponentId(1));
+      }
+    }
+  });
 });

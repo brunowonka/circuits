@@ -1,4 +1,4 @@
-import { type ComponentId, type LogicLevel, asComponentId } from '../core';
+import { type ComponentId, MAX_SAFE_COMPONENT_ID, asComponentId } from '../core';
 import initSimWasm, { type InitOutput, WasmSimEngine, initSync } from '../wasm-pkg/sim_wasm.js';
 import { MockSimEngine, parseAndValidateNetlist } from './mockSimEngine';
 import type {
@@ -28,7 +28,7 @@ export interface SimBackend {
     maxNodes: number,
   ): BackendCommandResult;
   reset(resolvedHeldButtons: readonly ComponentId[]): BackendCommandResult;
-  applyInputPoke(componentId: ComponentId, kind: InputKind, level: LogicLevel): boolean;
+  applyInputPoke(componentId: ComponentId, kind: InputKind, value: number): boolean;
   stepSingleTick(): bigint;
   advanceTicks(ticks: bigint): bigint;
   stepClockEdge(maxActiveTicksBudget: bigint): {
@@ -193,8 +193,18 @@ export class WasmSimBackend implements SimBackend {
     return parseWasmCommandError(errJson);
   }
 
-  applyInputPoke(componentId: ComponentId, kind: InputKind, level: LogicLevel): boolean {
-    return this.engine.apply_input_poke(BigInt(componentId), kind, level);
+  applyInputPoke(componentId: ComponentId, kind: InputKind, value: number): boolean {
+    if (
+      !Number.isSafeInteger(componentId) ||
+      componentId < 1 ||
+      componentId > MAX_SAFE_COMPONENT_ID
+    ) {
+      return false;
+    }
+    if (!Number.isInteger(value) || value < 0 || value > 255) {
+      return false;
+    }
+    return this.engine.apply_input_poke(BigInt(componentId), kind, value === 0 ? 0 : value);
   }
 
   stepSingleTick(): bigint {
@@ -316,8 +326,8 @@ export class MockSimBackend implements SimBackend {
     return { ok: true };
   }
 
-  applyInputPoke(componentId: ComponentId, kind: InputKind, level: LogicLevel): boolean {
-    return this.engine.applyInputPoke(componentId, kind, level, 0, 0);
+  applyInputPoke(componentId: ComponentId, kind: InputKind, value: number): boolean {
+    return this.engine.applyInputPoke(componentId, kind, value, 0, 0);
   }
 
   stepSingleTick(): bigint {

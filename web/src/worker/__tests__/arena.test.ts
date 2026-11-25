@@ -22,7 +22,12 @@ import {
   computeArenaLayout,
   validateArenaHeader,
 } from '../arena';
-import { INPUT_KIND_BUTTON_SET, INPUT_KIND_SWITCH_SET, SIM_STATUS_RUNNING } from '../protocol';
+import {
+  INPUT_KIND_BUTTON_SET,
+  INPUT_KIND_BYTE_SET,
+  INPUT_KIND_SWITCH_SET,
+  SIM_STATUS_RUNNING,
+} from '../protocol';
 
 describe('SAB arena layout, telemetry & SPSC ring', () => {
   it('enforces 64-byte alignment across non-multiple-of-64 maxNodes and VRAM pools', () => {
@@ -201,5 +206,50 @@ describe('SAB arena layout, telemetry & SPSC ring', () => {
     // Violate VRAM pool bounds -> validateArenaHeader must throw
     u32[U32_VRAM_POOL_BYTE_LENGTH] = 4096;
     expect(() => validateArenaHeader(sab)).toThrow(/overlap or exceed totalByteLength/);
+  });
+
+  it('round-trips INPUT_KIND_BYTE_SET (0..255) without & 0x01 truncation, coalesces overflow, and validates bounds', () => {
+    const { sab } = allocateArena({ arenaGeneration: 1, maxNodes: 64, ringCapacity: 64 });
+    const producer = new ArenaProducer(sab);
+    const consumer = new ArenaConsumer(sab);
+
+    const inputId = asComponentId(77);
+    const samples = [0, 1, 42, 172, 255];
+    for (const byte of samples) {
+      producer.enqueue(inputId, INPUT_KIND_BYTE_SET, byte);
+    }
+
+    const drained = consumer.drainUpTo();
+    expect(drained.map((e) => [e.componentId, e.kind, e.value, e.level])).toEqual(
+      samples.map((b) => [inputId, INPUT_KIND_BYTE_SET, b, b & 1]),
+    );
+
+    // Fill ring and coalesce ByteSet overflow pokes
+    for (let i = 1; i <= 64; i++) {
+      producer.enqueue(asComponentId(i), INPUT_KIND_SWITCH_SET, 1);
+    }
+    producer.enqueue(inputId, INPUT_KIND_BYTE_SET, 10);
+    producer.enqueue(inputId, INPUT_KIND_BYTE_SET, 255);
+    producer.enqueue(inputId, INPUT_KIND_BYTE_SET, 0);
+    expect(producer.getPendingPokeCount()).toBe(1);
+
+    expect(consumer.drainUpTo()).toHaveLength(64);
+    expect(producer.flushPendingPokes()).toBe(1);
+    const overflow = consumer.drainUpTo();
+    expect(overflow).toHaveLength(1);
+    expect(overflow[0]).toMatchObject({
+      componentId: inputId,
+      kind: INPUT_KIND_BYTE_SET,
+      value: 0,
+      level: 0,
+    });
+
+    // Synchronous RangeError on invalid kind or out-of-range value
+    expect(() => producer.enqueue(inputId, 99 as unknown as 1, 0)).toThrow(RangeError);
+    expect(() => producer.enqueue(inputId, INPUT_KIND_BUTTON_SET, 2)).toThrow(RangeError);
+    expect(() => producer.enqueue(inputId, INPUT_KIND_SWITCH_SET, -1)).toThrow(RangeError);
+    for (const badByte of [-1, 256, 1.5, Number.NaN]) {
+      expect(() => producer.enqueue(inputId, INPUT_KIND_BYTE_SET, badByte)).toThrow(RangeError);
+    }
   });
 });

@@ -1311,3 +1311,415 @@ fn ffi_adversarial_boundaries_max_nodes_zero_preserve_atomicity_pin1_params_and_
 
     Ok(())
 }
+
+fn pin_objs(start: u32, count: u32) -> Vec<Value> {
+    (start..start + count)
+        .map(|n| json!({ "bitWidth": 1, "nodes": [n] }))
+        .collect()
+}
+
+#[test]
+fn comp_011_to_021_ffi_loading_arities_bounds_and_self_contention() -> Result<(), String> {
+    let mut engine = WasmSimEngine::new();
+
+    // Load all 11 new components together + io_clock
+    let all_new_net = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 1,
+        "nodeCount": 49,
+        "components": [
+            { "id": 1, "typeId": "io_clock", "inputs": [], "outputs": pin_objs(0, 1), "params": { "halfPeriodTicks": 5 } },
+            { "id": 2, "typeId": "io_input_8", "inputs": [], "outputs": pin_objs(1, 8), "params": { "value": 42 } },
+            { "id": 3, "typeId": "ff_d", "inputs": pin_objs(0, 2), "outputs": pin_objs(9, 2), "params": {} },
+            { "id": 4, "typeId": "ff_sr", "inputs": pin_objs(0, 3), "outputs": pin_objs(11, 2), "params": {} },
+            { "id": 5, "typeId": "ff_jk", "inputs": pin_objs(0, 3), "outputs": pin_objs(13, 2), "params": {} },
+            { "id": 6, "typeId": "ff_t", "inputs": pin_objs(0, 2), "outputs": pin_objs(15, 2), "params": {} },
+            { "id": 7, "typeId": "seq_latch_8", "inputs": pin_objs(1, 9), "outputs": pin_objs(17, 8), "params": {} },
+            { "id": 8, "typeId": "seq_counter_8", "inputs": pin_objs(0, 2), "outputs": pin_objs(25, 8), "params": {} },
+            { "id": 9, "typeId": "arith_adder_8", "inputs": pin_objs(1, 17), "outputs": pin_objs(33, 9), "params": {} },
+            { "id": 10, "typeId": "io_7seg", "inputs": pin_objs(25, 8), "outputs": [], "params": {} },
+            { "id": 11, "typeId": "io_color_led", "inputs": pin_objs(33, 8), "outputs": [], "params": {} },
+            { "id": 12, "typeId": "io_scope_8", "inputs": pin_objs(17, 8), "outputs": [], "params": {} }
+        ]
+    })
+    .to_string();
+
+    assert_ok_load(&mut engine, &all_new_net, false, "[]", 64)?;
+    assert_eq_val(&engine.node_count(), &49, "all-new node_count")?;
+    assert_eq_val(&engine.netlist_generation(), &1, "all-new generation")?;
+    if engine.sync_node_states_ptr().is_null() {
+        return Err("sync_node_states_ptr must be non-null".to_string());
+    }
+    assert_eq_val(&engine.step_single_tick(), &1, "step_single_tick")?;
+    assert_eq_val(&engine.step_clock_edge(100), &1, "ClockEdgeReached")?;
+    assert_eq_val(&engine.advance_ticks(10), &15, "advance_ticks")?;
+
+    // InvalidPinArity checks for all 11 new components
+    let arity_cases = [
+        ("ff_d", 1, 2),
+        ("ff_d", 2, 1),
+        ("ff_sr", 2, 2),
+        ("ff_jk", 2, 2),
+        ("ff_t", 1, 2),
+        ("seq_latch_8", 8, 8),
+        ("seq_latch_8", 9, 7),
+        ("seq_counter_8", 1, 8),
+        ("seq_counter_8", 2, 7),
+        ("arith_adder_8", 16, 9),
+        ("arith_adder_8", 17, 8),
+        ("io_input_8", 1, 8),
+        ("io_input_8", 0, 7),
+        ("io_7seg", 7, 0),
+        ("io_7seg", 8, 1),
+        ("io_color_led", 7, 0),
+        ("io_color_led", 8, 1),
+        ("io_scope_8", 7, 0),
+        ("io_scope_8", 8, 1),
+    ];
+    for (type_id, in_cnt, out_cnt) in arity_cases {
+        let bad = json!({
+            "schemaVersion": 1,
+            "netlistGeneration": 2,
+            "nodeCount": 32,
+            "components": [{
+                "id": 1,
+                "typeId": type_id,
+                "inputs": pin_objs(0, in_cnt),
+                "outputs": pin_objs(0, out_cnt),
+                "params": {}
+            }]
+        })
+        .to_string();
+        assert_diagnostic(
+            &engine.load_netlist(&bad, false, "[]", 64),
+            "InvalidPinArity",
+            Some(1),
+            None,
+            None,
+            &format!("{type_id} arity ({in_cnt}, {out_cnt})"),
+        )?;
+    }
+
+    // UnsupportedBitWidth and NodeOutOfBounds on high pin indices (cin=16, cout=8, en=8, r2=7)
+    let mut bad_adder_in = pin_objs(0, 16);
+    bad_adder_in.push(json!({ "bitWidth": 8, "nodes": [16] }));
+    let bad_bw = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 3,
+        "nodeCount": 32,
+        "components": [{
+            "id": 2,
+            "typeId": "arith_adder_8",
+            "inputs": bad_adder_in,
+            "outputs": pin_objs(17, 9),
+            "params": {}
+        }]
+    })
+    .to_string();
+    assert_diagnostic(
+        &engine.load_netlist(&bad_bw, false, "[]", 64),
+        "UnsupportedBitWidth",
+        Some(2),
+        None,
+        None,
+        "arith_adder_8 pin 16 bitWidth=8",
+    )?;
+
+    let mut bad_latch_in = pin_objs(0, 8);
+    bad_latch_in.push(json!({ "bitWidth": 1, "nodes": [16] }));
+    let bad_oob = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 4,
+        "nodeCount": 16,
+        "components": [{
+            "id": 3,
+            "typeId": "seq_latch_8",
+            "inputs": bad_latch_in,
+            "outputs": pin_objs(8, 8),
+            "params": {}
+        }]
+    })
+    .to_string();
+    assert_diagnostic(
+        &engine.load_netlist(&bad_oob, false, "[]", 64),
+        "NodeOutOfBounds",
+        Some(3),
+        None,
+        Some(16),
+        "seq_latch_8 pin 8 OOB",
+    )?;
+
+    // Self-contention MultiDriverNode on multi-output components (ff_d, io_input_8, arith_adder_8)
+    let ff_self = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 5,
+        "nodeCount": 4,
+        "components": [{
+            "id": 4,
+            "typeId": "ff_d",
+            "inputs": pin_objs(0, 2),
+            "outputs": [{ "bitWidth": 1, "nodes": [2] }, { "bitWidth": 1, "nodes": [2] }],
+            "params": {}
+        }]
+    })
+    .to_string();
+    assert_diagnostic(
+        &engine.load_netlist(&ff_self, false, "[]", 64),
+        "MultiDriverNode",
+        Some(4),
+        Some(4),
+        Some(2),
+        "ff_d self-contention",
+    )?;
+
+    let input8_self = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 6,
+        "nodeCount": 8,
+        "components": [{
+            "id": 5,
+            "typeId": "io_input_8",
+            "inputs": [],
+            "outputs": [
+                { "bitWidth": 1, "nodes": [0] },
+                { "bitWidth": 1, "nodes": [0] },
+                { "bitWidth": 1, "nodes": [2] },
+                { "bitWidth": 1, "nodes": [3] },
+                { "bitWidth": 1, "nodes": [4] },
+                { "bitWidth": 1, "nodes": [5] },
+                { "bitWidth": 1, "nodes": [6] },
+                { "bitWidth": 1, "nodes": [7] }
+            ],
+            "params": {}
+        }]
+    })
+    .to_string();
+    assert_diagnostic(
+        &engine.load_netlist(&input8_self, false, "[]", 64),
+        "MultiDriverNode",
+        Some(5),
+        Some(5),
+        Some(0),
+        "io_input_8 self-contention",
+    )?;
+
+    Ok(())
+}
+
+#[test]
+fn comp_018_io_input_8_params_value_validation_byte_set_and_preserve_state() -> Result<(), String> {
+    let mut engine = WasmSimEngine::new();
+
+    // Valid io_input_8.params.value boundary forms (omitted params, {}, 0, 0.0, 42, 1e2, 255, 255.0)
+    let omitted_params = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 1,
+        "nodeCount": 8,
+        "components": [{
+            "id": 1,
+            "typeId": "io_input_8",
+            "inputs": [],
+            "outputs": pin_objs(0, 8)
+        }]
+    })
+    .to_string();
+    assert_ok_load(&mut engine, &omitted_params, false, "[]", 16)?;
+
+    for valid_val in [
+        json!(0),
+        json!(0.0),
+        json!(42),
+        json!(1e2),
+        json!(255),
+        json!(255.0),
+    ] {
+        let valid_net = json!({
+            "schemaVersion": 1,
+            "netlistGeneration": 2,
+            "nodeCount": 8,
+            "components": [{
+                "id": 1,
+                "typeId": "io_input_8",
+                "inputs": [],
+                "outputs": pin_objs(0, 8),
+                "params": { "value": valid_val }
+            }]
+        })
+        .to_string();
+        assert_ok_load(&mut engine, &valid_net, false, "[]", 16)?;
+    }
+
+    // Invalid io_input_8.params.value cases
+    for bad_val in [
+        json!(-1),
+        json!(256),
+        json!(256.0),
+        json!(1.5),
+        json!("42"),
+        json!(true),
+        Value::Null,
+        json!(1e20),
+        json!([]),
+        json!({}),
+    ] {
+        let bad_net = json!({
+            "schemaVersion": 1,
+            "netlistGeneration": 3,
+            "nodeCount": 8,
+            "components": [{
+                "id": 7,
+                "typeId": "io_input_8",
+                "inputs": [],
+                "outputs": pin_objs(0, 8),
+                "params": { "value": bad_val }
+            }]
+        })
+        .to_string();
+        assert_diagnostic(
+            &engine.load_netlist(&bad_net, false, "[]", 16),
+            "InvalidParam",
+            Some(7),
+            None,
+            None,
+            &format!("bad io_input_8.params.value: {bad_val}"),
+        )?;
+    }
+
+    // Non-object params on io_input_8
+    for bad_params in [json!("bad"), json!([]), json!(123), Value::Null] {
+        let bad_net = json!({
+            "schemaVersion": 1,
+            "netlistGeneration": 4,
+            "nodeCount": 8,
+            "components": [{
+                "id": 8,
+                "typeId": "io_input_8",
+                "inputs": [],
+                "outputs": pin_objs(0, 8),
+                "params": bad_params
+            }]
+        })
+        .to_string();
+        assert_diagnostic(
+            &engine.load_netlist(&bad_net, false, "[]", 16),
+            "InvalidParam",
+            Some(8),
+            None,
+            None,
+            &format!("non-object params on io_input_8: {bad_params}"),
+        )?;
+    }
+
+    // ByteSet (input_kind = 3) pokes & type mismatches
+    let mix_net = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 5,
+        "nodeCount": 20,
+        "components": [
+            { "id": 1, "typeId": "io_input_8", "inputs": [], "outputs": pin_objs(0, 8), "params": { "value": 10 } },
+            { "id": 2, "typeId": "io_button", "inputs": [], "outputs": pin_objs(8, 1), "params": {} },
+            { "id": 3, "typeId": "io_switch", "inputs": [], "outputs": pin_objs(9, 1), "params": { "defaultState": 0 } },
+            { "id": 4, "typeId": "io_clock", "inputs": [], "outputs": pin_objs(10, 1), "params": { "halfPeriodTicks": 5 } },
+            { "id": 5, "typeId": "io_scope_8", "inputs": pin_objs(0, 8), "outputs": [], "params": {} }
+        ]
+    })
+    .to_string();
+    assert_ok_load(&mut engine, &mix_net, false, "[]", 32)?;
+
+    for val in [0_u8, 1, 42, 172, 255] {
+        assert_eq_val(
+            &engine.apply_input_poke(1, 3, val),
+            &true,
+            &format!("ByteSet({val}) on io_input_8"),
+        )?;
+    }
+    assert_eq_val(&engine.current_tick(), &0, "ByteSet does not advance tick")?;
+    assert_eq_val(
+        &engine.apply_input_poke(1, 1, 1),
+        &false,
+        "ButtonSet on io_input_8",
+    )?;
+    assert_eq_val(
+        &engine.apply_input_poke(1, 2, 1),
+        &false,
+        "SwitchSet on io_input_8",
+    )?;
+    assert_eq_val(
+        &engine.apply_input_poke(2, 3, 1),
+        &false,
+        "ByteSet on io_button",
+    )?;
+    assert_eq_val(
+        &engine.apply_input_poke(3, 3, 1),
+        &false,
+        "ByteSet on io_switch",
+    )?;
+    assert_eq_val(
+        &engine.apply_input_poke(4, 3, 1),
+        &false,
+        "ByteSet on io_clock",
+    )?;
+    assert_eq_val(
+        &engine.apply_input_poke(5, 3, 1),
+        &false,
+        "ByteSet on io_scope_8",
+    )?;
+    assert_eq_val(
+        &engine.apply_input_poke(999, 3, 1),
+        &false,
+        "ByteSet on unknown id",
+    )?;
+
+    // PreserveState reload keeps tick and generation advances
+    assert_eq_val(&engine.step_single_tick(), &1, "step_single_tick")?;
+    assert_ok_load(&mut engine, &mix_net, true, "[]", 32)?;
+    assert_eq_val(&engine.current_tick(), &1, "PreserveState keeps tick=1")?;
+
+    Ok(())
+}
+
+#[test]
+fn t5_wasm_01_invalid_apply_input_poke_args_and_neg_zero_input8_param() -> Result<(), String> {
+    let mut engine = WasmSimEngine::new();
+    let net = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 1,
+        "nodeCount": 12,
+        "components": [
+            { "id": 1, "typeId": "io_input_8", "inputs": [], "outputs": pin_objs(0, 8), "params": { "value": 42 } },
+            { "id": 2, "typeId": "io_button", "inputs": [], "outputs": pin_objs(8, 1), "params": {} },
+            { "id": 3, "typeId": "io_switch", "inputs": [], "outputs": pin_objs(9, 1), "params": { "defaultState": 0 } }
+        ]
+    })
+    .to_string();
+    assert_ok_load(&mut engine, &net, false, "[]", 16)?;
+
+    assert_eq_val(&engine.apply_input_poke(0, 3, 1), &false, "component_id=0")?;
+    for bad_kind in [0_u8, 4, 255] {
+        assert_eq_val(
+            &engine.apply_input_poke(1, bad_kind, 1),
+            &false,
+            &format!("invalid input_kind {bad_kind}"),
+        )?;
+    }
+    assert_eq_val(
+        &engine.apply_input_poke(2, 1, 2),
+        &false,
+        "ButtonSet value=2",
+    )?;
+    assert_eq_val(
+        &engine.apply_input_poke(3, 2, 2),
+        &false,
+        "SwitchSet value=2",
+    )?;
+
+    // Raw JSON {"params":{"value":-0}} must be accepted cleanly as 0
+    let neg_zero_json = r#"{"schemaVersion":1,"netlistGeneration":2,"nodeCount":8,"components":[{"id":1,"typeId":"io_input_8","inputs":[],"outputs":[{"bitWidth":1,"nodes":[0]},{"bitWidth":1,"nodes":[1]},{"bitWidth":1,"nodes":[2]},{"bitWidth":1,"nodes":[3]},{"bitWidth":1,"nodes":[4]},{"bitWidth":1,"nodes":[5]},{"bitWidth":1,"nodes":[6]},{"bitWidth":1,"nodes":[7]}],"params":{"value":-0}}]}"#;
+    assert_ok_load(&mut engine, neg_zero_json, false, "[]", 16)?;
+    assert_eq_val(
+        &engine.apply_input_poke(1, 3, 0),
+        &true,
+        "ByteSet(0) after -0 load",
+    )?;
+    Ok(())
+}

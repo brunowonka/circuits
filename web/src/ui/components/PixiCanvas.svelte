@@ -22,6 +22,7 @@ const EMPTY_WIRE_NODES: ReadonlyMap<WireId, NodeId> = new Map();
 const EMPTY_U8 = new Uint8Array(0);
 const EMPTY_HELD = new Set<ComponentId>();
 const NO_PENDING_SWITCH = (): undefined => undefined;
+const NO_PENDING_BYTE = (): undefined => undefined;
 
 let hostEl: HTMLDivElement | undefined = $state(undefined);
 let rendererRef: PixiSchematicRenderer | null = null;
@@ -43,6 +44,7 @@ function buildRendererState(): SchematicRendererState {
       activeNodeCount: 0,
       heldButtons: EMPTY_HELD,
       getPendingSwitchLevel: NO_PENDING_SWITCH,
+      getPendingByteInput: NO_PENDING_BYTE,
       toolMode: workspace.effectiveToolMode === 'pan' ? 'pan' : 'select',
       armedTypeId: null,
       ghostRotation: workspace.ghostRotation,
@@ -67,6 +69,7 @@ function buildRendererState(): SchematicRendererState {
     activeNodeCount: workspace.telemetry.activeNodeCount,
     heldButtons: workspace.heldButtons,
     getPendingSwitchLevel: workspace.getPendingSwitchLevel,
+    getPendingByteInput: workspace.getPendingByteInput,
     toolMode: workspace.effectiveToolMode,
     armedTypeId: workspace.armedComponentTypeId,
     ghostRotation: workspace.ghostRotation,
@@ -102,6 +105,7 @@ onMount(() => {
     onReleaseButton: (id) => workspace.releaseButton(id),
     onReleaseAllButtons: () => workspace.releaseAllButtons(),
     onToggleSwitch: (id) => workspace.toggleSwitch(id),
+    onStepByteInput: (id, delta) => workspace.stepByteInput(id, delta),
   });
   rendererRef = renderer;
 
@@ -208,6 +212,7 @@ onMount(() => {
       activeNodeCount: workspace.telemetry.activeNodeCount,
       heldButtons: workspace.heldButtons,
       getPendingSwitchLevel: workspace.getPendingSwitchLevel,
+      getPendingByteInput: workspace.getPendingByteInput,
     });
   });
 

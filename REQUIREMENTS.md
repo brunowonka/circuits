@@ -63,7 +63,7 @@
 | **REQ-EDIT-004** | **Manhattan Orthogonal Wiring** | Wires **MUST** route strictly horizontally and vertically along grid lines, supporting user-placed intermediate bend waypoints. |
 | **REQ-EDIT-005** | **T-Junctions & Net Merging** | Terminating or starting a wire on an existing wire segment **MUST** merge both into one electrical net and display a visible junction dot wherever 3 or more orthogonal segments meet. |
 | **REQ-EDIT-006** | **Rubber-Banding Connected Wires** | Dragging placed components that have wires attached **MUST** keep attached wire endpoints bound to their pins and automatically adjust orthogonal dogleg segments to maintain connections. |
-| **REQ-EDIT-007** | **Hybrid Actuator vs. Frame Hit-Testing** | Clicking/pressing the **inner actuator** of an interactive part (switch, push-button) **MUST** actuate its live simulation state without moving the part, whereas clicking/dragging its **outer body frame** (or marquee-selecting) **MUST** select/move the component. |
+| **REQ-EDIT-007** | **Hybrid Actuator vs. Frame Hit-Testing** | Clicking/pressing an **inner actuator** zone of an interactive part (switch, push-button, or multi-zone input controls such as increment/decrement arrows) **MUST** actuate its live simulation state without moving the part, whereas clicking/dragging its **outer body frame** (or marquee-selecting) **MUST** select/move the component. |
 | **REQ-EDIT-008** | **Undo / Redo History** | All schematic mutations (placement, movement, rotation, wiring, deletion, property edits) **MUST** be undoable and redoable via a bounded command history (`Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z`). |
 
 ---
@@ -72,7 +72,7 @@
 
 | ID | Title | Specification |
 | :--- | :--- | :--- |
-| **REQ-REND-001** | **60fps Cached-Geometry Rendering** | The schematic canvas **MUST** maintain interactive pan/zoom and live signal visualization without rebuilding static vector paths on each simulation frame (per **ARCH-005**). |
+| **REQ-REND-001** | **60fps Cached-Geometry Rendering** | The schematic canvas **MUST** maintain interactive pan/zoom and live signal visualization without rebuilding static vector paths on each simulation frame, and live decoded text readouts (such as numeric inputs and scopes) **MUST** only update canvas text textures when the formatted display string changes (per **ARCH-005**). |
 | **REQ-REND-002** | **Live Wire & Pin State Coloring** | Wires and pins **MUST** visually distinguish logic `0` (dim/low color) and logic `1` (bright/high color) in real time. |
 | **REQ-REND-003** | **Hardware Illumination & Glow** | Illuminated indicators (single-color LEDs, RGB LEDs, 7-segment bars, dot-matrix pixels) **SHOULD** render soft light emission using additive GPU blending and dynamic RGB tinting. |
 | **REQ-REND-004** | **Crisp Pixel-Screen Scaling** | Framebuffer-backed pixel screens **MUST** render with crisp nearest-neighbor pixel edges across all viewport zoom levels. |

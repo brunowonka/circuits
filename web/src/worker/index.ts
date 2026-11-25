@@ -61,6 +61,7 @@ export {
 } from './mockSimEngine';
 export {
   INPUT_KIND_BUTTON_SET,
+  INPUT_KIND_BYTE_SET,
   INPUT_KIND_SWITCH_SET,
   IPC_PROTOCOL_VERSION,
   SIM_STATUS_FAULTED,

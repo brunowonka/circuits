@@ -1,0 +1,477 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 920" width="1280" height="920" role="img" aria-labelledby="title desc">
+  <title id="title">07 — Expanded Parts Palette, Hybrid Input &amp; Property Inspector Low-Fi Wireframe</title>
+  <desc id="desc">Three-column wireframe specification covering the 7 canonical PartsPalette categories, interactive canvas states for io_input_8, io_scope_8, io_7seg, and io_color_led, and contextual PropertyInspector parameter controls for COMP-011 through COMP-021.</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F8F9FA; }
+      .card { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .panel-subtle { fill: #F1F3F5; stroke: #CED4DA; stroke-width: 1; }
+      .grid-box { fill: url(#grid24); stroke: #DEE2E6; stroke-width: 1; }
+      .ctrl { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-white { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-primary { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.5; }
+      .ctrl-muted { fill: #F8F9FA; stroke: #DEE2E6; stroke-width: 1; }
+      .divider { stroke: #DEE2E6; stroke-width: 1; }
+      .dashed-sel { fill: none; stroke: #2563EB; stroke-width: 1.5; stroke-dasharray: 4 3; }
+      .actuator-zone { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.4; stroke-dasharray: 3 2; }
+      .actuator-idle { fill: #F1F3F5; stroke: #6C757D; stroke-width: 1.25; stroke-dasharray: 3 2; }
+      .halo-ring { fill: #DBEAFE; fill-opacity: 0.45; stroke: #2563EB; stroke-width: 1.25; stroke-dasharray: 4 3; }
+      .gate-body { fill: #FFFFFF; stroke: #212529; stroke-width: 1.75; stroke-linejoin: round; }
+      .well-dark { fill: #F1F3F5; stroke: #495057; stroke-width: 1.25; }
+      .seg-lit { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.3; stroke-linejoin: round; }
+      .seg-unlit { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 0.9; stroke-linejoin: round; }
+      .wire-low { fill: none; stroke: #6C757D; stroke-width: 1.75; stroke-linecap: round; }
+      .wire-high { fill: none; stroke: #2563EB; stroke-width: 2.5; stroke-linecap: round; }
+      .pin-dot { fill: #FFFFFF; stroke: #212529; stroke-width: 1.25; }
+      .pip-on { fill: #2563EB; }
+      .pip-off { fill: #CED4DA; }
+      .txt-title { font: 700 14px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #495057; letter-spacing: 0.04em; }
+      .txt-body { font: 500 11.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-sm { font: 500 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 10px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-lg { font: 700 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1D4ED8; }
+      .txt-mono-sm { font: 500 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-accent { font: 600 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+
+    <pattern id="grid24" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#CED4DA" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="920" class="bg-canvas" />
+
+  <!-- Top Sheet Header -->
+  <text x="16" y="28" class="txt-title">EXPANDED PARTS PALETTE, INTERACTIVE 8-BIT CANVAS STATES &amp; CONTEXTUAL PROPERTY INSPECTOR (COMP-011..021)</text>
+
+  <!-- ======================================================================= -->
+  <!-- COLUMN 1: EXPANDED PARTS PALETTE (x=16, y=44, w=268, h=856)             -->
+  <!-- ======================================================================= -->
+  <g transform="translate(16, 44)">
+    <rect x="0" y="0" width="268" height="856" rx="6" class="card" />
+
+    <!-- Search Input -->
+    <rect x="12" y="12" width="244" height="30" rx="5" class="ctrl-white" />
+    <text x="22" y="31" class="txt-muted">Search parts (ff_d, 7seg, adder)...</text>
+    <g transform="translate(248, 12)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">1</text>
+    </g>
+
+    <!-- Category 1: Logic Gates (6) -->
+    <text x="14" y="62" class="txt-h2">▾ LOGIC GATES (6)</text>
+    <g transform="translate(12, 70)">
+      <rect x="0" y="0" width="118" height="22" rx="4" class="panel-subtle" /><text x="59" y="15" text-anchor="middle" class="txt-sm">◆ NOT</text>
+      <rect x="126" y="0" width="118" height="22" rx="4" class="panel-subtle" /><text x="185" y="15" text-anchor="middle" class="txt-sm">◆ AND</text>
+      <rect x="0" y="26" width="118" height="22" rx="4" class="panel-subtle" /><text x="59" y="41" text-anchor="middle" class="txt-sm">◆ NAND</text>
+      <rect x="126" y="26" width="118" height="22" rx="4" class="panel-subtle" /><text x="185" y="41" text-anchor="middle" class="txt-sm">◆ OR</text>
+      <rect x="0" y="52" width="118" height="22" rx="4" class="panel-subtle" /><text x="59" y="67" text-anchor="middle" class="txt-sm">◆ NOR</text>
+      <rect x="126" y="52" width="118" height="22" rx="4" class="panel-subtle" /><text x="185" y="67" text-anchor="middle" class="txt-sm">◆ XOR</text>
+    </g>
+    <line x1="12" y1="152" x2="256" y2="152" class="divider" />
+
+    <!-- Category 2: Sequential (6) -->
+    <text x="14" y="170" class="txt-h2">▾ SEQUENTIAL (6)</text>
+    <g transform="translate(12, 178)">
+      <rect x="0" y="0" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="16" class="txt-sm">◫ D Flip-Flop</text>
+      <rect x="0" y="28" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="44" class="txt-sm">◫ SR Flip-Flop</text>
+      <rect x="0" y="56" width="244" height="24" rx="4" class="ctrl-primary" /><text x="10" y="72" class="txt-accent">◫ JK Flip-Flop (Placing)</text>
+      <rect x="0" y="84" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="100" class="txt-sm">◫ T Flip-Flop</text>
+      <rect x="0" y="112" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="128" class="txt-sm">▦ 8-Bit Latch</text>
+      <rect x="0" y="140" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="156" class="txt-sm">↻ 8-Bit Counter</text>
+    </g>
+    <line x1="12" y1="350" x2="256" y2="350" class="divider" />
+
+    <!-- Category 3: Arithmetic (1) -->
+    <text x="14" y="366" class="txt-h2">▾ ARITHMETIC (1)</text>
+    <g transform="translate(12, 374)">
+      <rect x="0" y="0" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="16" class="txt-sm">Σ 8-Bit Adder</text>
+    </g>
+    <line x1="12" y1="406" x2="256" y2="406" class="divider" />
+
+    <!-- Category 4: Inputs & Sources (4) -->
+    <text x="14" y="422" class="txt-h2">▾ INPUTS &amp; SOURCES (4)</text>
+    <g transform="translate(12, 430)">
+      <rect x="0" y="0" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="16" class="txt-sm">◉ Momentary Push-Button</text>
+      <rect x="0" y="28" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="44" class="txt-sm">▭ Toggle Switch</text>
+      <rect x="0" y="56" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="72" class="txt-sm">⎍ Clock Source</text>
+      <rect x="0" y="84" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="100" class="txt-sm">⇅ 8-Bit Input Config</text>
+    </g>
+    <line x1="12" y1="546" x2="256" y2="546" class="divider" />
+
+    <!-- Category 5: Indicators & Displays (4) -->
+    <text x="14" y="562" class="txt-h2">▾ INDICATORS &amp; DISPLAYS (4)</text>
+    <g transform="translate(12, 570)">
+      <rect x="0" y="0" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="16" class="txt-sm">● Single-Color LED</text>
+      <rect x="0" y="28" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="44" class="txt-sm">▯ 7-Segment Display</text>
+      <rect x="0" y="56" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="72" class="txt-sm">◎ 8-Bit Color LED</text>
+      <rect x="0" y="84" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="100" class="txt-sm">☰ 8-Bit Scope</text>
+    </g>
+    <line x1="12" y1="686" x2="256" y2="686" class="divider" />
+
+    <!-- Category 6: Subcircuit Ports (2) -->
+    <text x="14" y="702" class="txt-h2">▾ SUBCIRCUIT PORTS (2)</text>
+    <g transform="translate(12, 710)">
+      <rect x="0" y="0" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="16" class="txt-sm">⇢ Input Port</text>
+      <rect x="0" y="28" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="44" class="txt-sm">⇠ Output Port</text>
+    </g>
+    <line x1="12" y1="770" x2="256" y2="770" class="divider" />
+
+    <!-- Category 7: Custom ICs -->
+    <text x="14" y="786" class="txt-h2">▾ CUSTOM ICs (1)</text>
+    <g transform="translate(12, 794)">
+      <rect x="0" y="0" width="244" height="24" rx="4" class="panel-subtle" /><text x="10" y="16" class="txt-mono-sm">▣ HALF_ADDER</text>
+      <rect x="0" y="28" width="244" height="26" rx="5" class="ctrl" /><text x="122" y="45" text-anchor="middle" class="txt-sm">+ Package Current as IC...</text>
+    </g>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- COLUMN 2: LIVE CANVAS STATES (x=298, w=472)                             -->
+  <!-- ======================================================================= -->
+
+  <!-- PANEL 2A: io_input_8 Hybrid Hit-Zones & Radix States (y=44, h=276) -->
+  <g transform="translate(298, 44)">
+    <rect x="0" y="0" width="472" height="276" rx="6" class="card" />
+    <text x="14" y="24" class="txt-h2">CANVAS: io_input_8 DUAL HIT-ZONES &amp; RADIX FORMATS (COMP-018)</text>
+    <g transform="translate(450, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">2</text>
+    </g>
+    <rect x="12" y="38" width="448" height="198" class="grid-box" />
+
+    <!-- Instance 1: BIN mode (▲ pressed) -->
+    <g transform="translate(30, 48)">
+      <rect x="0" y="0" width="94" height="162" rx="5" class="gate-body" />
+      <!-- ▲ active pressed -->
+      <rect x="8" y="10" width="78" height="34" rx="4" class="actuator-zone" />
+      <polygon points="47,18 55,34 39,34" fill="#2563EB" />
+      <!-- Center readout well -->
+      <rect x="8" y="50" width="78" height="62" rx="4" class="well-dark" />
+      <rect x="29" y="56" width="36" height="14" rx="3" fill="#DBEAFE" stroke="#2563EB" stroke-width="1" />
+      <text x="47" y="66" text-anchor="middle" class="txt-mono-sm" fill="#1D4ED8">BIN</text>
+      <text x="47" y="96" text-anchor="middle" class="txt-mono">10101100</text>
+      <!-- ▼ idle -->
+      <rect x="8" y="118" width="78" height="34" rx="4" class="actuator-idle" />
+      <polygon points="39,128 55,128 47,144" fill="#495057" />
+      <text x="47" y="178" text-anchor="middle" class="txt-accent">BIN (▲ active)</text>
+    </g>
+
+    <!-- Instance 2: DEC mode (Outer selected frame) -->
+    <g transform="translate(184, 48)">
+      <!-- Selection frame around outer body -->
+      <rect x="-5" y="-5" width="104" height="172" rx="4" class="dashed-sel" />
+      <rect x="-8" y="-8" width="6" height="6" fill="#2563EB" />
+      <rect x="96" y="-8" width="6" height="6" fill="#2563EB" />
+      <rect x="-8" y="164" width="6" height="6" fill="#2563EB" />
+      <rect x="96" y="164" width="6" height="6" fill="#2563EB" />
+
+      <rect x="0" y="0" width="94" height="162" rx="5" class="gate-body" />
+      <rect x="8" y="10" width="78" height="34" rx="4" class="actuator-idle" />
+      <polygon points="47,18 55,34 39,34" fill="#495057" />
+      <rect x="8" y="50" width="78" height="62" rx="4" class="well-dark" />
+      <rect x="29" y="56" width="36" height="14" rx="3" fill="#E9ECEF" stroke="#ADB5BD" stroke-width="1" />
+      <text x="47" y="66" text-anchor="middle" class="txt-mono-sm">DEC</text>
+      <text x="47" y="97" text-anchor="middle" class="txt-mono-lg">172</text>
+      <rect x="8" y="118" width="78" height="34" rx="4" class="actuator-idle" />
+      <polygon points="39,128 55,128 47,144" fill="#495057" />
+      <text x="47" y="178" text-anchor="middle" class="txt-mono-sm">DEC (Selected)</text>
+    </g>
+
+    <!-- Instance 3: HEX mode + 8 live East wires (0xAC = 10101100) -->
+    <g transform="translate(332, 48)">
+      <rect x="0" y="0" width="94" height="162" rx="5" class="gate-body" />
+      <rect x="8" y="10" width="78" height="34" rx="4" class="actuator-idle" />
+      <polygon points="47,18 55,34 39,34" fill="#495057" />
+      <rect x="8" y="50" width="78" height="62" rx="4" class="well-dark" />
+      <rect x="29" y="56" width="36" height="14" rx="3" fill="#E9ECEF" stroke="#ADB5BD" stroke-width="1" />
+      <text x="47" y="66" text-anchor="middle" class="txt-mono-sm">HEX</text>
+      <text x="47" y="97" text-anchor="middle" class="txt-mono-lg">0xAC</text>
+      <rect x="8" y="118" width="78" height="34" rx="4" class="actuator-idle" />
+      <polygon points="39,128 55,128 47,144" fill="#495057" />
+      <!-- 8 East live wires (LSB top o0..o7 = 0,0,1,1,0,1,0,1 for 0xAC) -->
+      <line x1="94" y1="18" x2="114" y2="18" class="wire-low" /><circle cx="102" cy="18" r="2.2" class="pin-dot" />
+      <line x1="94" y1="36" x2="114" y2="36" class="wire-low" /><circle cx="102" cy="36" r="2.2" class="pin-dot" />
+      <line x1="94" y1="54" x2="114" y2="54" class="wire-high" /><circle cx="102" cy="54" r="2.2" class="pin-dot" />
+      <line x1="94" y1="72" x2="114" y2="72" class="wire-high" /><circle cx="102" cy="72" r="2.2" class="pin-dot" />
+      <line x1="94" y1="90" x2="114" y2="90" class="wire-low" /><circle cx="102" cy="90" r="2.2" class="pin-dot" />
+      <line x1="94" y1="108" x2="114" y2="108" class="wire-high" /><circle cx="102" cy="108" r="2.2" class="pin-dot" />
+      <line x1="94" y1="126" x2="114" y2="126" class="wire-low" /><circle cx="102" cy="126" r="2.2" class="pin-dot" />
+      <line x1="94" y1="144" x2="114" y2="144" class="wire-high" /><circle cx="102" cy="144" r="2.2" class="pin-dot" />
+      <text x="47" y="178" text-anchor="middle" class="txt-mono-sm">HEX + out0..7</text>
+    </g>
+
+    <text x="14" y="254" class="txt-muted">• REQ-EDIT-007 + IPC-006: Clicking ▲/▼ dispatches ByteSet mod 256 (no Undo); center well drags.</text>
+    <text x="14" y="268" class="txt-muted">• Reset transport restores Inspector Initial Value; bit order LSB out0 (top) -&gt; MSB out7 (bottom).</text>
+  </g>
+
+  <!-- PANEL 2B: io_scope_8 Decoded States & 8-Pip Bar (y=332, h=268) -->
+  <g transform="translate(298, 332)">
+    <rect x="0" y="0" width="472" height="268" rx="6" class="card" />
+    <text x="14" y="24" class="txt-h2">CANVAS: io_scope_8 DECODED READOUTS &amp; BIT-BAR (COMP-021)</text>
+    <g transform="translate(450, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">3</text>
+    </g>
+    <rect x="12" y="38" width="448" height="190" class="grid-box" />
+
+    <!-- Scope 1: BIN w/ incoming 0xAC wires -->
+    <g transform="translate(42, 48)">
+      <line x1="-18" y1="18" x2="0" y2="18" class="wire-low" />
+      <line x1="-18" y1="36" x2="0" y2="36" class="wire-low" />
+      <line x1="-18" y1="54" x2="0" y2="54" class="wire-high" />
+      <line x1="-18" y1="72" x2="0" y2="72" class="wire-high" />
+      <line x1="-18" y1="90" x2="0" y2="90" class="wire-low" />
+      <line x1="-18" y1="108" x2="0" y2="108" class="wire-high" />
+      <line x1="-18" y1="126" x2="0" y2="126" class="wire-low" />
+      <line x1="-18" y1="144" x2="0" y2="144" class="wire-high" />
+
+      <rect x="0" y="0" width="98" height="156" rx="5" class="gate-body" />
+      <rect x="10" y="8" width="80" height="140" rx="4" class="well-dark" />
+      <text x="16" y="24" class="txt-muted">SCOPE</text>
+      <rect x="56" y="14" width="28" height="13" rx="2" fill="#DBEAFE" stroke="#2563EB" stroke-width="1" />
+      <text x="70" y="24" text-anchor="middle" class="txt-mono-sm" fill="#1D4ED8">BIN</text>
+      <text x="50" y="84" text-anchor="middle" class="txt-mono">10101100</text>
+      <!-- 8-pip bar -->
+      <g transform="translate(18, 126)">
+        <rect x="0" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="8" y="0" width="6" height="6" rx="1" class="pip-off" />
+        <rect x="16" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="24" y="0" width="6" height="6" rx="1" class="pip-off" />
+        <rect x="32" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="40" y="0" width="6" height="6" rx="1" class="pip-on" />
+        <rect x="48" y="0" width="6" height="6" rx="1" class="pip-off" /><rect x="56" y="0" width="6" height="6" rx="1" class="pip-off" />
+      </g>
+      <text x="49" y="172" text-anchor="middle" class="txt-mono-sm">BIN Mode</text>
+    </g>
+
+    <!-- Scope 2: DEC Unsigned -->
+    <g transform="translate(188, 48)">
+      <rect x="0" y="0" width="98" height="156" rx="5" class="gate-body" />
+      <rect x="10" y="8" width="80" height="140" rx="4" class="well-dark" />
+      <text x="16" y="24" class="txt-muted">SCOPE</text>
+      <rect x="56" y="14" width="28" height="13" rx="2" fill="#DBEAFE" stroke="#2563EB" stroke-width="1" />
+      <text x="70" y="24" text-anchor="middle" class="txt-mono-sm" fill="#1D4ED8">DEC</text>
+      <text x="50" y="86" text-anchor="middle" class="txt-mono-lg">172</text>
+      <g transform="translate(18, 126)">
+        <rect x="0" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="8" y="0" width="6" height="6" rx="1" class="pip-off" />
+        <rect x="16" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="24" y="0" width="6" height="6" rx="1" class="pip-off" />
+        <rect x="32" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="40" y="0" width="6" height="6" rx="1" class="pip-on" />
+        <rect x="48" y="0" width="6" height="6" rx="1" class="pip-off" /><rect x="56" y="0" width="6" height="6" rx="1" class="pip-off" />
+      </g>
+      <text x="49" y="172" text-anchor="middle" class="txt-mono-sm">DEC (Unsigned)</text>
+    </g>
+
+    <!-- Scope 3: DEC Signed (-84) -->
+    <g transform="translate(334, 48)">
+      <rect x="0" y="0" width="98" height="156" rx="5" class="gate-body" />
+      <rect x="10" y="8" width="80" height="140" rx="4" class="well-dark" />
+      <text x="16" y="24" class="txt-muted">SCOPE</text>
+      <rect x="52" y="14" width="32" height="13" rx="2" fill="#DBEAFE" stroke="#2563EB" stroke-width="1" />
+      <text x="68" y="24" text-anchor="middle" class="txt-mono-sm" fill="#1D4ED8">DEC±</text>
+      <text x="50" y="86" text-anchor="middle" class="txt-mono-lg">-84</text>
+      <g transform="translate(18, 126)">
+        <rect x="0" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="8" y="0" width="6" height="6" rx="1" class="pip-off" />
+        <rect x="16" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="24" y="0" width="6" height="6" rx="1" class="pip-off" />
+        <rect x="32" y="0" width="6" height="6" rx="1" class="pip-on" /><rect x="40" y="0" width="6" height="6" rx="1" class="pip-on" />
+        <rect x="48" y="0" width="6" height="6" rx="1" class="pip-off" /><rect x="56" y="0" width="6" height="6" rx="1" class="pip-off" />
+      </g>
+      <text x="49" y="172" text-anchor="middle" class="txt-mono-sm">DEC± (Signed) / HEX</text>
+    </g>
+
+    <text x="14" y="246" class="txt-muted">• Reads SAB node_states[in0..in7] at 60fps (IPC-007); dirty-checks text to avoid CanvasTexture churn.</text>
+    <text x="14" y="260" class="txt-muted">• HEX mode displays 0xAC; pip bar tints MSB 7 (left) to LSB 0 (right) with zero heap allocations.</text>
+  </g>
+
+  <!-- PANEL 2C: io_7seg Polarity & io_color_led RGB332 States (y=612, h=288) -->
+  <g transform="translate(298, 612)">
+    <rect x="0" y="0" width="472" height="288" rx="6" class="card" />
+    <text x="14" y="24" class="txt-h2">CANVAS: io_7seg POLARITY &amp; io_color_led RGB332 STATES</text>
+
+    <!-- Left subpanel: io_7seg (Callout 4) -->
+    <rect x="12" y="38" width="218" height="206" rx="4" class="grid-box" />
+    <text x="20" y="54" class="txt-mono-sm">COMP-019 • io_7seg</text>
+    <g transform="translate(212, 54)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">4</text>
+    </g>
+
+    <!-- Active High '3' -->
+    <g transform="translate(28, 70)">
+      <rect x="0" y="0" width="76" height="132" rx="4" class="gate-body" />
+      <rect x="14" y="8" width="54" height="116" rx="3" class="well-dark" />
+      <polygon points="24,18 28,14 48,14 52,18 48,22 28,22" class="seg-lit" />
+      <polygon points="53,19 57,23 57,60 53,64 49,60 49,23" class="seg-lit" />
+      <polygon points="24,66 28,62 48,62 52,66 48,70 28,70" class="seg-lit" />
+      <polygon points="53,68 57,72 57,109 53,113 49,109 49,72" class="seg-lit" />
+      <polygon points="24,114 28,110 48,110 52,114 48,118 28,118" class="seg-lit" />
+      <polygon points="23,19 27,23 27,60 23,64 19,60 19,23" class="seg-unlit" />
+      <polygon points="23,68 27,72 27,109 23,113 19,109 19,72" class="seg-unlit" />
+      <circle cx="62" cy="114" r="3" class="seg-unlit" />
+      <text x="38" y="148" text-anchor="middle" class="txt-mono-sm">Active High</text>
+    </g>
+
+    <!-- Active Low (inverted segments) -->
+    <g transform="translate(128, 70)">
+      <rect x="0" y="0" width="76" height="132" rx="4" class="gate-body" />
+      <rect x="14" y="8" width="54" height="116" rx="3" class="well-dark" />
+      <polygon points="24,18 28,14 48,14 52,18 48,22 28,22" class="seg-unlit" />
+      <polygon points="53,19 57,23 57,60 53,64 49,60 49,23" class="seg-unlit" />
+      <polygon points="24,66 28,62 48,62 52,66 48,70 28,70" class="seg-unlit" />
+      <polygon points="53,68 57,72 57,109 53,113 49,109 49,72" class="seg-unlit" />
+      <polygon points="24,114 28,110 48,110 52,114 48,118 28,118" class="seg-unlit" />
+      <polygon points="23,19 27,23 27,60 23,64 19,60 19,23" class="seg-lit" />
+      <polygon points="23,68 27,72 27,109 23,113 19,109 19,72" class="seg-lit" />
+      <circle cx="62" cy="114" r="3" class="seg-lit" />
+      <text x="38" y="148" text-anchor="middle" class="txt-accent">Active Low (0=On)</text>
+    </g>
+
+    <!-- Right subpanel: io_color_led (Callout 5) -->
+    <rect x="242" y="38" width="218" height="206" rx="4" class="grid-box" />
+    <text x="250" y="54" class="txt-mono-sm">COMP-020 • io_color_led</text>
+    <g transform="translate(442, 54)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">5</text>
+    </g>
+
+    <!-- 0x00 Unlit -->
+    <g transform="translate(262, 74)">
+      <rect x="0" y="0" width="72" height="128" rx="6" class="gate-body" />
+      <circle cx="42" cy="64" r="20" fill="#F1F3F5" stroke="#6C757D" stroke-width="1.25" />
+      <circle cx="42" cy="64" r="15" fill="#E9ECEF" stroke="#ADB5BD" stroke-width="1.25" />
+      <text x="36" y="144" text-anchor="middle" class="txt-mono-sm">0x00 (Unlit)</text>
+    </g>
+
+    <!-- 0xE3 Lit + Halo -->
+    <g transform="translate(362, 74)">
+      <circle cx="42" cy="64" r="34" class="halo-ring" />
+      <rect x="0" y="0" width="72" height="128" rx="6" class="gate-body" />
+      <circle cx="42" cy="64" r="20" fill="#F1F3F5" stroke="#495057" stroke-width="1.25" />
+      <circle cx="42" cy="64" r="15" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.75" />
+      <circle cx="37" cy="59" r="3.5" fill="#FFFFFF" />
+      <text x="36" y="144" text-anchor="middle" class="txt-accent">0xE3 (Lit + Halo)</text>
+    </g>
+
+    <text x="14" y="262" class="txt-muted">• Cached Graphics + bloom/halo sprites (REQ-REND-003, ARCH-005); zero per-frame allocations.</text>
+    <text x="14" y="276" class="txt-muted">• RGB332 maps R[7:5], G[4:2], B[1:0] to 24-bit lens tint; 0x00 hides halo and dims lens.</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- COLUMN 3: CONTEXTUAL PROPERTY INSPECTOR MODES (x=784, w=480)            -->
+  <!-- ======================================================================= -->
+
+  <!-- INSPECTOR CARD 6: io_input_8 (y=44, h=288) -->
+  <g transform="translate(784, 44)">
+    <rect x="0" y="0" width="480" height="288" rx="6" class="card" />
+    <text x="16" y="24" class="txt-h2">INSPECTOR: io_input_8 — 8-BIT INPUT CONFIG (COMP-018)</text>
+    <g transform="translate(458, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">6</text>
+    </g>
+    <line x1="12" y1="36" x2="468" y2="36" class="divider" />
+
+    <!-- Identity & Transform Strip -->
+    <text x="16" y="56" class="txt-sm">Label</text>
+    <rect x="60" y="42" width="144" height="24" rx="4" class="ctrl-white" /><text x="68" y="58" class="txt-mono">IN_BYTE</text>
+    <text x="218" y="56" class="txt-sm">Rot:</text>
+    <rect x="246" y="42" width="38" height="24" rx="3" class="ctrl-primary" /><text x="265" y="58" text-anchor="middle" class="txt-accent">0°</text>
+    <rect x="288" y="42" width="38" height="24" rx="3" class="ctrl" /><text x="307" y="58" text-anchor="middle" class="txt-sm">90°</text>
+    <rect x="330" y="42" width="42" height="24" rx="3" class="ctrl" /><text x="351" y="58" text-anchor="middle" class="txt-sm">180°</text>
+    <rect x="376" y="42" width="42" height="24" rx="3" class="ctrl" /><text x="397" y="58" text-anchor="middle" class="txt-sm">270°</text>
+    <text x="428" y="58" class="txt-muted">5x9u</text>
+
+    <line x1="12" y1="74" x2="468" y2="74" class="divider" />
+    <text x="16" y="92" class="txt-h2">COMPONENT PARAMETERS</text>
+
+    <!-- Display Radix -->
+    <text x="16" y="114" class="txt-sm">Display Radix</text>
+    <rect x="148" y="98" width="96" height="24" rx="4" class="ctrl" /><text x="196" y="114" text-anchor="middle" class="txt-sm">BIN</text>
+    <rect x="252" y="98" width="96" height="24" rx="4" class="ctrl-primary" /><text x="300" y="114" text-anchor="middle" class="txt-accent">● DEC</text>
+    <rect x="356" y="98" width="108" height="24" rx="4" class="ctrl" /><text x="410" y="114" text-anchor="middle" class="txt-sm">HEX</text>
+
+    <!-- Initial / Reset Value -->
+    <text x="16" y="148" class="txt-sm">Initial / Reset Value</text>
+    <rect x="148" y="132" width="32" height="26" rx="4" class="ctrl" /><text x="164" y="149" text-anchor="middle" class="txt-mono">−</text>
+    <rect x="186" y="132" width="240" height="26" rx="4" class="ctrl-white" /><text x="196" y="149" class="txt-mono">172</text>
+    <rect x="432" y="132" width="32" height="26" rx="4" class="ctrl" /><text x="448" y="149" text-anchor="middle" class="txt-mono">+</text>
+    <text x="148" y="172" class="txt-muted">Accepts 0..255, 0x00..0xFF, or 0b00000000..11111111</text>
+
+    <!-- Quick Presets -->
+    <text x="16" y="198" class="txt-sm">Quick Presets</text>
+    <rect x="148" y="182" width="98" height="24" rx="4" class="ctrl" /><text x="197" y="198" text-anchor="middle" class="txt-mono-sm">0 (0x00)</text>
+    <rect x="254" y="182" width="102" height="24" rx="4" class="ctrl" /><text x="305" y="198" text-anchor="middle" class="txt-mono-sm">128 (0x80)</text>
+    <rect x="364" y="182" width="100" height="24" rx="4" class="ctrl" /><text x="414" y="198" text-anchor="middle" class="txt-mono-sm">255 (0xFF)</text>
+
+    <!-- Live Summary Info-Box -->
+    <rect x="16" y="216" width="448" height="58" rx="4" class="panel-subtle" />
+    <text x="26" y="236" class="txt-mono">Live Output: 172  |  0xAC  |  10101100</text>
+    <text x="26" y="256" class="txt-muted">Click ▲/▼ on canvas to step live (no Undo); Reset restores Initial Value.</text>
+  </g>
+
+  <!-- INSPECTOR CARD 7: io_scope_8 (y=344, h=200) -->
+  <g transform="translate(784, 344)">
+    <rect x="0" y="0" width="480" height="200" rx="6" class="card" />
+    <text x="16" y="24" class="txt-h2">INSPECTOR: io_scope_8 — 8-BIT SCOPE (COMP-021)</text>
+    <g transform="translate(458, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">7</text>
+    </g>
+    <line x1="12" y1="36" x2="468" y2="36" class="divider" />
+
+    <!-- Display Radix -->
+    <text x="16" y="62" class="txt-sm">Display Radix</text>
+    <rect x="148" y="46" width="96" height="24" rx="4" class="ctrl" /><text x="196" y="62" text-anchor="middle" class="txt-sm">BIN</text>
+    <rect x="252" y="46" width="96" height="24" rx="4" class="ctrl-primary" /><text x="300" y="62" text-anchor="middle" class="txt-accent">● DEC</text>
+    <rect x="356" y="46" width="108" height="24" rx="4" class="ctrl" /><text x="410" y="62" text-anchor="middle" class="txt-sm">HEX</text>
+
+    <!-- Decimal Sign -->
+    <text x="16" y="96" class="txt-sm">Decimal Sign</text>
+    <rect x="148" y="80" width="154" height="24" rx="4" class="ctrl" /><text x="225" y="96" text-anchor="middle" class="txt-sm">Unsigned (0..255)</text>
+    <rect x="310" y="80" width="154" height="24" rx="4" class="ctrl-primary" /><text x="387" y="96" text-anchor="middle" class="txt-accent">● Signed (-128..127)</text>
+    <text x="148" y="118" class="txt-muted">Signed toggle active when radix == DEC; muted for BIN / HEX.</text>
+
+    <!-- Live Decoded Info-Box -->
+    <rect x="16" y="130" width="448" height="56" rx="4" class="panel-subtle" />
+    <text x="26" y="150" class="txt-h2">LIVE DECODED READOUT (SAB)</text>
+    <text x="26" y="170" class="txt-mono">BIN: 10101100   |   DEC: 172 (Signed: -84)   |   HEX: 0xAC</text>
+  </g>
+
+  <!-- INSPECTOR CARD 8: io_7seg, io_color_led & Sequential/Arithmetic Info (y=556, h=344) -->
+  <g transform="translate(784, 556)">
+    <rect x="0" y="0" width="480" height="344" rx="6" class="card" />
+    <text x="16" y="24" class="txt-h2">INSPECTOR: io_7seg, io_color_led &amp; SEQUENTIAL / ARITHMETIC PANELS</text>
+    <g transform="translate(458, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">8</text>
+    </g>
+    <line x1="12" y1="36" x2="468" y2="36" class="divider" />
+
+    <!-- Subcard A: io_7seg -->
+    <rect x="16" y="46" width="448" height="106" rx="5" class="panel-subtle" />
+    <text x="26" y="64" class="txt-h2">WHEN SELECTED: io_7seg (COMP-019)</text>
+    <text x="26" y="88" class="txt-sm">Segment Color</text>
+    <rect x="148" y="72" width="72" height="24" rx="4" class="ctrl-primary" /><text x="184" y="88" text-anchor="middle" class="txt-accent">● Red</text>
+    <rect x="226" y="72" width="72" height="24" rx="4" class="ctrl" /><text x="262" y="88" text-anchor="middle" class="txt-sm">○ Green</text>
+    <rect x="304" y="72" width="72" height="24" rx="4" class="ctrl" /><text x="340" y="88" text-anchor="middle" class="txt-sm">○ Yellow</text>
+    <rect x="382" y="72" width="72" height="24" rx="4" class="ctrl" /><text x="418" y="88" text-anchor="middle" class="txt-sm">○ Blue</text>
+
+    <text x="26" y="122" class="txt-sm">Input Polarity</text>
+    <rect x="148" y="106" width="150" height="24" rx="4" class="ctrl-primary" /><text x="223" y="122" text-anchor="middle" class="txt-accent">● Active High (1=On)</text>
+    <rect x="304" y="106" width="150" height="24" rx="4" class="ctrl" /><text x="379" y="122" text-anchor="middle" class="txt-sm">Active Low (0=On)</text>
+    <text x="26" y="144" class="txt-muted">Direct mapping: pins a..g + dp (no built-in BCD decoder).</text>
+
+    <!-- Subcard B: io_color_led -->
+    <rect x="16" y="162" width="448" height="72" rx="5" class="panel-subtle" />
+    <text x="26" y="180" class="txt-h2">WHEN SELECTED: io_color_led (COMP-020)</text>
+    <rect x="26" y="190" width="32" height="32" rx="5" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.5" />
+    <text x="68" y="203" class="txt-mono">RGB332: 0xE3  -&gt;  #FF00FF (R=255, G=0, B=255)</text>
+    <text x="68" y="220" class="txt-muted">Bits: R[7:5]=r2..r0 | G[4:2]=g2..g0 | B[1:0]=b1..b0 (0x00 unlit)</text>
+
+    <!-- Subcard C: Sequential & Arithmetic Info -->
+    <rect x="16" y="244" width="448" height="86" rx="5" class="panel-subtle" />
+    <text x="26" y="262" class="txt-h2">WHEN SELECTED: COMP-011..017 (SEQUENTIAL &amp; ARITHMETIC)</text>
+    <text x="26" y="282" class="txt-mono-sm">• ff_d / ff_sr / ff_jk / ff_t: Rising-edge clk 0-&gt;1 (1 tick); Reset: Q=0</text>
+    <text x="26" y="298" class="txt-mono-sm">• seq_latch_8 / seq_counter_8: Live Q = 0x2A (42) | clk / rst / en rule</text>
+    <text x="26" y="314" class="txt-mono-sm">• arith_adder_8: Live A=0x12 + B=0x05 + Cin=0 -&gt; Sum=0x17, Cout=0</text>
+  </g>
+</svg>

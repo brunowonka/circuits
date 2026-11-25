@@ -1260,12 +1260,12 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
   // F11: Searchable Parts Palette
   // ---------------------------------------------------------------------------
   describe('F11: Searchable Parts Palette', () => {
-    it('T1-F11-01: default palette contains all 4+1 categories, 10 COMP-* parts, and 2 port markers', async () => {
+    it('T1-F11-01: default palette contains all 21 built-in COMP-* parts and 2 port markers', async () => {
       const h = await makeHarness();
       const all = getAllCatalogDescriptors(h.workspace.customIcRegistry);
-      expect(h.workspace.filteredCatalog).toHaveLength(12);
-      expect(all).toHaveLength(12);
-      expect(BUILTIN_CATALOG).toHaveLength(10);
+      expect(h.workspace.filteredCatalog).toHaveLength(23);
+      expect(all).toHaveLength(23);
+      expect(BUILTIN_CATALOG).toHaveLength(21);
       expect(PORT_MARKER_CATALOG).toHaveLength(2);
     });
 
@@ -1288,7 +1288,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
 
       h.dispatchKeydown({ key: 'Escape', targetTagName: 'INPUT' });
       expect(h.workspace.paletteSearchQuery).toBe('');
-      expect(h.workspace.filteredCatalog).toHaveLength(12);
+      expect(h.workspace.filteredCatalog).toHaveLength(23);
     });
 
     it('T1-F11-04: toggleArmPlacement arms and disarms armedComponentTypeId cleanly', async () => {
@@ -1820,6 +1820,11 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       const allowedE2eSources = new Set<string>([
         ...requiredE2eSources,
         './phase4_sim_t5_adversarial.test.ts',
+        './phase5_t1_features.test.ts',
+        './phase5_t2_boundaries.test.ts',
+        './phase5_t3_combinations.test.ts',
+        './phase5_t4_workloads.test.ts',
+        './phase5_t5_adversarial.test.ts',
       ]);
       const actualE2eSources = Object.keys(allE2eSources).sort();
       for (const file of actualE2eSources) {
@@ -1842,7 +1847,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       const allE2eSources = { ...e2eSources, ...e2eTestSources };
       const fileCount = Object.keys(allE2eSources).length;
       expect(fileCount).toBeGreaterThanOrEqual(16);
-      expect(fileCount).toBeLessThanOrEqual(17);
+      expect(fileCount).toBeLessThanOrEqual(22);
       for (const [path, src] of Object.entries(allE2eSources)) {
         const importLines = src.match(/from\s+['"]\.\.\/[^'"]+['"]/g) ?? [];
         for (const imp of importLines) {

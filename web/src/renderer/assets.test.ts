@@ -45,11 +45,37 @@ describe('assets.ts', () => {
       assets.portInputOutline,
       assets.portOutputFill,
       assets.portOutputOutline,
+      assets.ffBody3x3,
+      assets.ffBody3x4,
+      assets.latch8Body,
+      assets.counter8Body,
+      assets.adder8Body,
+      assets.clkChevron,
+      assets.qBarOverbar,
+      assets.input8Housing,
+      assets.input8ZoneBorder,
+      assets.input8ZoneFill,
+      assets.input8ArrowUp,
+      assets.input8ArrowDown,
+      assets.sevenSegHousing,
+      assets.seg7Horiz,
+      assets.seg7Vert,
+      assets.seg7Dp,
+      assets.seg7HorizHalo,
+      assets.seg7VertHalo,
+      assets.seg7DpHalo,
+      assets.colorLedHousing,
+      assets.colorLedLens,
+      assets.colorLedSpecular,
+      assets.scope8Housing,
+      assets.scopeBitPip,
       assets.unknownFallback,
     ];
     for (const ctx of sharedContexts) {
       expect(ctx.destroyed).toBe(false);
     }
+    expect(assets.byteReadoutStyle.fontSize).toBe(12);
+    expect(assets.badgeMicroStyle.fontSize).toBe(8);
 
     // Custom IC body cache reuses identical height contexts
     const ic3a = getOrCreateCustomIcBodyContext(assets, 3);

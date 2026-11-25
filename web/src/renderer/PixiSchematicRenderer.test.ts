@@ -1,4 +1,4 @@
-import { Container } from 'pixi.js';
+import { Container, Text } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type ComponentId,
@@ -431,7 +431,9 @@ describe('PixiSchematicRenderer.ts', () => {
         canvasListeners.get(t)?.delete(cb);
       };
 
-      const renderer = new PixiSchematicRenderer(callbacks, { createApplication: () => app });
+      const renderer = new PixiSchematicRenderer(callbacks, {
+        createApplication: () => app,
+      });
       const host = createFakeHostElement(800, 600);
 
       // Concurrent init() calls share pending promise
@@ -491,5 +493,100 @@ describe('PixiSchematicRenderer.ts', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('dispatches onStepByteInput for io_input_8 inc/dec clicks and forwards getPendingByteInput', async () => {
+    const canvasListeners = new Map<string, Set<(ev: unknown) => void>>();
+    const onStepByteInput = vi.fn();
+    let pendingByte: number | undefined = 12;
+    const callbacks: SchematicRendererCallbacks = {
+      ...createCallbacks(),
+      onStepByteInput,
+    };
+    const { app } = createFakeApp();
+    const canvas = app.canvas as unknown as {
+      addEventListener: (t: string, cb: (ev: unknown) => void) => void;
+      removeEventListener: (t: string, cb: (ev: unknown) => void) => void;
+    };
+    canvas.addEventListener = (t: string, cb: (ev: unknown) => void) => {
+      let set = canvasListeners.get(t);
+      if (!set) {
+        set = new Set();
+        canvasListeners.set(t, set);
+      }
+      set.add(cb);
+    };
+    canvas.removeEventListener = (t: string, cb: (ev: unknown) => void) => {
+      canvasListeners.get(t)?.delete(cb);
+    };
+
+    const renderer = new PixiSchematicRenderer(callbacks, {
+      createApplication: () => app,
+    });
+    await renderer.init(createFakeHostElement(800, 600));
+
+    const input8: PlacedComponent = {
+      id: asComponentId(42),
+      typeId: 'io_input_8',
+      x: asGridX(0),
+      y: asGridY(0),
+      rotation: 0,
+      label: 'BYTE',
+      params: { value: 10, radix: 'dec' },
+    };
+
+    renderer.syncState(
+      makeState({
+        components: [input8],
+        getPendingByteInput: (id) => (id === input8.id ? pendingByte : undefined),
+      }),
+    );
+
+    const worldContainer = app.stage.children[1] as Container;
+    const labelLayer = worldContainer.children[3] as Container;
+    const input8Labels = labelLayer.children[0] as Container;
+    const readoutText = input8Labels.children.find(
+      (ch): ch is Text => ch instanceof Text && ch.text === '12',
+    );
+    expect(readoutText).toBeDefined();
+
+    // Update live signals with new pending byte
+    pendingByte = 99;
+    renderer.updateLiveSignals({
+      nodeStates: new Uint8Array(16),
+      activeNodeCount: 0,
+      heldButtons: new Set(),
+      getPendingSwitchLevel: () => undefined,
+      getPendingByteInput: (id) => (id === input8.id ? pendingByte : undefined),
+    });
+    expect(readoutText?.text).toBe('99');
+
+    // Convert world (52, 43) [inc] and (52, 173) [dec] to current screen coords
+    const cam = renderer.getCamera();
+    const incScreenX = cam.panX + 52 * cam.zoom;
+    const incScreenY = cam.panY + 43 * cam.zoom;
+    const decScreenX = cam.panX + 52 * cam.zoom;
+    const decScreenY = cam.panY + 173 * cam.zoom;
+
+    for (const cb of canvasListeners.get('pointerdown') ?? []) {
+      cb({
+        pointerId: 1,
+        button: 0,
+        clientX: incScreenX,
+        clientY: incScreenY,
+        detail: 1,
+      });
+      cb({
+        pointerId: 1,
+        button: 0,
+        clientX: decScreenX,
+        clientY: decScreenY,
+        detail: 1,
+      });
+    }
+    expect(onStepByteInput).toHaveBeenNthCalledWith(1, input8.id, 1);
+    expect(onStepByteInput).toHaveBeenNthCalledWith(2, input8.id, -1);
+
+    renderer.destroy();
   });
 });

@@ -32,6 +32,11 @@ export const RENDERER_METRICS = {
   switchThumbRadiusPx: 6.5,
   ledLensRadiusPx: 12.5,
   ledHaloRadiusPx: 32,
+  icCornerRadiusPx: 4,
+  colorLedBezelRadiusPx: 24,
+  colorLedLensRadiusPx: 18,
+  colorLedHaloRadiusPx: 38,
+  scopePipSizePx: 6,
   selectionCornerSizePx: 6,
   hitTolerancePx: 6,
 } as const;
@@ -91,6 +96,12 @@ export const RENDERER_COLORS = {
   actuatorIdleStroke: 0x6e7681,
   actuatorActiveStroke: 0x3b82f6,
   actuatorActiveFill: 0x2563eb,
+  // Expanded catalog peripherals (`COMP-011`..`COMP-021`, `decision-log/005 §2.7`)
+  colorLedUnlit: 0x1e2430,
+  dividerStroke: 0x30363d,
+  oledWellFill: 0x0d1117,
+  badgeBg: 0x1c2128,
+  scopePipOff: 0x484f58,
 } as const;
 
 /** Alpha float tokens matching `docs/wireframes/05-renderer-theme-and-canvas-spec.md`. */
@@ -116,6 +127,7 @@ export const RENDERER_ALPHAS = {
   marqueeStroke: 0.95,
   warningBadgeFill: 0.22,
   actuatorActiveFill: 0.35,
+  input8HoverFill: 0.14,
   ledLens: 1.0,
   ledHaloLit: 0.65,
   ledHaloUnlit: 0.0,
@@ -149,6 +161,9 @@ export const RENDERER_STROKES = {
   warningBadgeRxPx: 3,
   actuatorZoneDash: [3, 2] as readonly [number, number],
   ledSpecularRadiusPx: 3.5,
+  colorLedSpecularRadiusPx: 4.5,
+  qBarOverbarPx: 1.25,
+  clkChevronStrokePx: 1.75,
   selectionHandleMinScreenPx: 5,
   pinSnapMinScreenPx: 10,
 } as const;
@@ -177,6 +192,10 @@ export const RENDERER_TYPOGRAPHY = {
   secondaryLabelWeight: '500',
   badgeLabelSizePx: 10,
   badgeLabelWeight: '700',
+  byteReadoutSizePx: 12,
+  byteReadoutWeight: '700',
+  badgeMicroSizePx: 8,
+  badgeMicroWeight: '700',
   labelMarginDefaultPx: 8,
   labelMarginSelectedPx: 12,
   labelMarginLedPx: 14,

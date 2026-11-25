@@ -1,8 +1,9 @@
-import { Container, Graphics, Sprite, Text, TilingSprite } from 'pixi.js';
+import { Container, Graphics, type GraphicsContext, Sprite, Text, TilingSprite } from 'pixi.js';
 import {
   type CompilerDiagnostic,
   type ComponentId,
   type CustomIcRegistry,
+  type DisplayRadix,
   type GridPoint,
   type LogicLevel,
   type NodeId,
@@ -10,6 +11,7 @@ import {
   type RotationDeg,
   type WireId,
   type WireSegment,
+  formatByteValue,
   getComponentDescriptor,
   getComponentPinWorldPositions,
   isCustomComponentTypeId,
@@ -277,13 +279,31 @@ interface SceneComponentEntry {
   readonly primaryLabelText: Text | null;
   readonly primaryLabelIsWarning: boolean;
   readonly warningPillGfx: Graphics | null;
-  readonly microLabelTexts: readonly Text[];
+  readonly microObjects: readonly Container[];
   readonly pinEntries: readonly ScenePinEntry[];
   readonly ledLensGfx: Graphics | null;
   readonly ledSpecularGfx: Graphics | null;
   readonly ledHaloSprite: Sprite | null;
   readonly ledLitHex: number;
   readonly ledUnlitHex: number;
+  readonly sevenSegGfx: readonly Graphics[];
+  readonly sevenSegHaloGfx: readonly Graphics[];
+  readonly sevenSegActiveLow: boolean;
+  readonly colorLedLensGfx: Graphics | null;
+  readonly colorLedSpecularGfx: Graphics | null;
+  readonly colorLedHaloSprite: Sprite | null;
+  readonly scopePipGfx: readonly Graphics[];
+  readonly input8IncFillGfx: Graphics | null;
+  readonly input8IncBorderGfx: Graphics | null;
+  readonly input8DecFillGfx: Graphics | null;
+  readonly input8DecBorderGfx: Graphics | null;
+  readonly valueReadoutText: Text | null;
+  readonly defaultByteValue: number;
+  readonly displayRadix: DisplayRadix;
+  readonly displaySigned: boolean;
+  lastDisplayedByte: number;
+  lastDisplayedRadix: DisplayRadix | '';
+  lastDisplayedSigned: boolean;
   readonly switchThumbGfx: Graphics | null;
   readonly switchBorderGfx: Graphics | null;
   readonly defaultSwitchState: LogicLevel;
@@ -470,6 +490,9 @@ export class SchematicScene {
     this.reconcileComponents(input, selectedCompSet);
     this.reconcileContentionOverlay(input);
     this.applyLodVisibility();
+    if (this.lastInteraction !== null) {
+      this.syncInput8ActuatorHighlight(this.lastInteraction);
+    }
     this.refreshSelectionAndHoverOverlay();
   }
 
@@ -509,6 +532,7 @@ export class SchematicScene {
     }
 
     this.applyDragPreviewTransforms(snapshot.dragPreview);
+    this.syncInput8ActuatorHighlight(snapshot);
     this.refreshSelectionAndHoverOverlay();
     this.refreshInteractiveOverlay(snapshot);
   }
@@ -522,6 +546,7 @@ export class SchematicScene {
     activeNodeCount: number,
     heldButtons: ReadonlySet<ComponentId>,
     getPendingSwitchLevel: (id: ComponentId) => LogicLevel | undefined,
+    getPendingByteInput?: (id: ComponentId) => number | undefined,
   ): void {
     if (this.destroyed) return;
 
@@ -669,6 +694,7 @@ export class SchematicScene {
       }
 
       let primaryLevel = -1; // -1 = uncompiled, 0 = low, 1 = high
+      let pendingByte: number | undefined;
       if (c.typeId === 'io_button' && heldButtons.has(c.id)) {
         primaryLevel = 1;
       } else if (c.typeId === 'io_switch') {
@@ -676,8 +702,12 @@ export class SchematicScene {
         if (pending !== undefined) {
           primaryLevel = pending;
         }
+      } else if (c.typeId === 'io_input_8' && getPendingByteInput !== undefined) {
+        pendingByte = getPendingByteInput(c.id);
       }
 
+      let rawByte = 0;
+      let anyCompiled = false;
       const pins = c.pinEntries;
       for (let p = 0; p < pins.length; p++) {
         const pin = pins[p];
@@ -690,10 +720,23 @@ export class SchematicScene {
           pin.direction === 'output'
         ) {
           pinLevel = primaryLevel;
+        } else if (
+          pendingByte !== undefined &&
+          c.typeId === 'io_input_8' &&
+          pin.direction === 'output'
+        ) {
+          pinLevel = (pendingByte >>> p) & 1;
         } else {
           const nid = pin.nodeId;
           if (nid !== undefined && nid >= 0 && nid < activeNodeCount && nid < nodeStates.length) {
             pinLevel = (nodeStates[nid] ?? 0) & 1;
+          }
+        }
+
+        if (pinLevel !== -1) {
+          anyCompiled = true;
+          if (pinLevel === 1 && p < 8) {
+            rawByte |= 1 << p;
           }
         }
 
@@ -732,6 +775,84 @@ export class SchematicScene {
           c.ledHaloSprite.tint = c.ledLitHex;
           c.ledHaloSprite.alpha = isLit ? RENDERER_ALPHAS.ledHaloLit : RENDERER_ALPHAS.ledHaloUnlit;
           c.ledHaloSprite.visible = isLit;
+        }
+      } else if (c.sevenSegGfx.length === 8) {
+        for (let p = 0; p < 8; p++) {
+          const bit = (rawByte >>> p) & 1;
+          const segLit = c.sevenSegActiveLow ? bit === 0 : bit === 1;
+          const segGfx = c.sevenSegGfx[p];
+          if (segGfx !== undefined) {
+            segGfx.tint = segLit ? c.ledLitHex : c.ledUnlitHex;
+          }
+          const haloGfx = c.sevenSegHaloGfx[p];
+          if (haloGfx !== undefined) {
+            haloGfx.visible = segLit;
+            haloGfx.tint = c.ledLitHex;
+            haloGfx.alpha = segLit ? RENDERER_ALPHAS.ledHaloLit : RENDERER_ALPHAS.ledHaloUnlit;
+          }
+        }
+      } else if (c.colorLedLensGfx !== null) {
+        if (rawByte === 0) {
+          c.colorLedLensGfx.tint = RENDERER_COLORS.colorLedUnlit;
+          if (c.colorLedSpecularGfx !== null) {
+            c.colorLedSpecularGfx.alpha = RENDERER_ALPHAS.ledSpecularUnlit;
+          }
+          if (c.colorLedHaloSprite !== null) {
+            c.colorLedHaloSprite.visible = false;
+            c.colorLedHaloSprite.alpha = RENDERER_ALPHAS.ledHaloUnlit;
+          }
+        } else {
+          const r3 = (rawByte >>> 5) & 0x07;
+          const g3 = (rawByte >>> 2) & 0x07;
+          const b2 = rawByte & 0x03;
+          const r8 = (r3 << 5) | (r3 << 2) | (r3 >>> 1);
+          const g8 = (g3 << 5) | (g3 << 2) | (g3 >>> 1);
+          const b8 = b2 * 85;
+          const hex = ((r8 << 16) | (g8 << 8) | b8) >>> 0;
+          c.colorLedLensGfx.tint = hex;
+          if (c.colorLedSpecularGfx !== null) {
+            c.colorLedSpecularGfx.alpha = RENDERER_ALPHAS.ledSpecularLit;
+          }
+          if (c.colorLedHaloSprite !== null) {
+            c.colorLedHaloSprite.tint = hex;
+            c.colorLedHaloSprite.alpha = RENDERER_ALPHAS.ledHaloLit;
+            c.colorLedHaloSprite.visible = true;
+          }
+        }
+      } else if (c.typeId === 'io_input_8') {
+        const byte =
+          pendingByte !== undefined
+            ? pendingByte & 0xff
+            : anyCompiled
+              ? rawByte
+              : c.defaultByteValue;
+        if (
+          c.valueReadoutText !== null &&
+          (byte !== c.lastDisplayedByte || c.displayRadix !== c.lastDisplayedRadix)
+        ) {
+          c.lastDisplayedByte = byte;
+          c.lastDisplayedRadix = c.displayRadix;
+          c.valueReadoutText.text = formatByteValue(byte, c.displayRadix, false);
+        }
+      } else if (c.typeId === 'io_scope_8') {
+        const byte = anyCompiled ? rawByte : 0;
+        for (let p = 0; p < c.scopePipGfx.length; p++) {
+          const pip = c.scopePipGfx[p];
+          if (pip !== undefined) {
+            pip.tint =
+              ((byte >>> p) & 1) === 1 ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.scopePipOff;
+          }
+        }
+        if (
+          c.valueReadoutText !== null &&
+          (byte !== c.lastDisplayedByte ||
+            c.displayRadix !== c.lastDisplayedRadix ||
+            c.displaySigned !== c.lastDisplayedSigned)
+        ) {
+          c.lastDisplayedByte = byte;
+          c.lastDisplayedRadix = c.displayRadix;
+          c.lastDisplayedSigned = c.displaySigned;
+          c.valueReadoutText.text = formatByteValue(byte, c.displayRadix, c.displaySigned);
         }
       } else if (c.switchThumbGfx !== null) {
         c.switchThumbGfx.x = isLit ? 28 : 16;
@@ -860,7 +981,7 @@ export class SchematicScene {
         c.primaryLabelText.visible =
           c.primaryLabelIsWarning || lod.showUnselectedPrimaryLabels || c.isSelected || c.hasError;
       }
-      for (const m of c.microLabelTexts) {
+      for (const m of c.microObjects) {
         m.visible = lod.showMicroLabels;
       }
       for (const p of c.pinEntries) {
@@ -972,7 +1093,11 @@ export class SchematicScene {
   }
 
   private reconcileJunctions(
-    junctionPoints: readonly { readonly x: number; readonly y: number; readonly nodeId: NodeId }[],
+    junctionPoints: readonly {
+      readonly x: number;
+      readonly y: number;
+      readonly nodeId: NodeId;
+    }[],
   ): void {
     const keys = junctionPoints.map((j) => `${j.x},${j.y}`);
     const { toRemove } = diffIdKeys(this.junctionMap.keys(), keys);
@@ -1054,7 +1179,7 @@ export class SchematicScene {
               .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
               .map(([k, v]) => `${k}=${v}`)
               .join(',');
-      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${isSelected}|${hasError}|${customFp}|${pinSig}`;
+      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${isSelected}|${hasError}|${customFp}|${pinSig}`;
 
       const existing = this.componentMap.get(comp.id);
       if (existing !== undefined && existing.signature === sig) {
@@ -1118,7 +1243,7 @@ export class SchematicScene {
     this.componentLayer.addChild(outerContainer);
     this.labelLayer.addChild(labelContainer);
 
-    const microLabelTexts: Text[] = [];
+    const microObjects: Container[] = [];
     const pinEntries: ScenePinEntry[] = [];
 
     let ledLensGfx: Graphics | null = null;
@@ -1126,6 +1251,25 @@ export class SchematicScene {
     let ledHaloSprite: Sprite | null = null;
     let ledLitHex: number = RENDERER_LED_COLORS.red.lit;
     let ledUnlitHex: number = RENDERER_LED_COLORS.red.unlit;
+    const sevenSegGfx: Graphics[] = [];
+    const sevenSegHaloGfx: Graphics[] = [];
+    const sevenSegActiveLow = comp.params.activeLow === true;
+    let colorLedLensGfx: Graphics | null = null;
+    let colorLedSpecularGfx: Graphics | null = null;
+    let colorLedHaloSprite: Sprite | null = null;
+    const scopePipGfx: Graphics[] = [];
+    let input8IncFillGfx: Graphics | null = null;
+    let input8IncBorderGfx: Graphics | null = null;
+    let input8DecFillGfx: Graphics | null = null;
+    let input8DecBorderGfx: Graphics | null = null;
+    let valueReadoutText: Text | null = null;
+    const defaultByteValue = (comp.params.value ?? 0) & 0xff;
+    const displayRadix: DisplayRadix = comp.params.radix ?? 'dec';
+    const displaySigned = comp.params.signed === true;
+    const lastDisplayedByte = comp.typeId === 'io_input_8' ? defaultByteValue : 0;
+    const lastDisplayedRadix: DisplayRadix | '' =
+      comp.typeId === 'io_input_8' || comp.typeId === 'io_scope_8' ? displayRadix : '';
+    const lastDisplayedSigned = comp.typeId === 'io_scope_8' ? displaySigned : false;
     let switchThumbGfx: Graphics | null = null;
     let switchBorderGfx: Graphics | null = null;
     const defaultSwitchState: LogicLevel = comp.params.defaultState === 1 ? 1 : 0;
@@ -1133,6 +1277,28 @@ export class SchematicScene {
     let buttonZoneGfx: Graphics | null = null;
     let clockWaveGfx: Graphics | null = null;
     let portOutlineGfx: Graphics | null = null;
+
+    const bw = baseW * UNIT_PX;
+    const bh = baseH * UNIT_PX;
+    const addUprightText = (
+      text: string,
+      localX: number,
+      localY: number,
+      anchor: { readonly x: number; readonly y: number },
+      tint: number,
+      style = this.assets.microLabelStyle,
+      isMicro = true,
+    ): Text => {
+      const pt = transformLocalPoint(localX, localY, bw, bh, comp.rotation);
+      const label = new Text({ text, style, anchor });
+      label.position.set(baseX + pt.x, baseY + pt.y);
+      label.tint = tint;
+      labelContainer.addChild(label);
+      if (isMicro) {
+        microObjects.push(label);
+      }
+      return label;
+    };
 
     // 1. Component body & internal actuators
     if (comp.typeId === 'gate_not') {
@@ -1186,7 +1352,7 @@ export class SchematicScene {
       clockText.position.set(baseX + pos.x, baseY + pos.y);
       clockText.tint = RENDERER_COLORS.labelSecondary;
       labelContainer.addChild(clockText);
-      microLabelTexts.push(clockText);
+      microObjects.push(clockText);
     } else if (comp.typeId === 'io_led') {
       const ledColor = comp.params.color ?? 'red';
       const pair = RENDERER_LED_COLORS[ledColor];
@@ -1234,13 +1400,355 @@ export class SchematicScene {
       tagText.position.set(baseX + pos.x, baseY + pos.y);
       tagText.tint = RENDERER_COLORS.labelSecondary;
       labelContainer.addChild(tagText);
-      microLabelTexts.push(tagText);
+      microObjects.push(tagText);
+    } else if (
+      comp.typeId === 'ff_d' ||
+      comp.typeId === 'ff_t' ||
+      comp.typeId === 'ff_sr' ||
+      comp.typeId === 'ff_jk'
+    ) {
+      const isCompact = comp.typeId === 'ff_d' || comp.typeId === 'ff_t';
+      bodyContainer.addChild(
+        new Graphics(isCompact ? this.assets.ffBody3x3 : this.assets.ffBody3x4),
+      );
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 2 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+
+      const centerBadge =
+        comp.typeId === 'ff_d'
+          ? 'DFF'
+          : comp.typeId === 'ff_t'
+            ? 'TFF'
+            : comp.typeId === 'ff_sr'
+              ? 'SR'
+              : 'JK';
+      addUprightText(
+        centerBadge,
+        isCompact ? 36 : 44,
+        isCompact ? 36 : 48,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+      );
+
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      const topInName =
+        comp.typeId === 'ff_d'
+          ? 'D'
+          : comp.typeId === 'ff_t'
+            ? 'T'
+            : comp.typeId === 'ff_sr'
+              ? 'S'
+              : 'J';
+      addUprightText(topInName, 12, 1 * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      addUprightText('CLK', 18, 2 * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      if (!isCompact) {
+        addUprightText(
+          comp.typeId === 'ff_sr' ? 'R' : 'K',
+          12,
+          3 * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+
+      addUprightText('Q', bw - 12, 1 * UNIT_PX, outAnchor, RENDERER_COLORS.labelIcPin);
+      const qBarY = (isCompact ? 2 : 3) * UNIT_PX;
+      const qBarPt = transformLocalPoint(bw - 16, qBarY, bw, bh, comp.rotation);
+      const qBarText = new Text({
+        text: 'Q',
+        style: this.assets.microLabelStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      qBarText.position.set(baseX + qBarPt.x, baseY + qBarPt.y);
+      qBarText.tint = RENDERER_COLORS.labelIcPin;
+      const qBarOverbar = new Graphics(this.assets.qBarOverbar);
+      qBarOverbar.position.set(baseX + qBarPt.x, baseY + qBarPt.y - 5.5);
+      qBarOverbar.tint = RENDERER_COLORS.labelIcPin;
+      labelContainer.addChild(qBarText, qBarOverbar);
+      microObjects.push(qBarText, qBarOverbar);
+    } else if (comp.typeId === 'seq_latch_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.latch8Body));
+      addUprightText('LATCH', bw / 2, 108, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelSecondary);
+      addUprightText('8-bit', bw / 2, 122, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelSecondary);
+
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const label = pin.name === 'en' ? 'EN' : pin.name;
+        addUprightText(label, 12, pin.localY * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      }
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'seq_counter_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.counter8Body));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 3 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+
+      addUprightText('CTR', bw / 2, 42, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelSecondary);
+      addUprightText('8-bit', bw / 2, 56, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelSecondary);
+
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      addUprightText('CLK', 18, 3 * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      addUprightText('RST', 12, 5 * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'arith_adder_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.adder8Body));
+      addUprightText('Σ 8-BIT', 78, 52, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelPrimary);
+      addUprightText('ADDER', 78, 66, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelSecondary);
+
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const label = pin.name === 'cin' ? 'Cin' : pin.name;
+        addUprightText(label, 12, pin.localY * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      }
+      for (const pin of desc.outputs) {
+        const label = pin.name === 'cout' ? 'Cout' : pin.name;
+        addUprightText(label, bw - 12, pin.localY * UNIT_PX, outAnchor, RENDERER_COLORS.labelIcPin);
+      }
+    } else if (comp.typeId === 'io_input_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.input8Housing));
+
+      input8IncFillGfx = new Graphics(this.assets.input8ZoneFill);
+      input8IncFillGfx.position.set(14, 20);
+      input8IncFillGfx.alpha = 0;
+      input8IncBorderGfx = new Graphics(this.assets.input8ZoneBorder);
+      input8IncBorderGfx.position.set(14, 20);
+      input8IncBorderGfx.tint = RENDERER_COLORS.actuatorIdleStroke;
+      const upArrow = new Graphics(this.assets.input8ArrowUp);
+      upArrow.position.set(52, 43);
+      upArrow.tint = RENDERER_COLORS.accentText;
+
+      input8DecFillGfx = new Graphics(this.assets.input8ZoneFill);
+      input8DecFillGfx.position.set(14, 150);
+      input8DecFillGfx.alpha = 0;
+      input8DecBorderGfx = new Graphics(this.assets.input8ZoneBorder);
+      input8DecBorderGfx.position.set(14, 150);
+      input8DecBorderGfx.tint = RENDERER_COLORS.actuatorIdleStroke;
+      const downArrow = new Graphics(this.assets.input8ArrowDown);
+      downArrow.position.set(52, 173);
+      downArrow.tint = RENDERER_COLORS.labelSecondary;
+
+      bodyContainer.addChild(
+        input8IncFillGfx,
+        input8IncBorderGfx,
+        upArrow,
+        input8DecFillGfx,
+        input8DecBorderGfx,
+        downArrow,
+      );
+
+      addUprightText(
+        displayRadix.toUpperCase(),
+        52,
+        87,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.badgeMicroStyle,
+      );
+      valueReadoutText = addUprightText(
+        formatByteValue(defaultByteValue, displayRadix, false),
+        52,
+        118,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelPrimary,
+        this.assets.byteReadoutStyle,
+        false,
+      );
+
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.outputs) {
+        addUprightText(
+          `o${pin.index}`,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'io_7seg' && desc !== undefined) {
+      const segColor = comp.params.color ?? 'red';
+      const pair = RENDERER_LED_COLORS[segColor];
+      ledLitHex = pair.lit;
+      ledUnlitHex = pair.unlit;
+
+      bodyContainer.addChild(new Graphics(this.assets.sevenSegHousing));
+      const segmentLayout: readonly {
+        readonly ctx: GraphicsContext;
+        readonly haloCtx: GraphicsContext;
+        readonly x: number;
+        readonly y: number;
+      }[] = [
+        {
+          ctx: this.assets.seg7Horiz,
+          haloCtx: this.assets.seg7HorizHalo,
+          x: 64,
+          y: 32,
+        },
+        {
+          ctx: this.assets.seg7Vert,
+          haloCtx: this.assets.seg7VertHalo,
+          x: 84,
+          y: 68,
+        },
+        {
+          ctx: this.assets.seg7Vert,
+          haloCtx: this.assets.seg7VertHalo,
+          x: 84,
+          y: 140,
+        },
+        {
+          ctx: this.assets.seg7Horiz,
+          haloCtx: this.assets.seg7HorizHalo,
+          x: 64,
+          y: 176,
+        },
+        {
+          ctx: this.assets.seg7Vert,
+          haloCtx: this.assets.seg7VertHalo,
+          x: 44,
+          y: 140,
+        },
+        {
+          ctx: this.assets.seg7Vert,
+          haloCtx: this.assets.seg7VertHalo,
+          x: 44,
+          y: 68,
+        },
+        {
+          ctx: this.assets.seg7Horiz,
+          haloCtx: this.assets.seg7HorizHalo,
+          x: 64,
+          y: 104,
+        },
+        {
+          ctx: this.assets.seg7Dp,
+          haloCtx: this.assets.seg7DpHalo,
+          x: 97,
+          y: 178,
+        },
+      ];
+      for (const item of segmentLayout) {
+        const halo = new Graphics(item.haloCtx);
+        halo.position.set(item.x, item.y);
+        halo.blendMode = 'add';
+        halo.tint = ledLitHex;
+        halo.alpha = RENDERER_ALPHAS.ledHaloUnlit;
+        halo.visible = false;
+        const seg = new Graphics(item.ctx);
+        seg.position.set(item.x, item.y);
+        seg.tint = ledUnlitHex;
+        bodyContainer.addChild(halo, seg);
+        sevenSegHaloGfx.push(halo);
+        sevenSegGfx.push(seg);
+      }
+
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      for (const pin of desc.inputs) {
+        addUprightText(pin.name, 12, pin.localY * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      }
+    } else if (comp.typeId === 'io_color_led' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.colorLedHousing));
+      colorLedLensGfx = new Graphics(this.assets.colorLedLens);
+      colorLedLensGfx.tint = RENDERER_COLORS.colorLedUnlit;
+      colorLedSpecularGfx = new Graphics(this.assets.colorLedSpecular);
+      colorLedSpecularGfx.alpha = RENDERER_ALPHAS.ledSpecularUnlit;
+      colorLedHaloSprite = new Sprite({
+        texture: this.assets.ledHaloTexture,
+        anchor: 0.5,
+        x: 56,
+        y: 108,
+        width: RENDERER_METRICS.colorLedHaloRadiusPx * 2,
+        height: RENDERER_METRICS.colorLedHaloRadiusPx * 2,
+        blendMode: 'add',
+      });
+      colorLedHaloSprite.alpha = RENDERER_ALPHAS.ledHaloUnlit;
+      colorLedHaloSprite.visible = false;
+      bodyContainer.addChild(colorLedLensGfx, colorLedSpecularGfx, colorLedHaloSprite);
+
+      addUprightText(
+        'RGB332',
+        56,
+        146,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      for (const pin of desc.inputs) {
+        addUprightText(pin.name, 12, pin.localY * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      }
+    } else if (comp.typeId === 'io_scope_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.scope8Housing));
+      for (let bit = 0; bit < 8; bit++) {
+        const pip = new Graphics(this.assets.scopeBitPip);
+        pip.position.set(37 + (7 - bit) * 9, 174);
+        pip.tint = RENDERER_COLORS.scopePipOff;
+        bodyContainer.addChild(pip);
+        scopePipGfx.push(pip);
+      }
+
+      addUprightText(
+        'SCOPE',
+        48,
+        29,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      const badgeLabel =
+        displayRadix === 'dec' && displaySigned ? 'DEC±' : displayRadix.toUpperCase();
+      addUprightText(
+        badgeLabel,
+        86,
+        29,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.badgeMicroStyle,
+      );
+      valueReadoutText = addUprightText(
+        formatByteValue(0, displayRadix, displaySigned),
+        68,
+        96,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelPrimary,
+        this.assets.byteReadoutStyle,
+        false,
+      );
+
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      for (const pin of desc.inputs) {
+        addUprightText(
+          `i${pin.index}`,
+          12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
     } else if (isCustomComponentTypeId(comp.typeId) && desc !== undefined) {
       const icCtx = getOrCreateCustomIcBodyContext(this.assets, desc.gridHeight);
       bodyContainer.addChild(new Graphics(icCtx));
 
-      const bw = desc.gridWidth * UNIT_PX;
-      const bh = desc.gridHeight * UNIT_PX;
       const titlePos = transformLocalPoint(bw / 2, bh / 2, bw, bh, comp.rotation);
       const titleText = new Text({
         text: desc.name,
@@ -1249,7 +1757,7 @@ export class SchematicScene {
       });
       titleText.position.set(baseX + titlePos.x, baseY + titlePos.y);
       labelContainer.addChild(titleText);
-      microLabelTexts.push(titleText);
+      microObjects.push(titleText);
 
       for (const pin of desc.inputs) {
         const pt = transformLocalPoint(13, (pin.index + 1) * UNIT_PX, bw, bh, comp.rotation);
@@ -1262,7 +1770,7 @@ export class SchematicScene {
         pinLabel.position.set(baseX + pt.x, baseY + pt.y);
         pinLabel.tint = RENDERER_COLORS.labelIcPin;
         labelContainer.addChild(pinLabel);
-        microLabelTexts.push(pinLabel);
+        microObjects.push(pinLabel);
       }
 
       for (const pin of desc.outputs) {
@@ -1276,7 +1784,7 @@ export class SchematicScene {
         pinLabel.position.set(baseX + pt.x, baseY + pt.y);
         pinLabel.tint = RENDERER_COLORS.labelIcPin;
         labelContainer.addChild(pinLabel);
-        microLabelTexts.push(pinLabel);
+        microObjects.push(pinLabel);
       }
     } else {
       bodyContainer.addChild(new Graphics(this.assets.unknownFallback));
@@ -1289,11 +1797,8 @@ export class SchematicScene {
         const stubCtx = this.getStubContext(comp.typeId, pin.name);
         const stubGfx = new Graphics(stubCtx);
         stubGfx.tint = RENDERER_COLORS.pinUnconnected;
-        if (isCustomComponentTypeId(comp.typeId)) {
-          stubGfx.position.set(
-            pin.direction === 'input' ? 0 : desc.gridWidth * UNIT_PX - 8,
-            pin.localY * UNIT_PX,
-          );
+        if (stubCtx === this.assets.stubIcPin) {
+          stubGfx.position.set(pin.direction === 'input' ? 0 : bw - 8, pin.localY * UNIT_PX);
         }
         bodyContainer.addChild(stubGfx);
 
@@ -1347,7 +1852,10 @@ export class SchematicScene {
 
       warningPillGfx = new Graphics()
         .roundRect(pillX, pillY, pillW, pillH, RENDERER_STROKES.warningBadgeRxPx)
-        .fill({ color: RENDERER_COLORS.warningBase, alpha: RENDERER_ALPHAS.warningBadgeFill })
+        .fill({
+          color: RENDERER_COLORS.warningBase,
+          alpha: RENDERER_ALPHAS.warningBadgeFill,
+        })
         .stroke({
           width: RENDERER_STROKES.warningBadgeStrokePx,
           color: RENDERER_COLORS.warningBright,
@@ -1378,13 +1886,31 @@ export class SchematicScene {
       primaryLabelText,
       primaryLabelIsWarning,
       warningPillGfx,
-      microLabelTexts,
+      microObjects,
       pinEntries,
       ledLensGfx,
       ledSpecularGfx,
       ledHaloSprite,
       ledLitHex,
       ledUnlitHex,
+      sevenSegGfx,
+      sevenSegHaloGfx,
+      sevenSegActiveLow,
+      colorLedLensGfx,
+      colorLedSpecularGfx,
+      colorLedHaloSprite,
+      scopePipGfx,
+      input8IncFillGfx,
+      input8IncBorderGfx,
+      input8DecFillGfx,
+      input8DecBorderGfx,
+      valueReadoutText,
+      defaultByteValue,
+      displayRadix,
+      displaySigned,
+      lastDisplayedByte,
+      lastDisplayedRadix,
+      lastDisplayedSigned,
       switchThumbGfx,
       switchBorderGfx,
       defaultSwitchState,
@@ -1713,7 +2239,10 @@ export class SchematicScene {
         const pillH = 20;
         const pillGfx = new Graphics()
           .roundRect(cx - pillW / 2, cy - pillH / 2, pillW, pillH, 4)
-          .fill({ color: RENDERER_COLORS.dangerBase, alpha: RENDERER_ALPHAS.contentionPillFill })
+          .fill({
+            color: RENDERER_COLORS.dangerBase,
+            alpha: RENDERER_ALPHAS.contentionPillFill,
+          })
           .stroke({ width: 1, color: RENDERER_COLORS.dangerBright });
         this.contentionOwnedPillGfx.push(pillGfx);
         const pillText = new Text({
@@ -1723,6 +2252,56 @@ export class SchematicScene {
         });
         pillText.position.set(cx, cy);
         this.contentionPillsContainer.addChild(pillGfx, pillText);
+      }
+    }
+  }
+
+  private syncInput8ActuatorHighlight(snapshot: InteractionSnapshot): void {
+    const hoverCompId =
+      snapshot.hover.kind === 'inner-actuator' ? snapshot.hover.componentId : undefined;
+    const hoverActId =
+      snapshot.hover.kind === 'inner-actuator' ? snapshot.hover.actuatorId : undefined;
+    const pressedCompId = snapshot.pressedActuator?.componentId;
+    const pressedActId = snapshot.pressedActuator?.actuatorId;
+
+    for (const c of this.componentList) {
+      if (c.typeId !== 'io_input_8') continue;
+      const incPressed = pressedCompId === c.id && pressedActId === 'input8-inc';
+      const incHovered = !incPressed && hoverCompId === c.id && hoverActId === 'input8-inc';
+      const decPressed = pressedCompId === c.id && pressedActId === 'input8-dec';
+      const decHovered = !decPressed && hoverCompId === c.id && hoverActId === 'input8-dec';
+
+      if (c.input8IncBorderGfx !== null) {
+        c.input8IncBorderGfx.tint =
+          incPressed || incHovered
+            ? RENDERER_COLORS.actuatorActiveStroke
+            : RENDERER_COLORS.actuatorIdleStroke;
+      }
+      if (c.input8IncFillGfx !== null) {
+        c.input8IncFillGfx.tint = incPressed
+          ? RENDERER_COLORS.actuatorActiveFill
+          : RENDERER_COLORS.accentBright;
+        c.input8IncFillGfx.alpha = incPressed
+          ? RENDERER_ALPHAS.actuatorActiveFill
+          : incHovered
+            ? RENDERER_ALPHAS.input8HoverFill
+            : 0;
+      }
+      if (c.input8DecBorderGfx !== null) {
+        c.input8DecBorderGfx.tint =
+          decPressed || decHovered
+            ? RENDERER_COLORS.actuatorActiveStroke
+            : RENDERER_COLORS.actuatorIdleStroke;
+      }
+      if (c.input8DecFillGfx !== null) {
+        c.input8DecFillGfx.tint = decPressed
+          ? RENDERER_COLORS.actuatorActiveFill
+          : RENDERER_COLORS.accentBright;
+        c.input8DecFillGfx.alpha = decPressed
+          ? RENDERER_ALPHAS.actuatorActiveFill
+          : decHovered
+            ? RENDERER_ALPHAS.input8HoverFill
+            : 0;
       }
     }
   }
@@ -1779,7 +2358,10 @@ export class SchematicScene {
         const h = hovered.bounds.maxY - hovered.bounds.minY + outset * 2;
         this.selectionOverlayGfx
           .rect(x, y, w, h)
-          .fill({ color: RENDERER_COLORS.accentBright, alpha: RENDERER_ALPHAS.hoverFrameFill })
+          .fill({
+            color: RENDERER_COLORS.accentBright,
+            alpha: RENDERER_ALPHAS.hoverFrameFill,
+          })
           .stroke({
             width: RENDERER_STROKES.hoverFramePx,
             color: RENDERER_COLORS.accentText,
@@ -1800,7 +2382,10 @@ export class SchematicScene {
       const py = this.lastInteraction.hover.pinWorldY + (isDraggedPin ? dragOffsetY : 0);
       this.selectionOverlayGfx
         .circle(px, py, RENDERER_METRICS.pinHoverRingRadiusPx)
-        .fill({ color: RENDERER_COLORS.pinHoverFill, alpha: RENDERER_ALPHAS.pinHoverFill })
+        .fill({
+          color: RENDERER_COLORS.pinHoverFill,
+          alpha: RENDERER_ALPHAS.pinHoverFill,
+        })
         .stroke({
           width: RENDERER_STROKES.pinHoverRingStrokePx,
           color: RENDERER_COLORS.pinHoverStroke,
@@ -1823,9 +2408,10 @@ export class SchematicScene {
       const w = c.bounds.maxX - c.bounds.minX + outset * 2;
       const h = c.bounds.maxY - c.bounds.minY + outset * 2;
 
-      this.selectionOverlayGfx
-        .rect(x, y, w, h)
-        .fill({ color: RENDERER_COLORS.accentPrimary, alpha: RENDERER_ALPHAS.selectionFrameFill });
+      this.selectionOverlayGfx.rect(x, y, w, h).fill({
+        color: RENDERER_COLORS.accentPrimary,
+        alpha: RENDERER_ALPHAS.selectionFrameFill,
+      });
       drawDashedRect(
         this.selectionOverlayGfx,
         x,
@@ -1933,7 +2519,10 @@ export class SchematicScene {
       const r = snapshot.marqueeRect;
       this.interactiveOverlayGfx
         .rect(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY)
-        .fill({ color: RENDERER_COLORS.accentPrimary, alpha: RENDERER_ALPHAS.marqueeFill })
+        .fill({
+          color: RENDERER_COLORS.accentPrimary,
+          alpha: RENDERER_ALPHAS.marqueeFill,
+        })
         .stroke({
           width: RENDERER_STROKES.marqueeStrokePx,
           color: RENDERER_COLORS.accentBright,
@@ -1987,7 +2576,10 @@ export class SchematicScene {
       const sy = wp.snapTarget.worldY;
       this.interactiveOverlayGfx
         .circle(sx, sy, RENDERER_METRICS.pinHoverRingRadiusPx)
-        .fill({ color: RENDERER_COLORS.pinHoverFill, alpha: RENDERER_ALPHAS.pinHoverFill })
+        .fill({
+          color: RENDERER_COLORS.pinHoverFill,
+          alpha: RENDERER_ALPHAS.pinHoverFill,
+        })
         .stroke({
           width: RENDERER_STROKES.pinHoverRingStrokePx,
           color: RENDERER_COLORS.pinHoverStroke,
@@ -2023,9 +2615,10 @@ export class SchematicScene {
       });
     }
 
-    this.interactiveOverlayGfx
-      .rect(gp.visualWorldX, gp.visualWorldY, w, h)
-      .fill({ color: RENDERER_COLORS.accentPrimary, alpha: RENDERER_ALPHAS.ghostFill });
+    this.interactiveOverlayGfx.rect(gp.visualWorldX, gp.visualWorldY, w, h).fill({
+      color: RENDERER_COLORS.accentPrimary,
+      alpha: RENDERER_ALPHAS.ghostFill,
+    });
     drawDashedRect(
       this.interactiveOverlayGfx,
       gp.visualWorldX,

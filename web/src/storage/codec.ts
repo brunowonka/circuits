@@ -4,6 +4,7 @@ import {
   type ComponentTypeId,
   type CustomComponentTypeId,
   type CustomIcRegistry,
+  type DisplayRadix,
   type LedColor,
   type LogicLevel,
   type PlacedComponent,
@@ -37,6 +38,7 @@ import {
 } from './types';
 
 const LED_COLORS: ReadonlySet<string> = new Set<LedColor>(['red', 'green', 'yellow', 'blue']);
+const RADICES: ReadonlySet<string> = new Set<DisplayRadix>(['bin', 'dec', 'hex']);
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -75,6 +77,10 @@ function parseComponentParams(raw: unknown, context: string): ComponentParams {
     defaultState?: LogicLevel;
     halfPeriodTicks?: number;
     color?: LedColor;
+    value?: number;
+    radix?: DisplayRadix;
+    signed?: boolean;
+    activeLow?: boolean;
   } = {};
 
   if ('defaultState' in raw && raw.defaultState !== undefined) {
@@ -100,6 +106,39 @@ function parseComponentParams(raw: unknown, context: string): ComponentParams {
       failInvalidData(`${context}: params.color must be red | green | yellow | blue.`);
     }
     clean.color = raw.color as LedColor;
+  }
+
+  if ('value' in raw && raw.value !== undefined) {
+    if (
+      typeof raw.value !== 'number' ||
+      !Number.isSafeInteger(raw.value) ||
+      raw.value < 0 ||
+      raw.value > 255
+    ) {
+      failInvalidData(`${context}: params.value must be an integer in 0..255.`);
+    }
+    clean.value = raw.value === 0 ? 0 : raw.value;
+  }
+
+  if ('radix' in raw && raw.radix !== undefined) {
+    if (typeof raw.radix !== 'string' || !RADICES.has(raw.radix)) {
+      failInvalidData(`${context}: params.radix must be bin | dec | hex.`);
+    }
+    clean.radix = raw.radix as DisplayRadix;
+  }
+
+  if ('signed' in raw && raw.signed !== undefined) {
+    if (typeof raw.signed !== 'boolean') {
+      failInvalidData(`${context}: params.signed must be a boolean.`);
+    }
+    clean.signed = raw.signed;
+  }
+
+  if ('activeLow' in raw && raw.activeLow !== undefined) {
+    if (typeof raw.activeLow !== 'boolean') {
+      failInvalidData(`${context}: params.activeLow must be a boolean.`);
+    }
+    clean.activeLow = raw.activeLow;
   }
 
   return clean;
