@@ -19,6 +19,7 @@ import partsPaletteSvelteRaw from '../components/PartsPalette.svelte?raw';
 import pixiCanvasSvelteRaw from '../components/PixiCanvas.svelte?raw';
 import propertyInspectorSvelteRaw from '../components/PropertyInspector.svelte?raw';
 import schematicViewportSvelteRaw from '../components/SchematicViewport.svelte?raw';
+import statusStripSvelteRaw from '../components/StatusStrip.svelte?raw';
 import topBarSvelteRaw from '../components/TopBar.svelte?raw';
 import { createWorkspaceStore } from './workspace.svelte';
 import {
@@ -29,6 +30,7 @@ import {
   formatBytes,
   formatFrequencyHz,
   formatFrequencyMilliHz,
+  formatTickCount,
 } from './workspaceLogic';
 
 class InMemoryStorage implements StorageLike {
@@ -465,14 +467,24 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(logic.isDirty).toBe(false);
   });
 
-  it('formats frequencies and byte sizes deterministically', () => {
+  it('formats frequencies, tick counts, and byte sizes deterministically', () => {
     expect(formatFrequencyHz(0)).toBe('0 Hz');
     expect(formatFrequencyHz(250)).toBe('250 Hz');
     expect(formatFrequencyHz(2500)).toBe('2.50 kHz');
     expect(formatFrequencyHz(2_400_000)).toBe('2.40 MHz');
+    expect(formatFrequencyHz(1_000_000_000)).toBe('1.00 GHz');
+    expect(formatFrequencyHz(2_500_000_000)).toBe('2.50 GHz');
     expect(formatFrequencyMilliHz(0n)).toBe('0 Hz');
     expect(formatFrequencyMilliHz(1500_000n)).toBe('1.50 kHz');
     expect(formatFrequencyMilliHz(2_400_000_000n)).toBe('2.40 MHz');
+    expect(formatFrequencyMilliHz(1_000_000_000_000n)).toBe('1.00 GHz');
+    expect(formatFrequencyMilliHz(2_500_000_000_000n)).toBe('2.50 GHz');
+    expect(formatTickCount(-5n)).toBe('0');
+    expect(formatTickCount(0n)).toBe('0');
+    expect(formatTickCount(14_820_412n)).toBe('14,820,412');
+    expect(formatTickCount(999_999_999_999n)).toBe('999,999,999,999');
+    expect(formatTickCount(1_000_000_000_000n)).toBe('1.00T');
+    expect(formatTickCount(2_500_000_000_000n)).toBe('2.50T');
     expect(formatBytes(512)).toBe('512 B');
     expect(formatBytes(2048)).toBe('2.0 KB');
     expect(formatBytes(5 * 1024 * 1024)).toBe('5.00 MB');
@@ -1273,5 +1285,160 @@ describe('workspaceLogic (Option A headless controller)', () => {
     const wireCountBeforeUndo = logic.activeProject.schematic.wires.length;
     expect(logic.undo()).toBe(true);
     expect(logic.activeProject.schematic.wires.length).toBeLessThan(wireCountBeforeUndo);
+  });
+
+  it('manages StepClockEdge statusNotice lifecycle, auto-clear triggers, 5000ms timer, and dispose() cleanup', async () => {
+    const pt = (x: number, y: number) => ({ x: asGridX(x), y: asGridY(y) });
+    vi.useFakeTimers();
+    try {
+      const { logic } = createTestWorkspace();
+      disposables.push(logic);
+      expect(logic.simBackend).toBe('uninitialized');
+      expect(logic.statusNotice).toBeNull();
+
+      await logic.init();
+      expect(logic.simBackend).toBe('degraded-mock');
+
+      // 1. no_clocks sets info notice
+      const noClkRes = await logic.stepClockEdge();
+      expect(noClkRes).toEqual({ stepOutcome: 'no_clocks', ticksAdvanced: 0n });
+      expect(logic.statusNotice).toEqual({
+        tone: 'info',
+        text: 'Edge: no clocks',
+        title: 'Step Next Clock Edge skipped: netlist contains no io_clock component.',
+      });
+
+      // Clear via stepTick()
+      await logic.stepTick();
+      expect(logic.statusNotice).toBeNull();
+
+      // Clear via setRunState(true) and toggleRunPause() (when shouldRun === true)
+      await logic.stepClockEdge();
+      expect(logic.statusNotice?.tone).toBe('info');
+      await logic.setRunState(true);
+      expect(logic.statusNotice).toBeNull();
+
+      // toggleRunPause() from Running -> Pause clears nothing, and pausing leaves it null
+      await logic.toggleRunPause();
+      expect(logic.isRunning).toBe(false);
+
+      await logic.stepClockEdge();
+      expect(logic.statusNotice?.tone).toBe('info');
+      await logic.toggleRunPause(); // Paused -> Running clears notice
+      expect(logic.statusNotice).toBeNull();
+      await logic.setRunState(false);
+
+      // Clear via reset()
+      await logic.stepClockEdge();
+      expect(logic.statusNotice?.tone).toBe('info');
+      await logic.reset();
+      expect(logic.statusNotice).toBeNull();
+
+      // 2. budget_exhausted on ring oscillator + clock
+      const clk = logic.placeComponent(
+        'io_clock',
+        { x: 0, y: 0 },
+        { params: { halfPeriodTicks: 100 } },
+      );
+      const inv = logic.placeComponent('gate_not', { x: 4, y: 0 });
+      expect(clk && inv).toBeTruthy();
+      if (!clk || !inv) return;
+      // Wire inv.out (6, 1) -> inv.in (4, 1) via loop around (6,3)-(4,3)
+      logic.commitWireRoute([pt(6, 1), pt(6, 3), pt(4, 3), pt(4, 1)]);
+      await logic.waitForWorkerSync();
+
+      const budgetRes = await logic.stepClockEdge(5);
+      expect(budgetRes).toEqual({ stepOutcome: 'budget_exhausted', ticksAdvanced: 5n });
+      expect(logic.statusNotice).toEqual({
+        tone: 'warn',
+        text: 'Edge paused (5t limit)',
+        title: 'Active gate oscillations prevented reaching the next clock edge within 5 ticks.',
+      });
+
+      // Clear via compileAndUpload (e.g. placeComponent)
+      logic.placeComponent('io_led', { x: 10, y: 0 });
+      await logic.waitForWorkerSync();
+      expect(logic.statusNotice).toBeNull();
+
+      // Clear via clock_edge_reached (remove ring oscillator)
+      logic.deleteComponents([inv.id]);
+      await logic.waitForWorkerSync();
+      await logic.stepClockEdge(); // clock_edge_reached
+      expect(logic.statusNotice).toBeNull();
+
+      // Clear via 5000ms auto-clear timer
+      logic.deleteComponents([clk.id]);
+      await logic.waitForWorkerSync();
+      await logic.stepClockEdge();
+      expect(logic.statusNotice?.tone).toBe('info');
+      vi.advanceTimersByTime(4999);
+      expect(logic.statusNotice).not.toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(logic.statusNotice).toBeNull();
+
+      // Clear via resetSessionForLoadedProject (requestNewBlankProject -> discard)
+      await logic.stepClockEdge();
+      expect(logic.statusNotice).not.toBeNull();
+      await logic.requestNewBlankProject();
+      await logic.resolvePendingUnsavedAction('discard');
+      expect(logic.statusNotice).toBeNull();
+
+      // dispose() cancels active statusNoticeTimer cleanly with zero post-dispose notifications
+      await logic.stepClockEdge();
+      expect(logic.statusNotice).not.toBeNull();
+      let postDisposeNotifications = 0;
+      logic.subscribe(() => {
+        postDisposeNotifications += 1;
+      });
+      logic.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(10_000);
+      expect(postDisposeNotifications).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('exposes simBackend and statusNotice reactively on WorkspaceStore and conforms TopBar/StatusStrip templates', async () => {
+    const store = createWorkspaceStore({
+      autoStartPolling: false,
+      simClient: new SimulationClient({
+        strictIsolation: false,
+        initialMaxNodes: 64,
+        ringCapacity: 64,
+      }),
+    });
+    try {
+      expect(store.simBackend).toBe('uninitialized');
+      expect(store.statusNotice).toBeNull();
+      await store.init();
+      expect(store.simBackend).toBe('degraded-mock');
+
+      const revBefore = store.revision;
+      const edgeRes = await store.stepClockEdge();
+      expect(edgeRes).toEqual({ stepOutcome: 'no_clocks', ticksAdvanced: 0n });
+      expect(store.statusNotice?.text).toBe('Edge: no clocks');
+      expect(store.revision).toBeGreaterThan(revBefore);
+    } finally {
+      store.dispose();
+    }
+
+    // ?raw static checks for Designer Touchpoints A, B, C
+    expect(topBarSvelteRaw).toContain('MAX_TARGET_HZ = 25_000_000');
+    expect(topBarSvelteRaw).toContain('MAX_SLIDER_LOG = 7.4');
+    expect(topBarSvelteRaw).toContain('max="7.4"');
+    expect(topBarSvelteRaw).toContain('step="0.05"');
+    expect(topBarSvelteRaw).toContain('min-width: 74px');
+    expect(topBarSvelteRaw).toContain('min-width: 288px');
+    expect(topBarSvelteRaw).toContain('formatTickCount(workspace.telemetry.tick)');
+    expect(topBarSvelteRaw).toContain("disabled={workspace.clientMode === 'uninitialized'}");
+
+    expect(statusStripSvelteRaw).toContain('Engine: Wasm');
+    expect(statusStripSvelteRaw).toContain('Engine: TS Mock');
+    expect(statusStripSvelteRaw).toContain('Engine: Degraded');
+    expect(statusStripSvelteRaw).toContain('Engine: Init');
+    expect(statusStripSvelteRaw).toContain('workspace.statusNotice');
+    expect(statusStripSvelteRaw).toContain('role="status"');
+    expect(statusStripSvelteRaw).toContain('aria-live="polite"');
   });
 });

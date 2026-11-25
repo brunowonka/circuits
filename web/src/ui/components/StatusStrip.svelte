@@ -17,6 +17,36 @@ const nodeCount = $derived(workspace.lastValidNetlist?.nodeCount ?? 0);
 const backendLabel = $derived(
   workspace.activeBackend === 'indexeddb' ? 'IndexedDB' : 'localStorage',
 );
+
+const engineStatus = $derived.by(() => {
+  switch (workspace.simBackend) {
+    case 'wasm-rust':
+      return {
+        label: 'Engine: Wasm',
+        cssClass: 'status-ok',
+        title: 'Simulation engine: Rust/Wasm inside dedicated Web Worker',
+      };
+    case 'mock-ts':
+      return {
+        label: 'Engine: TS Mock',
+        cssClass: 'status-info',
+        title: 'Simulation engine: TypeScript MockSimEngine inside Web Worker',
+      };
+    case 'degraded-mock':
+      return {
+        label: 'Engine: Degraded',
+        cssClass: 'status-warn',
+        title:
+          'Simulation engine: main-thread fallback MockSimEngine (SharedArrayBuffer/Worker unavailable)',
+      };
+    case 'uninitialized':
+      return {
+        label: 'Engine: Init',
+        cssClass: 'status-muted',
+        title: 'Simulation engine initializing',
+      };
+  }
+});
 </script>
 
 <footer class="status-strip" aria-label="Workspace Diagnostics Status Strip">
@@ -34,7 +64,22 @@ const backendLabel = $derived(
     </span>
   </div>
 
+  {#if workspace.statusNotice !== null}
+    <span
+      class="status-notice"
+      class:status-info={workspace.statusNotice.tone === 'info'}
+      class:status-warn={workspace.statusNotice.tone === 'warn'}
+      role="status"
+      aria-live="polite"
+      title={workspace.statusNotice.title}
+    >
+      {workspace.statusNotice.text}
+    </span>
+  {/if}
+
   <div class="status-right">
+    <span class={engineStatus.cssClass} title={engineStatus.title}>{engineStatus.label}</span>
+    <span class="sep">|</span>
     <span class:status-dirty={workspace.isDirty}>
       Storage: {backendLabel} ({workspace.isDirty ? 'Unsaved *' : 'Saved'})
     </span>
@@ -75,12 +120,38 @@ const backendLabel = $derived(
     gap: 8px;
   }
 
+  .status-left {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .status-right {
+    flex-shrink: 0;
+  }
+
+  .status-notice {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .sep {
     color: var(--border-strong);
   }
 
   .status-ok {
     color: var(--success-text);
+  }
+
+  .status-info {
+    color: var(--text-secondary);
+  }
+
+  .status-muted {
+    color: var(--text-muted);
   }
 
   .status-warn {

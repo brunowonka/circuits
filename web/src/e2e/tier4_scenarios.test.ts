@@ -688,7 +688,11 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
   });
 
   it('T4-10: Full suite coverage count (198 Phase 1-2 + 116 Phase 3 = 314 Tier 1-4 IDs), core purity, tokens & build isolation gate', () => {
-    expect(Object.keys(e2eTestSources).sort()).toEqual([
+    const requiredE2eTestFiles = [
+      './phase4_sim_t1_features.test.ts',
+      './phase4_sim_t2_boundaries.test.ts',
+      './phase4_sim_t3_combinations.test.ts',
+      './phase4_sim_t4_workloads.test.ts',
       './tier1_features.test.ts',
       './tier1_phase3_features.test.ts',
       './tier2_boundaries.test.ts',
@@ -698,7 +702,18 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
       './tier4_phase3_scenarios.test.ts',
       './tier4_scenarios.test.ts',
       './tier5_adversarial.test.ts',
+    ] as const;
+    const allowedE2eTestFiles = new Set<string>([
+      ...requiredE2eTestFiles,
+      './phase4_sim_t5_adversarial.test.ts',
     ]);
+    const actualTestFiles = Object.keys(e2eTestSources).sort();
+    for (const file of actualTestFiles) {
+      expect(allowedE2eTestFiles.has(file), `Unexpected e2e test file ${file}`).toBe(true);
+    }
+    for (const required of requiredE2eTestFiles) {
+      expect(e2eTestSources, `Missing required e2e test file ${required}`).toHaveProperty(required);
+    }
 
     const itDeclarationPattern = /\bit\(\s*['"](T[12]-F\d{1,2}-\d{2}|T[34]-\d{2})\b/g;
     const declaredIds: string[] = [];

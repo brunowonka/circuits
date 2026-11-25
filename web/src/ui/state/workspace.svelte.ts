@@ -30,9 +30,11 @@ import type {
 } from '../../storage';
 import type {
   SimStatus,
+  SimulationBackend,
   SimulationBridgeError,
   SimulationClientErrorInfo,
   SimulationClientMode,
+  StepClockEdgeResult,
   TelemetrySnapshot,
 } from '../../worker';
 import {
@@ -45,6 +47,7 @@ import {
   type PendingUnsavedAction,
   type ShortcutHandleResult,
   type ShortcutKeyEvent,
+  type StatusNotice,
   type ToolMode,
   type WorkspaceLogic,
   type WorkspaceLogicOptions,
@@ -287,6 +290,14 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       void revision;
       return logic.clientMode;
     },
+    get simBackend(): SimulationBackend {
+      void revision;
+      return logic.simBackend;
+    },
+    get statusNotice(): StatusNotice | null {
+      void revision;
+      return logic.statusNotice;
+    },
     get isolationError(): SimulationBridgeError | null {
       void revision;
       return logic.isolationError;
@@ -469,7 +480,7 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     stepTick(): Promise<void> {
       return logic.stepTick();
     },
-    stepClockEdge(maxActiveTicksBudget?: number): Promise<void> {
+    stepClockEdge(maxActiveTicksBudget?: number): Promise<StepClockEdgeResult> {
       return logic.stepClockEdge(maxActiveTicksBudget);
     },
     reset(): Promise<void> {

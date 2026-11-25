@@ -27,8 +27,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "=== [3/5] Rust Unit Tests (cargo test) ==="
 cargo test --workspace
 
-echo "=== [4/5] Rust Wasm Target Check (wasm32-unknown-unknown) ==="
-cargo check --package sim-wasm --target wasm32-unknown-unknown
+echo "=== [4/5] Rust Wasm Build & Bindings Generation (wasm32-unknown-unknown) ==="
+"$ROOT_DIR/scripts/build-wasm.sh"
 
 echo "=== [5/5] Frontend Biome, Svelte, TypeScript & Vitest Checks ==="
 cd "$ROOT_DIR/web"

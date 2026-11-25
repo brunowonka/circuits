@@ -89,16 +89,25 @@ import {
   SIM_STATUS_RUNNING,
   SIM_STATUS_UNINITIALIZED,
   type SimStatus,
-  type SimulationBridgeError,
+  type SimulationBackend,
+  SimulationBridgeError,
   SimulationClient,
   type SimulationClientErrorInfo,
   type SimulationClientMode,
+  type StepClockEdgeResult,
   type TelemetrySnapshot,
 } from '../../worker';
 
 export type ToolMode = 'select' | 'wire' | 'pan';
 export type ModalKind = 'none' | 'project-manager' | 'package-ic' | 'quota-exceeded';
 export type InspectorMode = 'empty' | 'single' | 'multi';
+export type StatusNoticeTone = 'info' | 'warn';
+
+export interface StatusNotice {
+  readonly tone: StatusNoticeTone;
+  readonly text: string;
+  readonly title: string;
+}
 
 export type PendingUnsavedAction =
   | { readonly type: 'new-blank' }
@@ -175,6 +184,9 @@ export function formatFrequencyHz(hz: number): string {
   if (!Number.isFinite(hz) || hz <= 0) {
     return '0 Hz';
   }
+  if (hz >= 1_000_000_000) {
+    return `${(hz / 1_000_000_000).toFixed(2)} GHz`;
+  }
   if (hz >= 1_000_000) {
     return `${(hz / 1_000_000).toFixed(2)} MHz`;
   }
@@ -191,6 +203,10 @@ export function formatFrequencyMilliHz(milliHz: bigint): string {
   if (milliHz <= 0n) {
     return '0 Hz';
   }
+  if (milliHz >= 1_000_000_000_000n) {
+    const ghz = Number(milliHz) / 1_000_000_000_000;
+    return `${ghz.toFixed(2)} GHz`;
+  }
   if (milliHz >= 1_000_000_000n) {
     const mhz = Number(milliHz) / 1_000_000_000;
     return `${mhz.toFixed(2)} MHz`;
@@ -204,6 +220,16 @@ export function formatFrequencyMilliHz(milliHz: bigint): string {
     return `${Math.round(hz)} Hz`;
   }
   return `${hz.toFixed(2).replace(/\.00$/, '')} Hz`;
+}
+
+export function formatTickCount(tick: bigint): string {
+  if (tick < 0n) {
+    return '0';
+  }
+  if (tick >= 1_000_000_000_000n) {
+    return `${(Number(tick) / 1_000_000_000_000).toFixed(2)}T`;
+  }
+  return tick.toLocaleString('en-US');
 }
 
 export function formatBytes(bytes: number): string {
@@ -390,6 +416,8 @@ export interface WorkspaceLogic {
   readonly isRunning: boolean;
   readonly simStatus: SimStatus;
   readonly clientMode: SimulationClientMode;
+  readonly simBackend: SimulationBackend;
+  readonly statusNotice: StatusNotice | null;
   readonly isolationError: SimulationBridgeError | null;
   readonly isSabIsolated: boolean;
   readonly hasCompileErrors: boolean;
@@ -460,7 +488,7 @@ export interface WorkspaceLogic {
   setRunState(running: boolean): Promise<void>;
   toggleRunPause(): Promise<void>;
   stepTick(): Promise<void>;
-  stepClockEdge(maxActiveTicksBudget?: number): Promise<void>;
+  stepClockEdge(maxActiveTicksBudget?: number): Promise<StepClockEdgeResult>;
   reset(): Promise<void>;
   setTargetHz(hz: number): Promise<void>;
   pressButton(componentId: ComponentId): void;
@@ -594,6 +622,8 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   }
   const pendingSwitchTargets = new Map<ComponentId, PendingSwitchTarget>();
   let workerError: SimulationClientErrorInfo | null = null;
+  let statusNotice: StatusNotice | null = null;
+  let statusNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Modal & persistence state
   let activeModal: ModalKind = 'none';
@@ -627,6 +657,35 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     for (const listener of [...listeners]) {
       listener();
     }
+  };
+
+  const clearStatusNotice = (shouldNotify = true): void => {
+    if (statusNoticeTimer !== null) {
+      clearTimeout(statusNoticeTimer);
+      statusNoticeTimer = null;
+    }
+    if (statusNotice !== null) {
+      statusNotice = null;
+      if (shouldNotify && !disposed) {
+        notify();
+      }
+    }
+  };
+
+  const setStatusNotice = (notice: StatusNotice): void => {
+    if (statusNoticeTimer !== null) {
+      clearTimeout(statusNoticeTimer);
+      statusNoticeTimer = null;
+    }
+    statusNotice = notice;
+    statusNoticeTimer = setTimeout(() => {
+      statusNoticeTimer = null;
+      if (!disposed && statusNotice !== null) {
+        statusNotice = null;
+        notify();
+      }
+    }, 5_000);
+    notify();
   };
 
   const enqueueWorkerTask = (task: () => Promise<void>): Promise<void> => {
@@ -698,6 +757,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   };
 
   const compileAndUpload = (mode: LoadNetlistMode): void => {
+    clearStatusNotice(false);
     netlistGeneration = netlistGeneration >= 0xffff_ffff ? 1 : netlistGeneration + 1;
     const result = compileSchematic(activeProject.schematic, {
       netlistGeneration,
@@ -833,7 +893,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       }
     }
 
-    const nextWorkerError = simClient.lastError;
+    const nextWorkerError =
+      simClient.mode === 'uninitialized'
+        ? (simClient.lastError ?? workerError)
+        : simClient.lastError;
     const changed =
       nodesChanged ||
       !isSameTelemetry(telemetry, nextTel) ||
@@ -882,6 +945,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     savedAt: string | null,
   ): void => {
     sessionEpoch += 1;
+    clearStatusNotice(false);
     releaseAllButtons();
     pendingSwitchTargets.clear();
     commandHistory.clear();
@@ -1248,7 +1312,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       } catch (err) {
         if (disposed) return;
         workerError = simClient.lastError ?? {
-          code: 'CROSS_ORIGIN_ISOLATION_MISSING',
+          code: err instanceof SimulationBridgeError ? err.code : 'WORKER_FAULTED',
           message: err instanceof Error ? err.message : String(err),
         };
       }
@@ -1273,6 +1337,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     dispose(): void {
       if (disposed) return;
       sessionEpoch += 1;
+      clearStatusNotice(false);
       stopPolling();
       for (const id of [...heldButtons]) {
         heldButtons.delete(id);
@@ -1466,6 +1531,12 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
     get clientMode() {
       return simClient.mode;
+    },
+    get simBackend() {
+      return simClient.backend;
+    },
+    get statusNotice() {
+      return statusNotice;
     },
     get isolationError() {
       return simClient.isolationError;
@@ -1890,6 +1961,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     async setRunState(running) {
       if (disposed || simClient.mode === 'uninitialized') return;
+      if (running) {
+        clearStatusNotice();
+      }
       await enqueueWorkerTask(async () => {
         await simClient.setRunState(running);
       });
@@ -1898,6 +1972,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     async toggleRunPause() {
       if (disposed || simClient.mode === 'uninitialized') return;
       const shouldRun = telemetry.simStatus !== SIM_STATUS_RUNNING;
+      if (shouldRun) {
+        clearStatusNotice();
+      }
       await enqueueWorkerTask(async () => {
         await simClient.setRunState(shouldRun);
       });
@@ -1905,20 +1982,46 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     async stepTick() {
       if (disposed || simClient.mode === 'uninitialized') return;
+      clearStatusNotice();
       await enqueueWorkerTask(async () => {
         await simClient.stepTick();
       });
     },
 
     async stepClockEdge(maxActiveTicksBudget) {
-      if (disposed || simClient.mode === 'uninitialized') return;
+      if (disposed || simClient.mode === 'uninitialized') {
+        return { stepOutcome: 'no_clocks', ticksAdvanced: 0n };
+      }
+      const capturedEpoch = sessionEpoch;
+      let result: StepClockEdgeResult = { stepOutcome: 'no_clocks', ticksAdvanced: 0n };
       await enqueueWorkerTask(async () => {
-        await simClient.stepClockEdge(maxActiveTicksBudget);
+        result = await simClient.stepClockEdge(maxActiveTicksBudget);
+        if (disposed || sessionEpoch !== capturedEpoch) {
+          return;
+        }
+        if (result.stepOutcome === 'clock_edge_reached') {
+          clearStatusNotice();
+        } else if (result.stepOutcome === 'no_clocks') {
+          setStatusNotice({
+            tone: 'info',
+            text: 'Edge: no clocks',
+            title: 'Step Next Clock Edge skipped: netlist contains no io_clock component.',
+          });
+        } else {
+          const formattedTicks = result.ticksAdvanced.toLocaleString('en-US');
+          setStatusNotice({
+            tone: 'warn',
+            text: `Edge paused (${formattedTicks}t limit)`,
+            title: `Active gate oscillations prevented reaching the next clock edge within ${formattedTicks} ticks.`,
+          });
+        }
       });
+      return result;
     },
 
     async reset() {
       if (disposed || simClient.mode === 'uninitialized') return;
+      clearStatusNotice();
       await enqueueWorkerTask(async () => {
         if (simClient.readTelemetry().simStatus === SIM_STATUS_RUNNING) {
           await simClient.setRunState(false);

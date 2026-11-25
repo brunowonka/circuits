@@ -9,7 +9,7 @@
 
 ## Current Focus
 
-- **Active Phase**: **Phase 3 — PixiJS v8 Renderer, Interactive Canvas Wiring & Rubber-Banding (Complete — M4 Phase 2 Tier 5 Hardening Done; Phase 4 Rust/Wasm Engine Next)**
+- **Active Phase**: **All 4 MVP Phases Complete (Phase 4 — Rust/Wasm Simulation Engine & End-to-End Integration Complete)**
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -23,7 +23,12 @@
   7. **Milestone 3C Complete (`web/src/ui/`, `scripts/check.sh`, `decision-log/003-viewport-ui-integration.md`, `STATUS.md`)**: Swapped `<CanvasPlaceholderList>` for `<PixiCanvas>` in `SchematicViewport.svelte` (retaining `CanvasPlaceholderList.svelte` on disk for M4 E2E migration per [decision-log/003-viewport-ui-integration.md](decision-log/003-viewport-ui-integration.md)), wired `WorkspaceLogic` / `WorkspaceStore` single-`rAF` `registerFrameHook`, `fitToView`/`f`, `commitWireRoute`, `moveComponentsWithRubberBand`, `selectWire`, internal-wire `duplicateSelected`, and Mode A2 `peekIcStack` (`Inspect Internal Circuit` + read-only subcircuit banner + `Mode A3` retirement in `PropertyInspector.svelte`), bumped `scripts/check.sh` / `DEVELOPMENT.md` `NODE_OPTIONS` to `512` MB, updated [STATUS.md](STATUS.md) (`37 [x]`, `37 [~]`, `12 [ ]`), and verified `391/391` Vitest across `30` files + `2/2` Rust tests + `vite build` + all audit/wireframe gates.
   8. **Milestone M4 Phase 1 Complete (`web/src/e2e/`, `web/src/ui/`, `STATUS.md`, `PLAN.md`)**: Removed obsolete `web/src/ui/components/CanvasPlaceholderList.svelte` (`10` `.svelte` files remaining in `web/src/ui/`, zero importers), passed all E2E Tiers 1–4 (`314/314`) and full `src/e2e` (`335/335` across `9` files), aligned [STATUS.md](STATUS.md) and [PLAN.md](PLAN.md) evidence counts, and verified `507/507` Vitest across `34` files + `85` Biome-checked files + `2/2` Rust tests + `vite build` + all audit/wireframe gates.
   9. **Milestone M4 Phase 2 Complete (`web/src/renderer/`, `web/src/ui/`, `web/src/e2e/tier5_adversarial.test.ts`, `STATUS.md`, `PLAN.md`)**: Remediated all 5 white-box Tier 5 defects (`interaction.ts` multi-button chord cleanup on shared `pointerId`, `SchematicScene.ts` stale `lastValidComponentNodes` contention pin highlighting, `PixiSchematicRenderer.ts` zero-effect `onWindowPointerUp` overlay clear + post-`destroy` `fitToView`/`setZoomPercent` guards + `NaN` `resize` guard + shared `initPromise`, and `PropertyInspector.svelte` `clockValidationErrorState` selection reset), integrated `T5-P3-01`..`T5-P3-10` into `web/src/e2e/tier5_adversarial.test.ts` (`31/31` Tier 5 tests), and verified `520/520` Vitest across `34` files (`345/345` E2E across `9` files) + `85` Biome-checked files + `2/2` Rust tests + `vite build` + all audit/wireframe gates.
-- **Next Actionable Step**: Execute **Phase 4 (`crates/sim-core/`, `crates/sim-wasm/`, `web/src/worker/`)** to implement the zero-dependency Rust/Wasm event-driven simulation engine and `proptest` suites, replacing `MockSimEngine` inside `sim.worker.ts`.
+  10. **Phase 4 Complete — Milestones 4A–4E (`crates/sim-core/`, `crates/sim-wasm/`, `web/src/worker/`, `web/src/ui/`, `web/src/e2e/phase4_sim_t*.test.ts`, `decision-log/004-simulation-engine.md`, `STATUS.md`, `PLAN.md`)**:
+      - `sim-core` (`types.rs`, `netlist.rs`, `engine.rs`): `#![forbid(unsafe_code)]`, `0` runtime deps, 9-variant `NetlistError` + `ValidatedNetlist::try_from`, unit-delay event-driven `SimEngine` (`COMP-001`–`010`, `Tick(0)->Tick(1)` settling, $O(1)$ clock fast-forward + `clear_idle_queue()`, `(ComponentId, ComponentKindId)` `preserveState` migration, `35` tests incl. `6` `proptest` suites).
+      - `sim-wasm` (`lib.rs`, `dto.rs`): `WasmSimEngine` two-stage JSON validation, transactional `max_nodes` atomicity, linear-memory `staging_nodes`, VRAM v1 stubs (`11` tests), plus `scripts/build-wasm.sh`/`check.sh` & `IPC_PROTOCOL.md §7.1–7.2` path sync.
+      - Worker & UI integration (`wasmEngine.ts`, `sim.worker.ts`, `client.ts`, `TopBar.svelte`, `StatusStrip.svelte`, `workspaceLogic.ts`): sync-Node/async-Browser `WasmSimBackend` (`backend: 'wasm-rust'`), `physicalButtonState` `(ringIdx, arenaGen)` fence reconciliation, growth-safe SAB copy, `65_536n` MHz+ sub-batching, `StepClockEdgeResult` auto-clearing status notice, `Engine:` pill, `25 MHz` slider, `GHz`/compact `>=10^12` tick formatting, and `BUG-1`/`BUG-2` init/error fixes.
+      - E2E Tiers 1–5 & Closure: `phase4_sim_t1..t5` (`73` tests across `5` files incl. Wasm vs Mock parity & `WebAssembly.Memory.grow()` SAB sync), [decision-log/004-simulation-engine.md](decision-log/004-simulation-engine.md), [STATUS.md](STATUS.md) (`85 [x]`, `0 [~]`, `1 [ ]`), and full gates (`46/46` Rust, `607/607` Vitest across `40` files, `vite build`, `./scripts/dev.sh --static` COOP/COEP + `.wasm` MIME, `audit-codebase.sh`, `audit-status.sh`, `validate-wireframes.py`).
+- **Next Actionable Step**: All 4 baseline MVP phases are complete (`85/86` tracked items `[x]` in [STATUS.md](STATUS.md)); future extension work may introduce peripheral display components (e.g., dot-matrix or RGB pixel screens in `COMPONENTS.md`) activating non-zero `IPC-004` VRAM slices and `REQ-REND-004` nearest-neighbor pixel scaling.
 
 ---
 
@@ -34,7 +39,7 @@ We build **outside-in from a rock-solid boundary contract**:
 1. **Phase 1 — Spec UI ↔ Rust Simulation Communication (+ Workspace Skeleton)** *(Completed)*
 2. **Phase 2 — Build Out the Basic Svelte 5 UI, Catalog & Persistence** *(Completed with `<CanvasPlaceholderList>` viewport boundary)*
 3. **Phase 3 — Build the PixiJS v8 Renderer, Interactive Canvas Wiring & Rubber-Banding** *(Completed — M4 Phases 1 & 2 E2E Tiers 1–5 Complete)*
-4. **Phase 4 — Build the Rust/Wasm Simulation Engine & End-to-End Integration** *(Next)*
+4. **Phase 4 — Build the Rust/Wasm Simulation Engine & End-to-End Integration** *(Completed)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -116,7 +121,7 @@ We build **outside-in from a rock-solid boundary contract**:
    - **Interactive Tools, Inspector Mode A2/A3 & `<PixiCanvas>` Swap (`REQ-EDIT-002`, `REQ-EDIT-007`, `REQ-UI-003`)**: Ghost preview on placement, click/drag pin-to-pin & pin-to-wire orthogonal wiring, marquee box-selection, inner-actuator click/hold handling on `io_button` and `io_switch` pushing straight into the `Atomics` input queue, live netlist hot-reload on drag, Inspector Mode A2 read-only subcircuit peek (`Inspect Internal Circuit`, `peekIcStack`) + Mode A3 `Snap Group to Grid` retirement (`PropertyInspector.svelte`), and swapping `<CanvasPlaceholderList>` for `<PixiCanvas>` in `SchematicViewport.svelte`.
 
 #### Targeted Requirements
-- `REQ-EDIT-001`, `003`–`008` *(Verified `[x]`)*; `REQ-EDIT-002` *(Phase 4 Rust hot-reload remaining)*
+- `REQ-EDIT-001` – `REQ-EDIT-008` *(Verified `[x]`; `REQ-EDIT-002` completed with Phase 4 Rust hot-reload)*
 - `REQ-NET-001` – `REQ-NET-007` *(Verified `[x]`)*
 - `REQ-REND-001` – `REQ-REND-003`, `REQ-REND-005` *(Verified `[x]`)*
 - `REQ-COMP-004` *(Verified `[x]`)*
@@ -124,33 +129,33 @@ We build **outside-in from a rock-solid boundary contract**:
 - Render/UX portion of `COMP-001` – `COMP-010` *(Verified `[x]`)*
 - `STYLE-TS-002` – `004`, `STYLE-TEST-003` *(Verified `[x]`)*
 
-#### Exit Criteria
+#### Exit Criteria *(Met)*
 - Users can place, rotate, wire, box-select, drag (with rubber-banding wires), undo/redo, and package subcircuits smoothly at 60fps on the PixiJS v8 canvas.
 - Multi-driver shorts and cyclic subcircuits are caught and prevented/flagged cleanly.
 - Comprehensive Vitest suite passes for all headless routing, net merging, rubber-banding, flattening, and Undo/Redo edge cases.
 
 ---
 
-### Phase 4: Build the Rust/Wasm Simulator & End-to-End Integration *(Pending)*
+### Phase 4: Build the Rust/Wasm Simulation Engine & End-to-End Integration *(Completed — Milestones 4A–4E Complete)*
 **Objective**: Implement the zero-dependency `sim-core` digital simulation engine and `sim-wasm` Worker adapter, replacing the Phase 1 TypeScript mock engine inside `sim.worker.ts` with full MHz-capable hardware simulation.
 
 #### How to Tackle It
-1. **Domain Types & `ValidatedNetlist` (`crates/sim-core`)**:
-   - Extend `NodeId`, `ComponentId`, `PinIndex`, `Tick`, `HalfPeriodTicks(NonZeroU64)`, `LogicLevel` (`crates/sim-core/src/lib.rs`) with `ComponentKind` and `ValidatedNetlist::try_from(...)` (`STYLE-RS-001` – `007`).
-2. **Event-Driven Unit-Delay Engine & Clock Scheduler (`crates/sim-core`)**:
-   - Implement double-buffered / min-heap event queue (`1 tick = 1 gate delay`, `REQ-SIM-004` – `006`), initial tick-0 evaluation for inverting gates (`COMP-001`, `COMP-003`, `COMP-005`), native clock scheduling + $O(1)$ idle fast-forwarding (`REQ-SIM-007`, `REQ-SIM-008`), batched `advance_ticks(N)` (`REQ-SIM-009`), single-tick & next-clock-edge stepping (`REQ-SIM-010`), runtime input pokes (`io_button`, `io_switch`), and live hot-reload state migration keyed by `(ComponentId, ComponentKind)` (`REQ-SIM-011`).
-3. **Comprehensive Rust Test & `proptest` Suites (`crates/sim-core`)**:
-   - Unit tests for all `COMP-001` – `COMP-010` behaviors, cross-coupled `NAND`/`NOR` SR latches, 3-`NOT` ring oscillator waveforms, clock fast-forwarding accuracy, hot-reload state continuity, and `proptest` determinism/batch-splitting invariants (`STYLE-TEST-001`, `STYLE-TEST-002`).
-4. **Wasm FFI & Live Worker Integration (`crates/sim-wasm` + `web/src/worker/`)**:
-   - Implement `serde_json` netlist ingestion in `sim-wasm`, export linear-memory state views to `sim.worker.ts` (replacing `MockSimEngine`), hook up the ~60Hz `SharedArrayBuffer` slice sync + `Atomics` input drain loop, and run end-to-end verification across interactive circuits (plus optional Chromium/Playwright browser E2E checks).
+1. **Domain Types & `ValidatedNetlist` (`crates/sim-core/src/{types,netlist}.rs`)** *(Completed)*:
+   - Implemented `NodeId`, `NodeCount`, `ComponentId`, `NetlistGeneration`, `PinIndex`, `BitWidth`, `Tick`, `TickCount`, `HalfPeriodTicks(NonZeroU64)`, `LogicLevel`, `ComponentKind`, `ComponentKindId`, `PinDirection`, `InputKind`, `LoadMode`, `PokeOutcome`, `StepClockOutcome`, 9-variant `NetlistError`, and `ValidatedNetlist::try_from(RawNetlist)` (`STYLE-RS-001` – `007`).
+2. **Event-Driven Unit-Delay Engine & Clock Scheduler (`crates/sim-core/src/engine.rs`)** *(Completed)*:
+   - Implemented double-buffered + epoch-deduplicated event queue (`1 tick = 1 gate delay`, `REQ-SIM-004` – `006`), `Tick(0)->Tick(1)` settling, native `io_clock` scheduling + $O(1)$ idle fast-forwarding (`clear_idle_queue()`), batched `advance_ticks(N)` (`REQ-SIM-009`), single-tick & next-clock-edge stepping (`REQ-SIM-010`), runtime input pokes (`io_button`, `io_switch`), and live hot-reload state migration keyed by `(ComponentId, ComponentKindId)` (`REQ-SIM-011`, `REQ-EDIT-002`).
+3. **Comprehensive Rust Test & `proptest` Suites (`crates/sim-core/tests/`)** *(Completed)*:
+   - Implemented `35` `sim-core` tests (`4` unit + `8` validation in `domain_and_netlist.rs` + `17` simulation/timing in `engine_simulation.rs` + `6` `proptest` suites in `engine_proptest.rs`) covering all `COMP-001` – `COMP-010` behaviors, cross-coupled `NAND`/`NOR` SR latches, 1-gate & 3-gate `NOT` ring oscillators, clock fast-forwarding accuracy, hot-reload state continuity, and determinism/differential-oracle invariants (`STYLE-TEST-001`, `STYLE-TEST-002`).
+4. **Wasm FFI, Live Worker Swap, UI Telemetry & E2E Integration (`crates/sim-wasm/src/{lib,dto}.rs`, `web/src/worker/`, `web/src/ui/`, `web/src/e2e/`)** *(Completed)*:
+   - Implemented `WasmSimEngine` two-stage `serde_json::Value` netlist ingestion, transactional `max_nodes` atomicity, `staging_nodes`, and VRAM v1 stubs (`11` `sim-wasm` tests); wired `WasmSimBackend` (`wasmEngine.ts` sync-Node / async-Browser) into `sim.worker.ts` (retaining `MockSimEngine` for `'degraded-mock'` fallback), hardened `SimulationClient` & `WorkspaceLogic` startup errors (`BUG-1`/`BUG-2`), delivered UI telemetry/status refinements (`TopBar.svelte`, `StatusStrip.svelte`), verified `73` Phase 4 E2E tests across `5` files (`phase4_sim_t1..t5`), and checked `./scripts/dev.sh --static` COOP/COEP + `.wasm` MIME headers (no headless browser binary installed in this environment).
 
 #### Targeted Requirements
-- `REQ-SIM-001` – `REQ-SIM-011`, `REQ-SYS-001` – `004`
-- `ARCH-001`, `ARCH-002`, `ARCH-003`
-- `IPC-001`, `IPC-003`, `IPC-005`, `IPC-006`, `IPC-007`
-- Simulation portion of `COMP-001` – `COMP-010`
-- `STYLE-RS-001` – `008`, `STYLE-TEST-001`, `STYLE-TEST-002`
+- `REQ-SIM-001` – `REQ-SIM-011`, `REQ-SYS-001` – `004`, `REQ-EDIT-002`, `REQ-COMP-001` – `003` *(Verified `[x]`)*
+- `ARCH-001`, `ARCH-002`, `ARCH-003` *(Verified `[x]`)*
+- `IPC-001`, `IPC-003`, `IPC-004`, `IPC-005`, `IPC-006`, `IPC-007` *(Verified `[x]`)*
+- Simulation portion of `COMP-001` – `COMP-010` *(Verified `[x]`)*
+- `STYLE-RS-001` – `008`, `STYLE-TEST-001`, `STYLE-TEST-002` *(Verified `[x]`)*
 
-#### Exit Criteria
-- All `86` baseline items (excluding future screen texture `REQ-REND-004` until a screen component is added to `COMPONENTS.md`) are `[x]` verified in [STATUS.md](STATUS.md).
-- `./scripts/check.sh` passes 100% of Rust unit + `proptest` tests, Clippy/rustfmt gates, Biome/TypeScript/Svelte checks, and Vitest suites.
+#### Exit Criteria *(Met)*
+- `85` of `86` baseline items (`REQ-REND-004` `[ ]` `Future / Ext` until a pixel-screen component is added to `COMPONENTS.md`) are `[x]` verified in [STATUS.md](STATUS.md) (`100%` parity via `audit-status.sh`).
+- `./scripts/check.sh` passes `46/46` Rust unit + `proptest` tests, Clippy/rustfmt gates, Biome (`92` files) / TypeScript / Svelte checks (`0` errors), and `607/607` Vitest across `40` files, alongside `vite build`, `audit-codebase.sh`, `audit-status.sh`, and `validate-wireframes.py`.

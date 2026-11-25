@@ -1,3 +1,4 @@
+import type { ComponentId, LogicLevel } from '../core';
 import {
   ArenaConsumer,
   type ArenaLayout,
@@ -12,8 +13,8 @@ import {
   U64_TARGET_MILLIHZ,
   validateArenaHeader,
 } from './arena';
-import { MockSimEngine, parseAndValidateNetlist } from './mockSimEngine';
 import {
+  INPUT_KIND_BUTTON_SET,
   IPC_PROTOCOL_VERSION,
   type MainToWorkerMessage,
   SIM_STATUS_PAUSED,
@@ -23,6 +24,7 @@ import {
   type WorkerToMainMessage,
   workerErrorCodeToFaultCode,
 } from './protocol';
+import { type SimBackend, createDefaultSimBackend } from './wasmEngine';
 
 export interface WorkerMessagePort {
   addEventListener(
@@ -36,12 +38,38 @@ export interface WorkerMessagePort {
   postMessage(message: WorkerToMainMessage): void;
 }
 
+export interface CreateWorkerRuntimeOptions {
+  readonly backendFactory?: () => SimBackend | Promise<SimBackend>;
+}
+
 export interface WorkerRuntime {
   dispose(): void;
 }
 
-export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
-  const engine = new MockSimEngine();
+interface PhysicalButtonEntry {
+  readonly level: LogicLevel;
+  readonly ringIdx: number;
+  readonly arenaGen: number;
+}
+
+function isPromiseLike(val: SimBackend | Promise<SimBackend>): val is Promise<SimBackend> {
+  return (
+    typeof val === 'object' &&
+    val !== null &&
+    'then' in val &&
+    typeof (val as { readonly then?: unknown }).then === 'function'
+  );
+}
+
+export function createWorkerRuntime(
+  port: WorkerMessagePort,
+  options?: CreateWorkerRuntimeOptions,
+): WorkerRuntime {
+  let backend: SimBackend | null = null;
+  let initFailed = false;
+  let pendingMessages: MainToWorkerMessage[] = [];
+
+  const physicalButtonState = new Map<ComponentId, PhysicalButtonEntry>();
 
   let activeSab: SharedArrayBuffer | null = null;
   let activeLayout: ArenaLayout | null = null;
@@ -50,6 +78,7 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
   let i32: Int32Array | null = null;
   let u64: BigUint64Array | null = null;
   let sabNodeStates: Uint8Array | null = null;
+  let sabVramSlices: readonly Uint8Array[] = [];
 
   let simStatus: SimStatus = SIM_STATUS_PAUSED;
   let targetHz = 1;
@@ -67,6 +96,32 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
 
   const getArenaGeneration = (): number => activeLayout?.arenaGeneration ?? 0;
 
+  const resolveHeldButtons = (
+    heldButtons: readonly ComponentId[] | undefined,
+    ringWriteIdxAtSend: number,
+    fenceArenaGen: number,
+  ): readonly ComponentId[] => {
+    if (heldButtons === undefined || heldButtons.length === 0) {
+      return [];
+    }
+    const resolved: ComponentId[] = [];
+    for (const id of heldButtons) {
+      const entry = physicalButtonState.get(id);
+      if (
+        entry !== undefined &&
+        entry.arenaGen === fenceArenaGen &&
+        ((entry.ringIdx - ringWriteIdxAtSend) | 0) >= 0
+      ) {
+        if (entry.level === 1) {
+          resolved.push(id);
+        }
+      } else {
+        resolved.push(id);
+      }
+    }
+    return resolved;
+  };
+
   const bindArena = (sab: SharedArrayBuffer): ArenaLayout => {
     const layout = validateArenaHeader(sab);
     activeSab = sab;
@@ -80,12 +135,17 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
     i32 = new Int32Array(sab);
     u64 = new BigUint64Array(sab);
     sabNodeStates = new Uint8Array(sab, layout.nodeStatesOffset, layout.maxNodes);
+    sabVramSlices =
+      layout.vramPoolByteLength > 0
+        ? [new Uint8Array(sab, layout.vramPoolOffset, layout.vramPoolByteLength)]
+        : [];
     framePublishSeq = Atomics.load(u32, U32_FRAME_PUBLISH_SEQ);
     return layout;
   };
 
   const publishSnapshot = (): void => {
     if (
+      backend === null ||
       activeSab === null ||
       activeLayout === null ||
       u32 === null ||
@@ -96,30 +156,38 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
       return;
     }
 
-    const activeNodes = Math.min(engine.getNodeCount(), activeLayout.maxNodes);
-    engine.copyNodeStatesTo(sabNodeStates);
+    const activeNodes = Math.min(backend.getNodeCount(), activeLayout.maxNodes);
+    backend.copyNodeStatesTo(sabNodeStates);
+    const activeVramCount = backend.copyDirtyVramTo(sabVramSlices);
 
-    Atomics.store(u64, U64_CURRENT_TICK, engine.getCurrentTick());
+    Atomics.store(u64, U64_CURRENT_TICK, backend.getCurrentTick());
     Atomics.store(u64, U64_ACHIEVED_MILLIHZ, achievedMilliHz);
     Atomics.store(u64, U64_TARGET_MILLIHZ, targetMilliHz);
     Atomics.store(i32, I32_SIM_STATUS, simStatus);
     Atomics.store(u32, U32_ACTIVE_NODE_COUNT, activeNodes);
-    Atomics.store(u32, U32_APPLIED_NETLIST_GEN, engine.getNetlistGeneration());
+    Atomics.store(u32, U32_APPLIED_NETLIST_GEN, backend.getNetlistGeneration());
     Atomics.store(u32, U32_LAST_FAULT_CODE, lastFaultCode);
-    Atomics.store(u32, U32_ACTIVE_VRAM_COUNT, 0);
+    Atomics.store(u32, U32_ACTIVE_VRAM_COUNT, activeVramCount);
 
     framePublishSeq = (framePublishSeq + 1) >>> 0;
     Atomics.store(u32, U32_FRAME_PUBLISH_SEQ, framePublishSeq);
   };
 
   const drainAndApplyPokes = (limitWriteIdx?: number): number => {
-    if (consumer === null) {
+    if (consumer === null || backend === null) {
       return 0;
     }
     const arenaGen = getArenaGeneration();
     const events = consumer.drainUpTo(limitWriteIdx);
     for (const ev of events) {
-      engine.applyInputPoke(ev.componentId, ev.kind, ev.level, ev.ringIdx, arenaGen);
+      if (ev.kind === INPUT_KIND_BUTTON_SET) {
+        physicalButtonState.set(ev.componentId, {
+          level: ev.level,
+          ringIdx: ev.ringIdx,
+          arenaGen,
+        });
+      }
+      backend.applyInputPoke(ev.componentId, ev.kind, ev.level);
     }
     return events.length;
   };
@@ -140,9 +208,9 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
       type: 'CommandAck' as const,
       requestId,
       command,
-      tick: engine.getCurrentTick(),
+      tick: backend?.getCurrentTick() ?? 0n,
       arenaGeneration: getArenaGeneration(),
-      netlistGeneration: engine.getNetlistGeneration(),
+      netlistGeneration: backend?.getNetlistGeneration() ?? 0,
     };
     const msg: WorkerToMainMessage = {
       ...base,
@@ -181,7 +249,7 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
   };
 
   const runTickSlice = (): void => {
-    if (disposed || activeSab === null) {
+    if (disposed || activeSab === null || backend === null) {
       return;
     }
 
@@ -209,11 +277,11 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
       tickAccumulator -= batchTicks;
       const sliceStartMs = performance.now();
       let remaining = BigInt(batchTicks);
-      const maxSubBatch = 4096n;
+      const maxSubBatch = 65536n;
 
       while (remaining > 0n) {
         const sub = remaining < maxSubBatch ? remaining : maxSubBatch;
-        engine.advanceTicks(sub);
+        backend.advanceTicks(sub);
         remaining -= sub;
         windowTicks += sub;
         if (performance.now() - sliceStartMs >= 8) {
@@ -222,11 +290,12 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
       }
     }
 
-    const elapsedWindowMs = nowMs - windowStartMs;
+    const endMs = performance.now();
+    const elapsedWindowMs = endMs - windowStartMs;
     if (elapsedWindowMs >= 250) {
       const computed = Math.round((Number(windowTicks) * 1_000_000) / elapsedWindowMs);
       achievedMilliHz = BigInt(Math.max(0, computed));
-      windowStartMs = nowMs;
+      windowStartMs = endMs;
       windowTicks = 0n;
     }
 
@@ -245,7 +314,7 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
   };
 
   const handleMessage = (ev: { readonly data: MainToWorkerMessage }): void => {
-    if (disposed) {
+    if (disposed || backend === null) {
       return;
     }
     const msg = ev.data;
@@ -300,26 +369,16 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
             return;
           }
 
-          const preCheck = parseAndValidateNetlist(msg.netlistJson);
-          if (!preCheck.ok) {
-            sendError(msg.requestId, preCheck.code, preCheck.message, preCheck.diagnostic);
-            return;
-          }
-          if (preCheck.netlist.nodeCount > activeLayout.maxNodes) {
-            sendError(
-              msg.requestId,
-              'ARENA_CAPACITY_EXCEEDED',
-              `Netlist nodeCount (${preCheck.netlist.nodeCount}) exceeds arena maxNodes (${activeLayout.maxNodes}).`,
-            );
-            return;
-          }
+          const resolvedHeldButtons =
+            msg.mode === 'coldReset'
+              ? resolveHeldButtons(msg.heldButtons, msg.ringWriteIdxAtSend, prevArenaGen)
+              : [];
 
-          const loadRes = engine.loadNetlist(
+          const loadRes = backend.loadNetlist(
             msg.netlistJson,
             msg.mode,
-            msg.heldButtons ?? [],
-            msg.ringWriteIdxAtSend,
-            prevArenaGen,
+            resolvedHeldButtons,
+            activeLayout.maxNodes,
           );
           if (!loadRes.ok) {
             sendError(msg.requestId, loadRes.code, loadRes.message, loadRes.diagnostic);
@@ -357,7 +416,7 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
         case 'StepTick': {
           pauseImplicitly();
           drainAndApplyPokes();
-          engine.stepSingleTick();
+          backend.stepSingleTick();
           lastFaultCode = 0;
           publishSnapshot();
           sendAck(msg.requestId, 'StepTick', {
@@ -368,9 +427,18 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
         }
 
         case 'StepClockEdge': {
+          const budgetNum = msg.maxActiveTicksBudget ?? 1_000_000;
+          if (!Number.isSafeInteger(budgetNum) || budgetNum < 0) {
+            sendError(
+              msg.requestId,
+              'INVALID_COMMAND_ARGS',
+              `Invalid maxActiveTicksBudget: ${String(msg.maxActiveTicksBudget)} (expected non-negative safe integer).`,
+            );
+            return;
+          }
           pauseImplicitly();
           drainAndApplyPokes();
-          const res = engine.stepClockEdge(msg.maxActiveTicksBudget);
+          const res = backend.stepClockEdge(BigInt(budgetNum));
           lastFaultCode = 0;
           publishSnapshot();
           sendAck(msg.requestId, 'StepClockEdge', {
@@ -386,7 +454,16 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
           if (activeSab !== null) {
             drainAndApplyPokes(msg.ringWriteIdxAtSend);
           }
-          engine.reset(msg.heldButtons ?? [], msg.ringWriteIdxAtSend, activeGen);
+          const resolvedHeldButtons = resolveHeldButtons(
+            msg.heldButtons,
+            msg.ringWriteIdxAtSend,
+            activeGen,
+          );
+          const resetRes = backend.reset(resolvedHeldButtons);
+          if (!resetRes.ok) {
+            sendError(msg.requestId, resetRes.code, resetRes.message, resetRes.diagnostic);
+            return;
+          }
           drainAndApplyPokes();
           tickAccumulator = 0;
           windowTicks = 0n;
@@ -426,21 +503,123 @@ export function createWorkerRuntime(port: WorkerMessagePort): WorkerRuntime {
     }
   };
 
-  port.addEventListener('message', handleMessage);
-  port.postMessage({
-    type: 'WorkerReady',
-    protocolVersion: IPC_PROTOCOL_VERSION,
-    backend: 'mock-ts',
-  });
+  const failStartup = (err: unknown): void => {
+    if (disposed) {
+      return;
+    }
+    initFailed = true;
+    const message = err instanceof Error ? err.message : String(err);
+    port.postMessage({
+      type: 'CommandError',
+      requestId: null,
+      code: 'ENGINE_INTERNAL_FAULT',
+      message,
+      arenaGeneration: 0,
+    });
+    const queued = pendingMessages;
+    pendingMessages = [];
+    for (const queuedMsg of queued) {
+      if (disposed) {
+        break;
+      }
+      port.postMessage({
+        type: 'CommandError',
+        requestId: queuedMsg.requestId,
+        code: 'ENGINE_INTERNAL_FAULT',
+        message,
+        arenaGeneration: 0,
+      });
+    }
+  };
+
+  const onPortMessage = (ev: { readonly data: MainToWorkerMessage }): void => {
+    if (disposed) {
+      return;
+    }
+    if (initFailed) {
+      port.postMessage({
+        type: 'CommandError',
+        requestId: ev.data.requestId,
+        code: 'ENGINE_INTERNAL_FAULT',
+        message: 'Simulation worker backend initialization failed.',
+        arenaGeneration: getArenaGeneration(),
+      });
+      return;
+    }
+    if (backend === null) {
+      pendingMessages.push(ev.data);
+      return;
+    }
+    handleMessage(ev);
+  };
+
+  port.addEventListener('message', onPortMessage);
+
+  let backendOrPromise: SimBackend | Promise<SimBackend>;
+  try {
+    backendOrPromise =
+      options?.backendFactory !== undefined ? options.backendFactory() : createDefaultSimBackend();
+  } catch (err) {
+    failStartup(err);
+    return {
+      dispose(): void {
+        disposed = true;
+        pendingMessages = [];
+        if (loopTimer !== null) {
+          clearTimeout(loopTimer);
+          loopTimer = null;
+        }
+        port.removeEventListener?.('message', onPortMessage);
+      },
+    };
+  }
+
+  if (isPromiseLike(backendOrPromise)) {
+    backendOrPromise.then(
+      (resolvedBackend) => {
+        if (disposed) {
+          resolvedBackend.dispose?.();
+          return;
+        }
+        backend = resolvedBackend;
+        port.postMessage({
+          type: 'WorkerReady',
+          protocolVersion: IPC_PROTOCOL_VERSION,
+          backend: resolvedBackend.backendKind,
+        });
+        const queued = pendingMessages;
+        pendingMessages = [];
+        for (const queuedMsg of queued) {
+          if (disposed) {
+            break;
+          }
+          handleMessage({ data: queuedMsg });
+        }
+      },
+      (err: unknown) => {
+        failStartup(err);
+      },
+    );
+  } else {
+    backend = backendOrPromise;
+    port.postMessage({
+      type: 'WorkerReady',
+      protocolVersion: IPC_PROTOCOL_VERSION,
+      backend: backendOrPromise.backendKind,
+    });
+  }
 
   return {
     dispose(): void {
       disposed = true;
+      pendingMessages = [];
       if (loopTimer !== null) {
         clearTimeout(loopTimer);
         loopTimer = null;
       }
-      port.removeEventListener?.('message', handleMessage);
+      port.removeEventListener?.('message', onPortMessage);
+      backend?.dispose?.();
+      backend = null;
     },
   };
 }

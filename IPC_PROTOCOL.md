@@ -788,39 +788,63 @@ impl Default for WasmSimEngine {
 #[wasm_bindgen]
 impl WasmSimEngine {
     #[wasm_bindgen(constructor)]
+    #[must_use]
     pub fn new() -> Self { /* initializes empty engine */ }
 
-    /// Parses & validates netlist JSON; returns empty string `""` on ok, or JSON `NetlistDiagnosticDto` on err.
-    pub fn load_netlist(&mut self, netlist_json: &str, preserve_state: bool) -> String { /* ... */ }
+    /// Atomically parses, validates, checks `node_count <= max_nodes`, and loads netlist.
+    /// Returns empty string `""` on ok, or JSON `WasmCommandErrorDto` on error (without mutating state).
+    pub fn load_netlist(
+        &mut self,
+        netlist_json: &str,
+        preserve_state: bool,
+        held_buttons_json: &str,
+        max_nodes: u32,
+    ) -> String { /* ... */ }
+
+    /// Resets active netlist to `Tick(0)` using pre-reconciled `held_buttons_json` (`"[1,4]"`).
+    /// Returns empty string `""` on ok, or JSON `WasmCommandErrorDto` (`INVALID_COMMAND_ARGS`) on error.
+    pub fn reset(&mut self, held_buttons_json: &str) -> String { /* ... */ }
 
     /// Applies an SPSC poke (`input_kind`: 1 = ButtonSet, 2 = SwitchSet; `level`: 0 | 1) at `current_tick`.
     pub fn apply_input_poke(&mut self, component_id: u64, input_kind: u8, level: u8) -> bool { /* ... */ }
 
-    /// Advances up to `ticks` simulation ticks (using O(1) idle clock jumps per REQ-SIM-008).
-    pub fn advance_ticks(&mut self, ticks: u64) -> u64 { /* ... */ }
-
-    /// Steps 1 tick (`StepTick`).
+    /// Steps 1 gate-delay tick (`StepTick`). Returns updated `current_tick`.
     pub fn step_single_tick(&mut self) -> u64 { /* ... */ }
+
+    /// Advances up to `ticks` simulation ticks (using O(1) idle clock jumps per REQ-SIM-008).
+    /// Returns updated `current_tick`.
+    pub fn advance_ticks(&mut self, ticks: u64) -> u64 { /* ... */ }
 
     /// Steps to next clock edge (`StepClockEdge`), bounded by `max_active_ticks`.
     /// Outcome code: 1 = clock_edge_reached, 2 = no_clocks, 3 = budget_exhausted.
     pub fn step_clock_edge(&mut self, max_active_ticks: u64) -> u32 { /* ... */ }
 
-    /// Resets engine (`held_buttons_json`: JSON array of safe-integer u64 ComponentIds, e.g. `"[1,4]"`).
-    pub fn reset(&mut self, held_buttons_json: &str) -> String { /* ... */ }
-
+    #[must_use]
     pub fn current_tick(&self) -> u64 { /* ... */ }
+
+    #[must_use]
     pub fn node_count(&self) -> u32 { /* ... */ }
+
+    /// Returns `netlistGeneration` of the active netlist (`0` if no netlist loaded).
+    #[must_use]
+    pub fn netlist_generation(&self) -> u32 { /* ... */ }
 
     /// Copies `0..node_count` into `self.staging_nodes` and returns pointer into Wasm linear memory.
     pub fn sync_node_states_ptr(&mut self) -> *const u8 {
+        let count = usize::try_from(self.engine.node_count().0).unwrap_or(usize::MAX);
+        self.staging_nodes.resize(count, 0);
+        if self.staging_nodes.is_empty() {
+            return core::ptr::NonNull::<u8>::dangling().as_ptr();
+        }
         self.engine.copy_node_states_to(&mut self.staging_nodes);
         self.staging_nodes.as_ptr()
     }
 
-    /// Peripheral VRAM staging getters (`IPC-004`, matching §5.6 descriptor slots `0..vram_region_count`).
+    /// Peripheral VRAM staging getters (`IPC-004`; returns `0` / `false` / dangling ptr in v1, matching §5.6 slots).
+    #[must_use]
     pub fn vram_region_count(&self) -> u32 { /* ... */ }
     pub fn take_vram_dirty_flag(&mut self, slot: u32) -> bool { /* ... */ }
+    #[must_use]
     pub fn vram_slice_len(&self, slot: u32) -> u32 { /* ... */ }
     pub fn sync_vram_slice_ptr(&mut self, slot: u32) -> *const u8 { /* ... */ }
 }
@@ -830,7 +854,7 @@ impl WasmSimEngine {
 Because stable-Rust Wasm allocations (`load_netlist`, `Vec` growth) can invoke `memory.grow()` and detach previously constructed `ArrayBuffer` views, `wasmInit.memory.buffer` **MUST NEVER** leave the Worker, and transient `Uint8Array` views **MUST** be constructed *immediately after* each `sync_*_ptr()` call with zero intervening Wasm calls:
 
 ```ts
-import initSimWasm, { WasmSimEngine, type InitOutput } from '../../pkg/sim_wasm.js';
+import initSimWasm, { WasmSimEngine, type InitOutput } from '../wasm-pkg/sim_wasm.js';
 
 const wasmInit: InitOutput = await initSimWasm();
 const engine = new WasmSimEngine();

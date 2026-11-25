@@ -6,9 +6,14 @@ import {
   ArenaReader,
   I32_SIM_STATUS,
   U32_ACTIVE_NODE_COUNT,
+  U32_ACTIVE_VRAM_COUNT,
   U32_APPLIED_NETLIST_GEN,
   U32_FRAME_PUBLISH_SEQ,
   U32_READ_IDX,
+  U32_VRAM_DIR_MAX_ENTRIES,
+  U32_VRAM_DIR_OFFSET,
+  U32_VRAM_POOL_BYTE_LENGTH,
+  U32_VRAM_POOL_OFFSET,
   U32_WRITE_IDX,
   U64_ACHIEVED_MILLIHZ,
   U64_CURRENT_TICK,
@@ -171,5 +176,30 @@ describe('SAB arena layout, telemetry & SPSC ring', () => {
     // Consumer drains both (readIdx is now ahead of fenceIdx)
     expect(consumer.drainUpTo()).toHaveLength(2);
     expect(consumer.drainUpTo(fenceIdx)).toEqual([]);
+  });
+
+  it('publishes VRAM directory/pool bounds, U32_ACTIVE_VRAM_COUNT, and rejects overlapping VRAM headers', () => {
+    const { sab, layout } = allocateArena({
+      arenaGeneration: 1,
+      maxNodes: 100,
+      vramDirMaxEntries: 16,
+      vramPoolByteLength: 512,
+    });
+    const u32 = new Uint32Array(sab);
+    expect(u32[U32_VRAM_DIR_OFFSET]).toBe(layout.vramDirOffset);
+    expect(u32[U32_VRAM_DIR_MAX_ENTRIES]).toBe(16);
+    expect(u32[U32_VRAM_POOL_OFFSET]).toBe(layout.vramPoolOffset);
+    expect(u32[U32_VRAM_POOL_BYTE_LENGTH]).toBe(512);
+    expect(layout.vramPoolOffset % 64).toBe(0);
+    expect(layout.vramPoolOffset + layout.vramPoolByteLength).toBeLessThanOrEqual(
+      layout.totalByteLength,
+    );
+
+    Atomics.store(u32, U32_ACTIVE_VRAM_COUNT, 3);
+    expect(new ArenaReader(sab).readTelemetry().activeVramCount).toBe(3);
+
+    // Violate VRAM pool bounds -> validateArenaHeader must throw
+    u32[U32_VRAM_POOL_BYTE_LENGTH] = 4096;
+    expect(() => validateArenaHeader(sab)).toThrow(/overlap or exceed totalByteLength/);
   });
 });

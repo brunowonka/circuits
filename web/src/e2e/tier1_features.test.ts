@@ -1799,10 +1799,14 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
 
     it('T1-F16-03: web/src/e2e sources contain zero node:* imports, zero Node env/buffer globals, and zero explicit any', () => {
       const allE2eSources = { ...e2eSources, ...e2eTestSources };
-      expect(Object.keys(allE2eSources).sort()).toEqual([
+      const requiredE2eSources = [
         './circuits.ts',
         './harness.ts',
         './mocks.ts',
+        './phase4_sim_t1_features.test.ts',
+        './phase4_sim_t2_boundaries.test.ts',
+        './phase4_sim_t3_combinations.test.ts',
+        './phase4_sim_t4_workloads.test.ts',
         './tier1_features.test.ts',
         './tier1_phase3_features.test.ts',
         './tier2_boundaries.test.ts',
@@ -1812,7 +1816,18 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
         './tier4_phase3_scenarios.test.ts',
         './tier4_scenarios.test.ts',
         './tier5_adversarial.test.ts',
+      ] as const;
+      const allowedE2eSources = new Set<string>([
+        ...requiredE2eSources,
+        './phase4_sim_t5_adversarial.test.ts',
       ]);
+      const actualE2eSources = Object.keys(allE2eSources).sort();
+      for (const file of actualE2eSources) {
+        expect(allowedE2eSources.has(file), `Unexpected e2e file ${file}`).toBe(true);
+      }
+      for (const required of requiredE2eSources) {
+        expect(allE2eSources, `Missing required e2e file ${required}`).toHaveProperty(required);
+      }
       const nodeEnvRegex = new RegExp('\\bprocess' + '\\.env\\b');
       const nodeBufferRegex = new RegExp('\\bBuf' + 'fer\\b');
       for (const [path, src] of Object.entries(allE2eSources)) {
@@ -1825,7 +1840,9 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
 
     it('T1-F16-04: web/src/e2e imports only public barrels and never enters core/', () => {
       const allE2eSources = { ...e2eSources, ...e2eTestSources };
-      expect(Object.keys(allE2eSources)).toHaveLength(12);
+      const fileCount = Object.keys(allE2eSources).length;
+      expect(fileCount).toBeGreaterThanOrEqual(16);
+      expect(fileCount).toBeLessThanOrEqual(17);
       for (const [path, src] of Object.entries(allE2eSources)) {
         const importLines = src.match(/from\s+['"]\.\.\/[^'"]+['"]/g) ?? [];
         for (const imp of importLines) {

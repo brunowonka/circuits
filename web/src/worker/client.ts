@@ -21,6 +21,7 @@ import {
   type SimStatus,
   SimulationBridgeError,
   type SimulationBridgeErrorCode,
+  type StepOutcome,
   type TelemetrySnapshot,
   type WorkerErrorCode,
   type WorkerToMainMessage,
@@ -49,6 +50,22 @@ export interface SimulationClientOptions {
 }
 
 export type SimulationClientMode = 'uninitialized' | 'worker-sab' | 'degraded-mock';
+
+export type SimulationBackend = 'uninitialized' | 'wasm-rust' | 'mock-ts' | 'degraded-mock';
+
+export interface StepClockEdgeResult {
+  readonly stepOutcome: Exclude<StepOutcome, 'tick_advanced'>;
+  readonly ticksAdvanced: bigint;
+}
+
+function normalizeClockEdgeOutcome(
+  outcome: StepOutcome | undefined,
+): Exclude<StepOutcome, 'tick_advanced'> {
+  if (outcome === 'no_clocks' || outcome === 'budget_exhausted') {
+    return outcome;
+  }
+  return 'clock_edge_reached';
+}
 
 export interface SimulationClientErrorInfo {
   readonly code: WorkerErrorCode | SimulationBridgeErrorCode;
@@ -86,6 +103,7 @@ export class SimulationClient {
   private readonly ringCapacity: number;
 
   private _mode: SimulationClientMode = 'uninitialized';
+  private _backend: SimulationBackend = 'uninitialized';
   private _isolationError: SimulationBridgeError | null = null;
   private _lastError: SimulationClientErrorInfo | null = null;
   private initPromise: Promise<void> | null = null;
@@ -132,6 +150,10 @@ export class SimulationClient {
 
   get mode(): SimulationClientMode {
     return this._mode;
+  }
+
+  get backend(): SimulationBackend {
+    return this._backend;
   }
 
   get isCrossOriginIsolated(): boolean {
@@ -197,21 +219,21 @@ export class SimulationClient {
       return;
     }
 
-    const worker =
-      this.workerFactory !== undefined
-        ? this.workerFactory()
-        : (new Worker(new URL('./sim.worker.ts', import.meta.url), {
-            type: 'module',
-          }) as unknown as WorkerLike);
-
-    if (this.initEpoch !== epoch) {
-      worker.terminate();
-      throw new SimulationBridgeError('WORKER_UNAVAILABLE', 'SimulationClient disposed.');
-    }
-
-    this.worker = worker;
-
     try {
+      const worker =
+        this.workerFactory !== undefined
+          ? this.workerFactory()
+          : (new Worker(new URL('./sim.worker.ts', import.meta.url), {
+              type: 'module',
+            }) as unknown as WorkerLike);
+
+      if (this.initEpoch !== epoch) {
+        worker.terminate();
+        throw new SimulationBridgeError('WORKER_UNAVAILABLE', 'SimulationClient disposed.');
+      }
+
+      this.worker = worker;
+
       const readyPromise = new Promise<void>((resolve, reject) => {
         let settled = false;
         const rejectOnce = (err: Error): void => {
@@ -234,20 +256,26 @@ export class SimulationClient {
             return;
           }
           if (!settled && msg.type === 'WorkerReady') {
+            if (msg.protocolVersion !== IPC_PROTOCOL_VERSION) {
+              const errMsg = `Unsupported worker protocolVersion: ${String(msg.protocolVersion)}`;
+              this._lastError = {
+                code: 'UNSUPPORTED_PROTOCOL_VERSION',
+                message: errMsg,
+              };
+              rejectOnce(new SimulationBridgeError('WORKER_FAULTED', errMsg));
+              return;
+            }
             settled = true;
             if (this.rejectInFlightInit === rejectOnce) {
               this.rejectInFlightInit = null;
             }
-            if (msg.protocolVersion !== IPC_PROTOCOL_VERSION) {
-              reject(
-                new SimulationBridgeError(
-                  'WORKER_FAULTED',
-                  `Unsupported worker protocolVersion: ${String(msg.protocolVersion)}`,
-                ),
-              );
-              return;
-            }
+            this._backend = msg.backend;
             resolve();
+            return;
+          }
+          if (!settled && msg.type === 'CommandError' && msg.requestId === null) {
+            this.handleWorkerMessage(msg);
+            rejectOnce(new SimulationBridgeError('WORKER_FAULTED', msg.message));
             return;
           }
           this.handleWorkerMessage(msg);
@@ -309,6 +337,13 @@ export class SimulationClient {
         this.producer = null;
         this.reader = null;
         this._mode = 'uninitialized';
+        this._backend = 'uninitialized';
+        if (this._lastError === null) {
+          this._lastError = {
+            code: err instanceof SimulationBridgeError ? err.code : 'WORKER_FAULTED',
+            message: err instanceof Error ? err.message : String(err),
+          };
+        }
       }
       throw err;
     }
@@ -324,6 +359,7 @@ export class SimulationClient {
     this.mockTickAccum = 0;
     this.mockWindowTicks = 0n;
     this._mode = 'degraded-mock';
+    this._backend = 'degraded-mock';
   }
 
   private allocateRequestId(): number {
@@ -517,7 +553,7 @@ export class SimulationClient {
     }
   }
 
-  async stepClockEdge(maxActiveTicksBudget?: number): Promise<void> {
+  async stepClockEdge(maxActiveTicksBudget?: number): Promise<StepClockEdgeResult> {
     this.ensureInitialized();
     const epoch = this.initEpoch;
     if (this._mode === 'degraded-mock' && this.mockEngine !== null) {
@@ -526,14 +562,17 @@ export class SimulationClient {
         this.mockStatus = SIM_STATUS_PAUSED;
         this.mockAchievedMilliHz = 0n;
       }
-      this.mockEngine.stepClockEdge(maxActiveTicksBudget);
+      const res = this.mockEngine.stepClockEdge(maxActiveTicksBudget);
       this._lastError = null;
       this.mockPublishSeq = (this.mockPublishSeq + 1) >>> 0;
-      return;
+      return {
+        stepOutcome: normalizeClockEdgeOutcome(res.stepOutcome),
+        ticksAdvanced: res.ticksAdvanced,
+      };
     }
 
     this.producer?.flushPendingPokes();
-    await this.sendCommand({
+    const ack = await this.sendCommand({
       type: 'StepClockEdge',
       requestId: this.allocateRequestId(),
       ...(maxActiveTicksBudget !== undefined ? { maxActiveTicksBudget } : {}),
@@ -541,6 +580,10 @@ export class SimulationClient {
     if (this.initEpoch === epoch) {
       this._lastError = null;
     }
+    return {
+      stepOutcome: normalizeClockEdgeOutcome(ack.stepOutcome),
+      ticksAdvanced: ack.ticksAdvanced ?? 0n,
+    };
   }
 
   async reset(): Promise<void> {
@@ -819,5 +862,6 @@ export class SimulationClient {
     this.mockWindowStartMs = 0;
     this.mockWindowTicks = 0n;
     this._mode = 'uninitialized';
+    this._backend = 'uninitialized';
   }
 }

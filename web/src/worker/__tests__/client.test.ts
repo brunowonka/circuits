@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type FlattenedNetlist, asComponentId, asNodeId } from '../../core';
 import { SimulationClient, type WorkerLike } from '../client';
 import {
@@ -10,14 +10,20 @@ import {
   assertCrossOriginIsolated,
   workerErrorCodeToFaultCode,
 } from '../protocol';
-import { type WorkerMessagePort, createWorkerRuntime } from '../sim.worker';
+import {
+  type CreateWorkerRuntimeOptions,
+  type WorkerMessagePort,
+  createWorkerRuntime,
+} from '../sim.worker';
 
-function createInMemoryWorkerPair(): {
+function createInMemoryWorkerPair(options?: CreateWorkerRuntimeOptions): {
   readonly worker: WorkerLike;
   readonly disposeRuntime: () => void;
+  readonly emitError: (message: string) => void;
 } {
   const workerListeners = new Set<(ev: { readonly data: MainToWorkerMessage }) => void>();
   const mainListeners = new Set<(ev: { readonly data?: unknown }) => void>();
+  const errorListeners = new Set<(ev: { readonly message?: string }) => void>();
 
   const port: WorkerMessagePort = {
     addEventListener(_type, listener) {
@@ -35,17 +41,21 @@ function createInMemoryWorkerPair(): {
     },
   };
 
-  const runtime = createWorkerRuntime(port);
+  const runtime = createWorkerRuntime(port, options);
 
   const worker: WorkerLike = {
     addEventListener(type, listener) {
       if (type === 'message') {
         mainListeners.add(listener);
+      } else if (type === 'error') {
+        errorListeners.add(listener);
       }
     },
     removeEventListener(type, listener) {
       if (type === 'message') {
         mainListeners.delete(listener);
+      } else if (type === 'error') {
+        errorListeners.delete(listener);
       }
     },
     postMessage(msg: MainToWorkerMessage) {
@@ -59,12 +69,18 @@ function createInMemoryWorkerPair(): {
       runtime.dispose();
       workerListeners.clear();
       mainListeners.clear();
+      errorListeners.clear();
     },
   };
 
   return {
     worker,
     disposeRuntime: () => runtime.dispose(),
+    emitError: (message: string) => {
+      for (const listener of [...errorListeners]) {
+        listener({ message });
+      }
+    },
   };
 }
 
@@ -97,6 +113,7 @@ describe('SimulationClient (isolated worker-sab & degraded-mock fallback)', () =
   const clientsToDispose: SimulationClient[] = [];
 
   afterEach(() => {
+    vi.useRealTimers();
     while (clientsToDispose.length > 0) {
       clientsToDispose.pop()?.dispose();
     }
@@ -281,8 +298,13 @@ describe('SimulationClient (isolated worker-sab & degraded-mock fallback)', () =
       'transient spawn failure',
     );
     expect(retryClient.mode).toBe('uninitialized');
+    expect(retryClient.lastError).toEqual({
+      code: 'WORKER_FAULTED',
+      message: 'transient spawn failure',
+    });
     await retryClient.init();
     expect(retryClient.mode).toBe('worker-sab');
+    expect(retryClient.lastError).toBeNull();
   });
 
   it('surfaces and clears lastFaultCode in degraded-mock telemetry matching worker-sab', async () => {
@@ -504,8 +526,306 @@ describe('SimulationClient (isolated worker-sab & degraded-mock fallback)', () =
     Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
     await client.init();
     expect(client.mode).toBe('worker-sab');
+    expect(client.backend).toBe('wasm-rust');
     expect(client.isolationError).toBeNull();
     expect(client.lastError).toBeNull();
     expect(client.readTelemetry().lastFaultCode).toBe(0);
+  });
+
+  it('tracks client.backend across lifecycle and returns StepClockEdgeResult in worker-sab and degraded-mock', async () => {
+    const clockNetlist: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 1,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+          params: { halfPeriodTicks: 4 },
+        },
+      ],
+    };
+    const ringOscNetlist: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 2,
+      nodeCount: 2,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+          params: { halfPeriodTicks: 100 },
+        },
+        {
+          id: asComponentId(2),
+          typeId: 'gate_not',
+          inputs: [{ bitWidth: 1, nodes: [asNodeId(1)] }],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(1)] }],
+          params: {},
+        },
+      ],
+    };
+
+    // 1. worker-sab ('wasm-rust')
+    Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
+    const sabClient = new SimulationClient({
+      workerFactory: () => createInMemoryWorkerPair().worker,
+      initialMaxNodes: 64,
+      ringCapacity: 64,
+    });
+    clientsToDispose.push(sabClient);
+    expect(sabClient.backend).toBe('uninitialized');
+    await sabClient.init();
+    expect(sabClient.backend).toBe('wasm-rust');
+
+    await sabClient.loadNetlist(makeInverterNetlist(1), 'coldReset');
+    expect(await sabClient.stepClockEdge()).toEqual({
+      stepOutcome: 'no_clocks',
+      ticksAdvanced: 0n,
+    });
+
+    await sabClient.loadNetlist(clockNetlist, 'coldReset');
+    expect(await sabClient.stepClockEdge()).toEqual({
+      stepOutcome: 'clock_edge_reached',
+      ticksAdvanced: 4n,
+    });
+
+    await sabClient.loadNetlist(ringOscNetlist, 'coldReset');
+    expect(await sabClient.stepClockEdge(5)).toEqual({
+      stepOutcome: 'budget_exhausted',
+      ticksAdvanced: 5n,
+    });
+
+    sabClient.dispose();
+    expect(sabClient.backend).toBe('uninitialized');
+
+    // 2. degraded-mock ('degraded-mock')
+    Object.defineProperty(globalThis, 'crossOriginIsolated', { value: false, configurable: true });
+    const mockClient = new SimulationClient({ strictIsolation: false });
+    clientsToDispose.push(mockClient);
+    await mockClient.init();
+    expect(mockClient.backend).toBe('degraded-mock');
+
+    await mockClient.loadNetlist(makeInverterNetlist(1), 'coldReset');
+    expect(await mockClient.stepClockEdge()).toEqual({
+      stepOutcome: 'no_clocks',
+      ticksAdvanced: 0n,
+    });
+
+    await mockClient.loadNetlist(clockNetlist, 'coldReset');
+    expect(await mockClient.stepClockEdge()).toEqual({
+      stepOutcome: 'clock_edge_reached',
+      ticksAdvanced: 4n,
+    });
+
+    await mockClient.loadNetlist(ringOscNetlist, 'coldReset');
+    expect(await mockClient.stepClockEdge(3)).toEqual({
+      stepOutcome: 'budget_exhausted',
+      ticksAdvanced: 3n,
+    });
+
+    mockClient.dispose();
+    expect(mockClient.backend).toBe('uninitialized');
+  });
+
+  it('rejects cleanly on async worker failStartup (BUG-1), unsupported protocolVersion, and worker error events, and recovers on retry', async () => {
+    Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
+
+    // 1. Async worker backendFactory rejection (BUG-1 regression)
+    let failStartup = true;
+    let terminatedCount = 0;
+    const asyncFailClient = new SimulationClient({
+      strictIsolation: true,
+      workerFactory: () => {
+        if (failStartup) {
+          failStartup = false;
+          const pair = createInMemoryWorkerPair({
+            backendFactory: () => Promise.reject(new Error('Wasm fetch 404')),
+          });
+          const origTerminate = pair.worker.terminate;
+          return {
+            addEventListener: pair.worker.addEventListener,
+            ...(pair.worker.removeEventListener !== undefined
+              ? { removeEventListener: pair.worker.removeEventListener }
+              : {}),
+            postMessage: pair.worker.postMessage,
+            terminate() {
+              terminatedCount += 1;
+              origTerminate();
+            },
+          };
+        }
+        return createInMemoryWorkerPair().worker;
+      },
+    });
+    clientsToDispose.push(asyncFailClient);
+
+    await expect(asyncFailClient.init()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SimulationBridgeError &&
+        err.code === 'WORKER_FAULTED' &&
+        err.message === 'Wasm fetch 404',
+    );
+    expect(asyncFailClient.mode).toBe('uninitialized');
+    expect(asyncFailClient.backend).toBe('uninitialized');
+    expect(asyncFailClient.lastError).toEqual({
+      code: 'ENGINE_INTERNAL_FAULT',
+      message: 'Wasm fetch 404',
+    });
+    expect(terminatedCount).toBe(1);
+
+    // Subsequent init() succeeds cleanly
+    await asyncFailClient.init();
+    expect(asyncFailClient.mode).toBe('worker-sab');
+    expect(asyncFailClient.backend).toBe('wasm-rust');
+    expect(asyncFailClient.lastError).toBeNull();
+
+    // 2. Unsupported WorkerReady protocolVersion
+    const protoListeners = new Set<(ev: { readonly data?: unknown }) => void>();
+    const badProtoWorker: WorkerLike = {
+      addEventListener(type, listener) {
+        if (type === 'message') {
+          protoListeners.add(listener);
+          queueMicrotask(() => {
+            listener({ data: { type: 'WorkerReady', protocolVersion: 99, backend: 'wasm-rust' } });
+          });
+        }
+      },
+      removeEventListener(type, listener) {
+        if (type === 'message') {
+          protoListeners.delete(listener);
+        }
+      },
+      postMessage() {},
+      terminate() {
+        protoListeners.clear();
+      },
+    };
+    const badProtoClient = new SimulationClient({
+      strictIsolation: true,
+      workerFactory: () => badProtoWorker,
+    });
+    clientsToDispose.push(badProtoClient);
+
+    await expect(badProtoClient.init()).rejects.toSatisfy(
+      (err: unknown) => err instanceof SimulationBridgeError && err.code === 'WORKER_FAULTED',
+    );
+    expect(badProtoClient.mode).toBe('uninitialized');
+    expect(badProtoClient.lastError).toMatchObject({
+      code: 'UNSUPPORTED_PROTOCOL_VERSION',
+    });
+
+    // 3. Worker 'error' event during init()
+    const initErrListeners = new Set<(ev: { readonly message?: string }) => void>();
+    const errOnInitWorker: WorkerLike = {
+      addEventListener(type, listener) {
+        if (type === 'error') {
+          initErrListeners.add(listener);
+          queueMicrotask(() => {
+            listener({ message: 'worker crashed on boot' });
+          });
+        }
+      },
+      removeEventListener(type, listener) {
+        if (type === 'error') {
+          initErrListeners.delete(listener);
+        }
+      },
+      postMessage() {},
+      terminate() {
+        initErrListeners.clear();
+      },
+    };
+    const errOnInitClient = new SimulationClient({
+      strictIsolation: true,
+      workerFactory: () => errOnInitWorker,
+    });
+    clientsToDispose.push(errOnInitClient);
+
+    await expect(errOnInitClient.init()).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SimulationBridgeError &&
+        err.code === 'WORKER_FAULTED' &&
+        err.message === 'worker crashed on boot',
+    );
+    expect(errOnInitClient.mode).toBe('uninitialized');
+    expect(errOnInitClient.lastError).toEqual({
+      code: 'WORKER_FAULTED',
+      message: 'worker crashed on boot',
+    });
+
+    // 4. Worker 'error' event during in-flight loadNetlist() rejects pendingRequests with WORKER_FAULTED
+    const pair = createInMemoryWorkerPair();
+    const crashMidLoadWorker: WorkerLike = {
+      addEventListener: pair.worker.addEventListener,
+      ...(pair.worker.removeEventListener !== undefined
+        ? { removeEventListener: pair.worker.removeEventListener }
+        : {}),
+      terminate: pair.worker.terminate,
+      postMessage(msg) {
+        if (msg.type === 'LoadNetlist') {
+          queueMicrotask(() => {
+            pair.emitError('worker OOM during LoadNetlist');
+          });
+          return;
+        }
+        pair.worker.postMessage(msg);
+      },
+    };
+    const crashMidLoadClient = new SimulationClient({
+      strictIsolation: true,
+      workerFactory: () => crashMidLoadWorker,
+    });
+    clientsToDispose.push(crashMidLoadClient);
+
+    await crashMidLoadClient.init();
+    await expect(
+      crashMidLoadClient.loadNetlist(makeInverterNetlist(1), 'coldReset'),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SimulationBridgeError &&
+        err.code === 'WORKER_FAULTED' &&
+        err.message === 'worker OOM during LoadNetlist',
+    );
+    expect(crashMidLoadClient.lastError).toEqual({
+      code: 'WORKER_FAULTED',
+      message: 'worker OOM during LoadNetlist',
+    });
+  });
+
+  it('validates setTargetMilliHz inputs and clears degraded-mock timer on dispose()', async () => {
+    Object.defineProperty(globalThis, 'crossOriginIsolated', { value: false, configurable: true });
+    vi.useFakeTimers();
+
+    const client = new SimulationClient({ strictIsolation: false });
+    clientsToDispose.push(client);
+    await client.init();
+    expect(client.mode).toBe('degraded-mock');
+
+    await client.setTargetMilliHz(2500);
+    expect(client.readTelemetry().targetMilliHz).toBe(2500n);
+
+    for (const badMilliHz of [0, -5, Number.NaN, Number.POSITIVE_INFINITY, 1e16]) {
+      await expect(client.setTargetMilliHz(badMilliHz)).rejects.toSatisfy(
+        (err: unknown) => err instanceof SimulationBridgeError && err.code === 'COMMAND_FAILED',
+      );
+    }
+    expect(client.readTelemetry().targetMilliHz).toBe(2500n);
+
+    await client.loadNetlist(makeInverterNetlist(1), 'coldReset');
+    await client.setRunState(true);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    client.dispose();
+    expect(client.mode).toBe('uninitialized');
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(100);
+
+    await expect(client.stepTick()).rejects.toSatisfy(
+      (err: unknown) => err instanceof SimulationBridgeError && err.code === 'ARENA_UNINITIALIZED',
+    );
   });
 });

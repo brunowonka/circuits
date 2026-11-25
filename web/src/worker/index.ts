@@ -47,9 +47,11 @@ export {
 } from './arena';
 export {
   SimulationClient,
+  type SimulationBackend,
   type SimulationClientErrorInfo,
   type SimulationClientMode,
   type SimulationClientOptions,
+  type StepClockEdgeResult,
   type WorkerLike,
 } from './client';
 export {
@@ -83,6 +85,15 @@ export {
 } from './protocol';
 export {
   createWorkerRuntime,
+  type CreateWorkerRuntimeOptions,
   type WorkerMessagePort,
   type WorkerRuntime,
 } from './sim.worker';
+export {
+  MockSimBackend,
+  WasmSimBackend,
+  createDefaultSimBackend,
+  parseWasmCommandError,
+  type BackendCommandResult,
+  type SimBackend,
+} from './wasmEngine';

@@ -1,16 +1,25 @@
 <script lang="ts">
 import { SIM_STATUS_FAULTED, SIM_STATUS_PAUSED, SIM_STATUS_RUNNING } from '../../worker';
 import type { WorkspaceStore } from '../state/workspace.svelte';
-import { formatFrequencyHz, formatFrequencyMilliHz } from '../state/workspaceLogic';
+import {
+  formatFrequencyHz,
+  formatFrequencyMilliHz,
+  formatTickCount,
+} from '../state/workspaceLogic';
 
 interface Props {
   workspace: WorkspaceStore;
 }
 
+const MAX_TARGET_HZ = 25_000_000;
+const MAX_SLIDER_LOG = 7.4;
+
 const { workspace }: Props = $props();
 
 const sliderLogValue = $derived(
-  workspace.targetHz > 0 ? Math.min(7, Math.max(0, Math.log10(workspace.targetHz))) : 0,
+  workspace.targetHz > 0
+    ? Math.min(MAX_SLIDER_LOG, Math.max(0, Math.log10(workspace.targetHz)))
+    : 0,
 );
 
 const statusInfo = $derived.by(() => {
@@ -30,9 +39,10 @@ function handleTargetSlider(event: Event): void {
   const input = event.currentTarget as HTMLInputElement;
   const logVal = Number.parseFloat(input.value);
   if (!Number.isFinite(logVal)) return;
-  const rawHz = 10 ** logVal;
+  const clampedLog = Math.min(MAX_SLIDER_LOG, Math.max(0, logVal));
+  const rawHz = 10 ** clampedLog;
   const roundedHz = rawHz >= 100 ? Math.round(rawHz) : Number(rawHz.toFixed(1));
-  void workspace.setTargetHz(Math.max(1, roundedHz));
+  void workspace.setTargetHz(Math.min(MAX_TARGET_HZ, Math.max(1, roundedHz)));
 }
 </script>
 
@@ -96,6 +106,7 @@ function handleTargetSlider(event: Event): void {
       class="ctrl-btn transport-btn"
       class:active={workspace.isRunning}
       aria-pressed={workspace.isRunning}
+      disabled={workspace.clientMode === 'uninitialized'}
       title={workspace.isRunning ? 'Pause Simulation' : 'Run Simulation'}
       onclick={() => void workspace.toggleRunPause()}
     >
@@ -109,6 +120,7 @@ function handleTargetSlider(event: Event): void {
     <button
       type="button"
       class="ctrl-btn transport-btn"
+      disabled={workspace.clientMode === 'uninitialized'}
       title="Advance 1 Tick (auto-pauses if running)"
       onclick={() => void workspace.stepTick()}
     >
@@ -118,6 +130,7 @@ function handleTargetSlider(event: Event): void {
     <button
       type="button"
       class="ctrl-btn transport-btn"
+      disabled={workspace.clientMode === 'uninitialized'}
       title="Jump to Next Clock Edge (auto-pauses if running)"
       onclick={() => void workspace.stepClockEdge()}
     >
@@ -127,6 +140,7 @@ function handleTargetSlider(event: Event): void {
     <button
       type="button"
       class="ctrl-btn transport-btn"
+      disabled={workspace.clientMode === 'uninitialized'}
       title="Reset Simulation to Tick 0 (auto-pauses)"
       onclick={() => void workspace.reset()}
     >
@@ -143,20 +157,25 @@ function handleTargetSlider(event: Event): void {
       class="speed-slider"
       type="range"
       min="0"
-      max="7"
-      step="0.1"
+      max="7.4"
+      step="0.05"
       value={sliderLogValue}
+      disabled={workspace.clientMode === 'uninitialized'}
       oninput={handleTargetSlider}
       aria-label="Target Simulation Frequency"
     />
     <span class="speed-readout">{formatFrequencyHz(workspace.targetHz)}</span>
   </div>
 
-  <div class="telemetry-pill" aria-live="polite" title="Live SharedArrayBuffer Telemetry">
+  <div
+    class="telemetry-pill"
+    aria-live="polite"
+    title={`Live SharedArrayBuffer Telemetry — Tick: ${workspace.telemetry.tick.toLocaleString('en-US')}`}
+  >
     <span class={`status-dot ${statusInfo.cssClass}`} aria-hidden="true"></span>
     <span class="telemetry-text">
       {statusInfo.label} | {formatFrequencyMilliHz(workspace.telemetry.achievedMilliHz)} |
-      T:{workspace.telemetry.tick.toLocaleString('en-US')}
+      T:{formatTickCount(workspace.telemetry.tick)}
     </span>
   </div>
 </header>
@@ -282,8 +301,13 @@ function handleTargetSlider(event: Event): void {
     cursor: pointer;
   }
 
+  .speed-slider:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
   .speed-readout {
-    min-width: 68px;
+    min-width: 74px;
     font-family: var(--font-mono);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
@@ -293,7 +317,7 @@ function handleTargetSlider(event: Event): void {
 
   .telemetry-pill {
     margin-left: auto;
-    min-width: 264px;
+    min-width: 288px;
     height: 32px;
     padding: 0 10px;
     border-radius: var(--radius-md);
