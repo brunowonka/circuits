@@ -10,8 +10,12 @@ import {
 import {
   type ProjectStorageService,
   QuotaExceededStorageError,
+  type SampleCatalogEntry,
+  type SampleFetchFn,
+  type SampleManifestV1,
   type StorageLike,
   createProjectStorageService,
+  exportProjectBundle,
 } from '../../storage';
 import { MemoryIDBFactory } from '../../storage/storageTestHelpers';
 import { SIM_STATUS_PAUSED, SIM_STATUS_RUNNING, SimulationClient } from '../../worker';
@@ -21,6 +25,7 @@ import propertyInspectorSvelteRaw from '../components/PropertyInspector.svelte?r
 import schematicViewportSvelteRaw from '../components/SchematicViewport.svelte?raw';
 import statusStripSvelteRaw from '../components/StatusStrip.svelte?raw';
 import topBarSvelteRaw from '../components/TopBar.svelte?raw';
+import projectManagerModalSvelteRaw from '../modals/ProjectManagerModal.svelte?raw';
 import { createWorkspaceStore } from './workspace.svelte';
 import {
   type ExportDownloadPayload,
@@ -108,6 +113,7 @@ function createTestWorkspace(options?: {
   defaultBackend?: 'indexeddb' | 'localstorage';
   onDownloadBundle?: (payload: ExportDownloadPayload) => void;
   withIndexedDb?: boolean;
+  fetchFn?: SampleFetchFn;
 }) {
   const memStorage = new InMemoryStorage(options?.localStorageMaxBytes ?? Number.POSITIVE_INFINITY);
   const idbFactory = options?.withIndexedDb ? new MemoryIDBFactory() : null;
@@ -147,6 +153,7 @@ function createTestWorkspace(options?: {
     ...(options?.onDownloadBundle !== undefined
       ? { onDownloadBundle: options.onDownloadBundle }
       : {}),
+    ...(options?.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
   });
 
   return { logic, memStorage, raf, storageService, simClient };
@@ -1806,5 +1813,560 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(propertyInspectorSvelteRaw).toContain('Text Size');
 
     expect(pixiCanvasSvelteRaw).toContain('onResizeAnnotationBox');
+  });
+
+  it('Sample Picker: loads manifest on Samples tab, caches ready manifest, and recovers on retry', async () => {
+    const sampleA: SampleCatalogEntry = {
+      id: '8-bit-adder-with-gates',
+      title: '8-Bit Adder with Gates',
+      description: 'Ripple-carry adder built from logic gates.',
+      path: '/samples/8-bit-adder-with-gates.json',
+      docPath: 'docs/samples/8-bit-adder-with-gates.md',
+    };
+    const manifestPayload: SampleManifestV1 = {
+      schemaVersion: 1,
+      samples: [sampleA],
+    };
+
+    let manifestAttempt = 0;
+    const requestedUrls: string[] = [];
+    const fetchFn: SampleFetchFn = async (url) => {
+      requestedUrls.push(url);
+      if (url === '/samples/manifest.json') {
+        manifestAttempt += 1;
+        if (manifestAttempt === 1) {
+          return new Response('Service unavailable', { status: 503 });
+        }
+        return new Response(JSON.stringify(manifestPayload), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const { logic } = createTestWorkspace({ fetchFn });
+    disposables.push(logic);
+    await logic.init();
+
+    await logic.openProjectManagerModal();
+    expect(logic.projectManagerTab).toBe('saved');
+    expect(logic.samplesManifestStatus).toBe('idle');
+    expect(requestedUrls).toEqual([]);
+
+    logic.setProjectManagerTab('samples');
+    expect(logic.projectManagerTab).toBe('samples');
+    await vi.waitFor(() => {
+      expect(logic.samplesManifestStatus).toBe('error');
+    });
+    expect(logic.samplesError).toContain('503');
+
+    await logic.retryLoadSamplesManifest();
+    expect(logic.samplesManifestStatus).toBe('ready');
+    expect(logic.samplesError).toBeNull();
+    expect(logic.samplesList).toEqual([sampleA]);
+    expect(requestedUrls).toEqual(['/samples/manifest.json', '/samples/manifest.json']);
+
+    // Switching away and back reuses cached ready manifest without refetching
+    logic.setProjectManagerTab('saved');
+    logic.setProjectManagerTab('samples');
+    await Promise.resolve();
+    expect(requestedUrls).toHaveLength(2);
+  });
+
+  it('Sample Picker: loads sample cleanly in memory, pauses running sim, preserves clean title, and fits view after notify', async () => {
+    const baseSampleProj = createEmptyProject(
+      'sample-source-id',
+      '8-Bit Adder with Gates',
+      '2026-11-26T00:00:00Z',
+    );
+    const sampleProj = {
+      ...baseSampleProj,
+      schematic: {
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_switch' as const,
+            x: asGridX(2),
+            y: asGridY(2),
+            rotation: 0 as const,
+            label: 'SW',
+            params: { defaultState: 0 as const },
+          },
+          {
+            id: asComponentId(2),
+            typeId: 'io_led' as const,
+            x: asGridX(8),
+            y: asGridY(2),
+            rotation: 0 as const,
+            label: 'LED',
+            params: { color: 'green' as const },
+          },
+        ],
+        wires: [
+          {
+            id: asWireId('w-sample-1'),
+            x1: asGridX(4),
+            y1: asGridY(3),
+            x2: asGridX(8),
+            y2: asGridY(3),
+            bitWidth: 1 as const,
+          },
+        ],
+      },
+    };
+    const sampleBundleJson = exportProjectBundle(sampleProj, () => undefined);
+    const sampleEntry: SampleCatalogEntry = {
+      id: '8-bit-adder-with-gates',
+      title: '8-Bit Adder with Gates',
+      description: 'Adder sample.',
+      path: '/samples/8-bit-adder-with-gates.json',
+    };
+
+    const fetchFn: SampleFetchFn = async (url) => {
+      if (url === '/samples/manifest.json') {
+        return new Response(JSON.stringify({ schemaVersion: 1, samples: [sampleEntry] }), {
+          status: 200,
+        });
+      }
+      if (url === '/samples/8-bit-adder-with-gates.json') {
+        return new Response(sampleBundleJson, { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const { logic, storageService } = createTestWorkspace({ fetchFn });
+    disposables.push(logic);
+    await logic.init();
+
+    const fitObservations: Array<{
+      readonly modal: string;
+      readonly componentCount: number;
+      readonly compiledCount: number;
+    }> = [];
+    logic.registerFitHandler(() => {
+      fitObservations.push({
+        modal: logic.activeModal,
+        componentCount: logic.activeProject.schematic.components.length,
+        compiledCount: logic.lastValidComponentNodes.size,
+      });
+    });
+
+    await logic.setRunState(true);
+    expect(logic.isRunning).toBe(true);
+
+    await logic.openProjectManagerModal();
+    logic.setProjectManagerTab('samples');
+    await vi.waitFor(() => {
+      expect(logic.samplesManifestStatus).toBe('ready');
+    });
+
+    await logic.requestLoadSample(sampleEntry);
+    await logic.waitForWorkerSync();
+
+    expect(logic.activeModal).toBe('none');
+    expect(logic.isRunning).toBe(false);
+    expect(logic.simStatus).toBe(SIM_STATUS_PAUSED);
+    expect(logic.isDirty).toBe(false);
+    expect(logic.lastSavedAt).toBeNull();
+    expect(logic.activeProject.title).toBe('8-Bit Adder with Gates');
+    expect(logic.activeProject.id).not.toBe('sample-source-id');
+    expect(logic.activeProject.schematic.components).toHaveLength(2);
+    expect(fitObservations).toEqual([{ modal: 'none', componentCount: 2, compiledCount: 2 }]);
+    expect(await storageService.listProjects()).toEqual([]);
+
+    // Interactive simulation pokes leave isDirty false; schematic edit marks dirty and saves cleanly
+    logic.toggleSwitch(asComponentId(1));
+    expect(logic.isDirty).toBe(false);
+    logic.placeComponent('gate_not', { x: 14, y: 2 });
+    expect(logic.isDirty).toBe(true);
+    expect(await logic.saveActiveProject()).toBe(true);
+    expect(logic.isDirty).toBe(false);
+    expect((await storageService.listProjects()).length).toBe(1);
+  });
+
+  it('Sample Picker: enforces dirty prompt before fetch and validates bundle before resetting canvas', async () => {
+    const validSampleProj = createEmptyProject('s-id', '7-Segment Encoder', '2026-11-26T00:00:00Z');
+    const validBundle = exportProjectBundle(validSampleProj, () => undefined);
+    const sampleGood: SampleCatalogEntry = {
+      id: '7-segment-encoder',
+      title: '7-Segment Encoder',
+      description: 'Valid sample.',
+      path: '/samples/7-segment-encoder.json',
+    };
+    const sampleCorrupt: SampleCatalogEntry = {
+      id: 'corrupt-sample',
+      title: 'Corrupt Sample',
+      description: 'Broken JSON.',
+      path: '/samples/corrupt-sample.json',
+    };
+
+    const fetchedUrls: string[] = [];
+    const fetchFn: SampleFetchFn = async (url) => {
+      fetchedUrls.push(url);
+      if (url === '/samples/7-segment-encoder.json') {
+        return new Response(validBundle, { status: 200 });
+      }
+      if (url === '/samples/corrupt-sample.json') {
+        return new Response('{corrupt-json', { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const { logic } = createTestWorkspace({ fetchFn });
+    disposables.push(logic);
+    await logic.init();
+
+    const originalComp = logic.placeComponent('gate_and', { x: 4, y: 4 });
+    expect(originalComp).not.toBeNull();
+    const originalProjId = logic.activeProject.id;
+    expect(logic.isDirty).toBe(true);
+
+    await logic.openProjectManagerModal();
+    await logic.requestLoadSample(sampleGood);
+    expect(fetchedUrls).toEqual([]);
+    expect(logic.pendingUnsavedAction).toEqual({ type: 'load-sample', sample: sampleGood });
+
+    // Cancel preserves edits and triggers zero fetches
+    await logic.resolvePendingUnsavedAction('cancel');
+    expect(logic.pendingUnsavedAction).toBeNull();
+    expect(fetchedUrls).toEqual([]);
+    expect(logic.activeProject.id).toBe(originalProjId);
+    expect(logic.activeProject.schematic.components).toHaveLength(1);
+
+    // Corrupt bundle on discard keeps modal open with modalError and preserves active canvas
+    await logic.requestLoadSample(sampleCorrupt);
+    await logic.resolvePendingUnsavedAction('discard');
+    expect(fetchedUrls).toEqual(['/samples/corrupt-sample.json']);
+    expect(logic.activeModal).toBe('project-manager');
+    expect(logic.modalError).toBeTruthy();
+    expect(logic.activeProject.id).toBe(originalProjId);
+    expect(logic.activeProject.schematic.components).toHaveLength(1);
+
+    // Save & Continue saves dirty project first, then fetches & loads valid sample
+    await logic.requestLoadSample(sampleGood);
+    await logic.resolvePendingUnsavedAction('save');
+    expect(fetchedUrls).toEqual([
+      '/samples/corrupt-sample.json',
+      '/samples/7-segment-encoder.json',
+    ]);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeProject.title).toBe('7-Segment Encoder');
+    expect(logic.isDirty).toBe(false);
+
+    // Quota error during Save & Continue opens quota-exceeded modal and never fetches sample
+    const quotaFetchedUrls: string[] = [];
+    const quotaWorkspace = createTestWorkspace({
+      localStorageMaxBytes: 300,
+      defaultBackend: 'localstorage',
+      fetchFn: async (url) => {
+        quotaFetchedUrls.push(url);
+        return new Response(validBundle, { status: 200 });
+      },
+    });
+    disposables.push(quotaWorkspace.logic);
+    await quotaWorkspace.logic.init();
+    for (let i = 0; i < 6; i++) {
+      quotaWorkspace.logic.placeComponent('gate_xor', { x: 2, y: 2 + i * 4 });
+    }
+    await quotaWorkspace.logic.openProjectManagerModal();
+    await quotaWorkspace.logic.requestLoadSample(sampleGood);
+    await quotaWorkspace.logic.resolvePendingUnsavedAction('save');
+    expect(quotaWorkspace.logic.activeModal).toBe('quota-exceeded');
+    expect(quotaFetchedUrls).toEqual([]);
+  });
+
+  it('Sample Picker: cancels overlapping/closed/disposed fetches via AbortController without modalError leaks', async () => {
+    const sampleA: SampleCatalogEntry = {
+      id: 'sample-a',
+      title: 'Sample A',
+      description: 'Slow sample.',
+      path: '/samples/sample-a.json',
+    };
+    const sampleB: SampleCatalogEntry = {
+      id: 'sample-b',
+      title: 'Sample B',
+      description: 'Fast sample.',
+      path: '/samples/sample-b.json',
+    };
+
+    const bundleA = exportProjectBundle(
+      createEmptyProject('a', 'Sample A', '2026-11-26T00:00:00Z'),
+      () => undefined,
+    );
+    const bundleB = exportProjectBundle(
+      createEmptyProject('b', 'Sample B', '2026-11-26T00:00:00Z'),
+      () => undefined,
+    );
+
+    const signals = new Map<string, AbortSignal[]>();
+    const slowAResolvers: Array<(res: Response) => void> = [];
+    const manifestResolvers: Array<(res: Response) => void> = [];
+
+    const fetchFn: SampleFetchFn = (url, init) => {
+      if (init?.signal !== undefined && init.signal !== null) {
+        const list = signals.get(url) ?? [];
+        list.push(init.signal);
+        signals.set(url, list);
+      }
+      if (url === '/samples/manifest.json') {
+        return new Promise<Response>((resolve) => {
+          manifestResolvers.push(resolve);
+        });
+      }
+      if (url === '/samples/sample-a.json') {
+        return new Promise<Response>((resolve) => {
+          slowAResolvers.push(resolve);
+        });
+      }
+      if (url === '/samples/sample-b.json') {
+        return Promise.resolve(new Response(bundleB, { status: 200 }));
+      }
+      return Promise.resolve(new Response('Not Found', { status: 404 }));
+    };
+
+    const { logic } = createTestWorkspace({ fetchFn });
+    disposables.push(logic);
+    await logic.init();
+
+    await logic.openProjectManagerModal();
+    logic.setProjectManagerTab('samples');
+    expect(logic.samplesManifestStatus).toBe('loading');
+
+    // Closing modal while manifest is loading aborts signal and resets status back to 'idle'
+    logic.closeModal();
+    expect(signals.get('/samples/manifest.json')?.[0]?.aborted).toBe(true);
+    expect(logic.samplesManifestStatus).toBe('idle');
+    manifestResolvers.shift()?.(
+      new Response(JSON.stringify({ schemaVersion: 1, samples: [sampleA, sampleB] }), {
+        status: 200,
+      }),
+    );
+    await Promise.resolve();
+    expect(logic.samplesList).toEqual([]);
+
+    // Re-open and start slow Sample A, then switch away to Saved tab -> aborts without modalError
+    await logic.openProjectManagerModal();
+    const loadAPromise = logic.requestLoadSample(sampleA);
+    expect(logic.loadingSampleId).toBe('sample-a');
+    logic.setProjectManagerTab('samples');
+    logic.setProjectManagerTab('saved');
+    expect(signals.get('/samples/sample-a.json')?.[0]?.aborted).toBe(true);
+    expect(logic.loadingSampleId).toBeNull();
+    expect(logic.modalError).toBeNull();
+    slowAResolvers.shift()?.(new Response(bundleA, { status: 200 }));
+    await loadAPromise;
+    expect(logic.activeProject.title).toBe('Untitled Circuit');
+
+    // Escape / closeModal during in-flight sample fetch aborts cleanly and ignores late resolution
+    const loadA2Promise = logic.requestLoadSample(sampleA);
+    expect(logic.loadingSampleId).toBe('sample-a');
+    const escRes = logic.handleKeyDown({ key: 'Escape' });
+    expect(escRes.handled).toBe(true);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.loadingSampleId).toBeNull();
+    expect(signals.get('/samples/sample-a.json')?.[1]?.aborted).toBe(true);
+    slowAResolvers.shift()?.(new Response(bundleA, { status: 200 }));
+    await loadA2Promise;
+    expect(logic.activeProject.title).toBe('Untitled Circuit');
+
+    // Fast Sample B succeeds and disposes cleanly
+    await logic.openProjectManagerModal();
+    await logic.requestLoadSample(sampleB);
+    expect(logic.activeProject.title).toBe('Sample B');
+
+    // Dispose during in-flight sample fetch aborts with zero post-dispose notifications
+    await logic.openProjectManagerModal();
+    let notificationsAfterDispose = 0;
+    const unsub = logic.subscribe(() => {
+      notificationsAfterDispose += 1;
+    });
+    const loadA3Promise = logic.requestLoadSample(sampleA);
+    notificationsAfterDispose = 0;
+    logic.dispose();
+    expect(signals.get('/samples/sample-a.json')?.[2]?.aborted).toBe(true);
+    slowAResolvers.shift()?.(new Response(bundleA, { status: 200 }));
+    await loadA3Promise;
+    expect(notificationsAfterDispose).toBe(0);
+    unsub();
+  });
+
+  it('Sample Picker: aborts pending load-sample if modal closes, Escape fires, or tab switches mid-save', async () => {
+    const sampleEntry: SampleCatalogEntry = {
+      id: '8-bit-adder-with-gates',
+      title: '8-Bit Adder with Gates',
+      description: 'Ripple-carry adder.',
+      path: '/samples/8-bit-adder-with-gates.json',
+    };
+    const sampleBundle = exportProjectBundle(
+      createEmptyProject('sample-id', '8-Bit Adder with Gates', '2026-11-26T00:00:00Z'),
+      () => undefined,
+    );
+
+    const fetchedUrls: string[] = [];
+    const sampleFetchedUrls: string[] = [];
+    const fetchFn: SampleFetchFn = async (url) => {
+      fetchedUrls.push(url);
+      if (url === '/samples/manifest.json') {
+        return new Response(JSON.stringify({ schemaVersion: 1, samples: [sampleEntry] }), {
+          status: 200,
+        });
+      }
+      sampleFetchedUrls.push(url);
+      if (url === '/samples/8-bit-adder-with-gates.json') {
+        return new Response(sampleBundle, { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    };
+
+    const { logic, storageService } = createTestWorkspace({ fetchFn });
+    disposables.push(logic);
+    await logic.init();
+
+    const origId = logic.activeProject.id;
+    const origTitle = logic.activeProject.title;
+    const realSave = storageService.saveProject.bind(storageService);
+
+    // 1. closeModal() mid-save aborts load-sample without fetching
+    logic.placeComponent('gate_not', { x: 2, y: 2 });
+    expect(logic.isDirty).toBe(true);
+    let resolveDeferredSave1: (() => void) | undefined;
+    const saveStarted1 = new Promise<void>((resolve) => {
+      vi.spyOn(storageService, 'saveProject').mockImplementationOnce(async (project, backend) => {
+        resolve();
+        await new Promise<void>((done) => {
+          resolveDeferredSave1 = done;
+        });
+        return realSave(project, backend);
+      });
+    });
+
+    await logic.openProjectManagerModal();
+    await logic.requestLoadSample(sampleEntry);
+    const pendingSave1 = logic.resolvePendingUnsavedAction('save');
+    await saveStarted1;
+    logic.closeModal();
+    resolveDeferredSave1?.();
+    await pendingSave1;
+
+    expect(fetchedUrls).toEqual([]);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeProject.id).toBe(origId);
+    expect(logic.activeProject.title).toBe(origTitle);
+    expect(logic.isDirty).toBe(false);
+
+    // 2. Escape dismissing pendingUnsavedAction mid-save aborts load-sample without fetching
+    logic.placeComponent('gate_and', { x: 6, y: 2 });
+    expect(logic.isDirty).toBe(true);
+    let resolveDeferredSave2: (() => void) | undefined;
+    const saveStarted2 = new Promise<void>((resolve) => {
+      vi.spyOn(storageService, 'saveProject').mockImplementationOnce(async (project, backend) => {
+        resolve();
+        await new Promise<void>((done) => {
+          resolveDeferredSave2 = done;
+        });
+        return realSave(project, backend);
+      });
+    });
+
+    await logic.openProjectManagerModal();
+    await logic.requestLoadSample(sampleEntry);
+    const pendingSave2 = logic.resolvePendingUnsavedAction('save');
+    await saveStarted2;
+    logic.handleKeyDown({ key: 'Escape' });
+    resolveDeferredSave2?.();
+    await pendingSave2;
+
+    expect(fetchedUrls).toEqual([]);
+    expect(logic.activeProject.id).toBe(origId);
+    expect(logic.activeProject.title).toBe(origTitle);
+    expect(logic.pendingUnsavedAction).toBeNull();
+
+    // 3. Switching away from Samples tab mid-save aborts load-sample without fetching
+    logic.placeComponent('gate_or', { x: 10, y: 2 });
+    expect(logic.isDirty).toBe(true);
+    let resolveDeferredSave3: (() => void) | undefined;
+    const saveStarted3 = new Promise<void>((resolve) => {
+      vi.spyOn(storageService, 'saveProject').mockImplementationOnce(async (project, backend) => {
+        resolve();
+        await new Promise<void>((done) => {
+          resolveDeferredSave3 = done;
+        });
+        return realSave(project, backend);
+      });
+    });
+
+    await logic.openProjectManagerModal();
+    logic.setProjectManagerTab('samples');
+    await logic.requestLoadSample(sampleEntry);
+    const pendingSave3 = logic.resolvePendingUnsavedAction('save');
+    await saveStarted3;
+    logic.setProjectManagerTab('saved');
+    resolveDeferredSave3?.();
+    await pendingSave3;
+
+    expect(sampleFetchedUrls).toEqual([]);
+    expect(logic.projectManagerTab).toBe('saved');
+    expect(logic.activeProject.id).toBe(origId);
+    expect(logic.activeProject.title).toBe(origTitle);
+  });
+
+  it('Sample Picker: createWorkspaceStore exposes reactive sample state and ProjectManagerModal.svelte meets ARIA/wireframe contracts', async () => {
+    const sampleEntry: SampleCatalogEntry = {
+      id: 'flip-flops-with-gates',
+      title: 'Flip-Flops with Gates',
+      description: 'RS, JK, D, and T flip-flops.',
+      path: '/samples/flip-flops-with-gates.json',
+    };
+    const store = createWorkspaceStore({
+      autoStartPolling: false,
+      fetchFn: async (url) => {
+        if (url === '/samples/manifest.json') {
+          return new Response(JSON.stringify({ schemaVersion: 1, samples: [sampleEntry] }), {
+            status: 200,
+          });
+        }
+        return new Response(
+          exportProjectBundle(
+            createEmptyProject('ff', 'Flip-Flops with Gates', '2026-11-26T00:00:00Z'),
+            () => undefined,
+          ),
+          { status: 200 },
+        );
+      },
+    });
+    await store.init();
+    const initialRev = store.revision;
+    expect(store.projectManagerTab).toBe('saved');
+    expect(store.samplesManifestStatus).toBe('idle');
+    expect(store.samplesList).toEqual([]);
+    expect(store.samplesError).toBeNull();
+    expect(store.loadingSampleId).toBeNull();
+
+    store.setProjectManagerTab('samples');
+    expect(store.projectManagerTab).toBe('samples');
+    expect(store.revision).toBeGreaterThan(initialRev);
+    await vi.waitFor(() => {
+      expect(store.samplesManifestStatus).toBe('ready');
+    });
+    expect(store.samplesList).toEqual([sampleEntry]);
+
+    await store.requestLoadSample(sampleEntry);
+    expect(store.project.title).toBe('Flip-Flops with Gates');
+    store.dispose();
+
+    expect(projectManagerModalSvelteRaw).toContain('role="tablist"');
+    expect(projectManagerModalSvelteRaw).toContain('role="tab"');
+    expect(projectManagerModalSvelteRaw).toContain('role="tabpanel"');
+    expect(projectManagerModalSvelteRaw).toContain('ArrowLeft');
+    expect(projectManagerModalSvelteRaw).toContain('ArrowRight');
+    expect(projectManagerModalSvelteRaw).toContain('Home');
+    expect(projectManagerModalSvelteRaw).toContain('End');
+    expect(projectManagerModalSvelteRaw).toContain('samples-active');
+    expect(projectManagerModalSvelteRaw).toContain('grid-template-columns: 1fr');
+    expect(projectManagerModalSvelteRaw).toContain('requestLoadSample');
+    expect(projectManagerModalSvelteRaw).toContain('retryLoadSamplesManifest');
+    expect(projectManagerModalSvelteRaw).toContain('role="status"');
+    expect(projectManagerModalSvelteRaw).toContain('role="alert"');
+    expect(projectManagerModalSvelteRaw).toContain('setupModalFocus');
+    expect(projectManagerModalSvelteRaw).toContain('trapModalTabKey');
+    expect(projectManagerModalSvelteRaw).toContain('tabindex="-1"');
   });
 });

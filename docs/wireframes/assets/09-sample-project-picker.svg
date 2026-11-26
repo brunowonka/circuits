@@ -1,0 +1,263 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 900" width="1280" height="900" role="img" aria-labelledby="title desc">
+  <title id="title">09 — Sample Project Picker Tab &amp; Loading States Low-Fi Wireframe</title>
+  <desc id="desc">Multi-state low-fidelity wireframe for the Project Manager Sample Projects tab, showing State A (default loaded 4-sample catalog with hidden sidebar) and State B (dirty unsaved confirmation banner, manifest alert with Retry, bundle failure modalError, and in-flight Loading state).</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F1F3F5; }
+      .modal { fill: #FFFFFF; stroke: #495057; stroke-width: 1.75; }
+      .panel-subtle { fill: #F8F9FA; stroke: #CED4DA; stroke-width: 1; }
+      .card { fill: #FFFFFF; stroke: #CED4DA; stroke-width: 1.25; }
+      .card-loading { fill: #EFF6FF; stroke: #93C5FD; stroke-width: 1.25; }
+      .ctrl { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-white { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-primary { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.5; }
+      .ctrl-disabled { fill: #E9ECEF; stroke: #CED4DA; stroke-width: 1.25; }
+      .tab-bar { fill: #F8F9FA; }
+      .tab-inactive { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .tab-active { fill: #FFFFFF; stroke: #2563EB; stroke-width: 1.5; }
+      .banner-warn { fill: #FEF3C7; stroke: #F59E0B; stroke-width: 1.5; }
+      .banner-danger { fill: #FEE2E2; stroke: #DC2626; stroke-width: 1.5; }
+      .banner-info { fill: #F8F9FA; stroke: #ADB5BD; stroke-width: 1.25; stroke-dasharray: 4 3; }
+      .divider { stroke: #DEE2E6; stroke-width: 1; }
+      .accent-line { stroke: #2563EB; stroke-width: 2.5; }
+      .txt-title { font: 700 15px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #495057; letter-spacing: 0.05em; }
+      .txt-body { font: 600 12px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-sm { font: 500 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-accent { font: 600 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .txt-warn { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #92400E; }
+      .txt-warn-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #92400E; }
+      .txt-danger { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #B91C1C; }
+      .txt-danger-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #B91C1C; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="900" class="bg-canvas" />
+
+  <!-- ========================================================================= -->
+  <!-- STATE A: DEFAULT LOADED SAMPLE PROJECTS TAB (x=24, y=20, w=1232, h=466)  -->
+  <!-- ========================================================================= -->
+  <g transform="translate(24, 20)">
+    <rect x="0" y="0" width="1232" height="466" rx="8" class="modal" />
+
+    <!-- Modal Header -->
+    <text x="20" y="25" class="txt-title">State A — Project Manager &amp; Persistence: Sample Projects Tab (REQ-UI-005)</text>
+    <text x="20" y="42" class="txt-muted">Create, open, duplicate, rename, exchange .json bundles, or load curated sample circuits.</text>
+    <rect x="1184" y="12" width="32" height="28" rx="4" class="ctrl" />
+    <text x="1200" y="30" text-anchor="middle" class="txt-body">✕</text>
+    <line x1="0" y1="54" x2="1232" y2="54" class="divider" />
+
+    <!-- WAI-ARIA role="tablist" Bar -->
+    <rect x="1" y="55" width="1230" height="36" class="tab-bar" />
+    <line x1="0" y1="91" x2="1232" y2="91" class="divider" />
+
+    <!-- Tab 1: Saved Projects (Inactive) -->
+    <rect x="20" y="61" width="144" height="30" rx="4" class="tab-inactive" />
+    <text x="92" y="80" text-anchor="middle" class="txt-sm">Saved Projects</text>
+
+    <!-- Tab 2: Sample Projects (Active) -->
+    <rect x="172" y="61" width="164" height="30" rx="4" class="tab-active" />
+    <line x1="173" y1="90" x2="335" y2="90" class="accent-line" />
+    <text x="254" y="80" text-anchor="middle" class="txt-accent">Sample Projects (4)</text>
+
+    <text x="356" y="80" class="txt-mono-sm">role="tablist" • ArrowLeft/ArrowRight/Home/End • activeTab = "samples"</text>
+
+    <!-- Callout 1: WAI-ARIA Tablist -->
+    <g transform="translate(338, 63)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">1</text>
+    </g>
+
+    <!-- Full-Width .modal-body (grid-template-columns: 1fr; .modal-sidebar hidden) -->
+    <g transform="translate(20, 102)">
+      <rect x="0" y="0" width="1192" height="24" rx="4" class="banner-info" />
+      <text x="14" y="16" class="txt-mono-sm">.modal-body (grid-template-columns: 1fr) — .modal-sidebar hidden on Sample Projects tab for full-width card layout</text>
+
+      <!-- Callout 2: Sidebar Hidden / Full Width -->
+      <g transform="translate(1176, 12)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">2</text>
+      </g>
+
+      <!-- Sample Card 1: 8-Bit Adder with Gates -->
+      <g transform="translate(0, 32)">
+        <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
+        <text x="16" y="23" class="txt-body">8-Bit Adder with Gates</text>
+        <rect x="172" y="10" width="162" height="18" rx="3" class="panel-subtle" />
+        <text x="253" y="23" text-anchor="middle" class="txt-mono-sm">8-bit-adder-with-gates</text>
+        <text x="16" y="44" class="txt-muted">Wires two 8-bit inputs through 37 basic logic gates (15-tick ripple carry) alongside a built-in 8-bit Adder IC, scopes, and overflow LEDs.</text>
+        <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
+      </g>
+
+      <!-- Callout 3: Sample Cards -->
+      <g transform="translate(1184, 34)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">3</text>
+      </g>
+
+      <!-- Sample Card 2: 8-Bit Counter with Gates -->
+      <g transform="translate(0, 100)">
+        <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
+        <text x="16" y="23" class="txt-body">8-Bit Counter with Gates</text>
+        <rect x="184" y="10" width="174" height="18" rx="3" class="panel-subtle" />
+        <text x="271" y="23" text-anchor="middle" class="txt-mono-sm">8-bit-counter-with-gates</text>
+        <text x="16" y="44" class="txt-muted">Single manual push-button clock drives a 95-gate synchronous 8-bit counter and a parallel built-in 8-bit Counter IC with dedicated scopes.</text>
+        <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
+      </g>
+
+      <!-- Sample Card 3: Flip-Flops with Gates -->
+      <g transform="translate(0, 168)">
+        <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
+        <text x="16" y="23" class="txt-body">Flip-Flops with Gates</text>
+        <rect x="162" y="10" width="154" height="18" rx="3" class="panel-subtle" />
+        <text x="239" y="23" text-anchor="middle" class="txt-mono-sm">flip-flops-with-gates</text>
+        <text x="16" y="44" class="txt-muted">Annotated regions for RS, JK, D, and T flip-flops implemented entirely with logic gates, shared clock button, individual switches, and Q/Q' LEDs.</text>
+        <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
+      </g>
+
+      <!-- Sample Card 4: 7-Segment Encoder -->
+      <g transform="translate(0, 236)">
+        <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
+        <text x="16" y="23" class="txt-body">7-Segment Encoder</text>
+        <rect x="150" y="10" width="136" height="18" rx="3" class="panel-subtle" />
+        <text x="218" y="23" text-anchor="middle" class="txt-mono-sm">7-segment-encoder</text>
+        <text x="16" y="44" class="txt-muted">Decodes the low 4 bits of an 8-bit input into digits 0–9 on a 7-segment display and lights a red warning LED when value &gt; 9.</text>
+        <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
+      </g>
+
+      <!-- In-Memory Footnote -->
+      <g transform="translate(0, 306)">
+        <rect x="0" y="0" width="1192" height="40" rx="5" class="panel-subtle" />
+        <text x="14" y="24" class="txt-muted">Loaded samples open as clean in-memory schematics (isDirty = false, lastSavedAt = null) — zero writes to IndexedDB/localStorage until explicit Save (⌘S).</text>
+
+        <!-- Callout 4: In-Memory Footnote -->
+        <g transform="translate(1176, 20)">
+          <circle cx="0" cy="0" r="10" class="callout-circle" />
+          <text x="0" y="0" class="callout-num">4</text>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- ========================================================================= -->
+  <!-- STATE B: DIRTY UNSAVED CONFIRMATION, ERRORS & IN-FLIGHT LOADING (y=504)  -->
+  <!-- ========================================================================= -->
+  <g transform="translate(24, 504)">
+    <rect x="0" y="0" width="1232" height="376" rx="8" class="modal" />
+
+    <!-- Modal Header -->
+    <text x="20" y="24" class="txt-title">State B — Dirty Unsaved Confirmation, Manifest/Bundle Error &amp; Loading States</text>
+    <rect x="1184" y="10" width="32" height="26" rx="4" class="ctrl" />
+    <text x="1200" y="27" text-anchor="middle" class="txt-body">✕</text>
+    <line x1="0" y1="42" x2="1232" y2="42" class="divider" />
+
+    <!-- Tablist Header -->
+    <rect x="1" y="43" width="1230" height="32" class="tab-bar" />
+    <line x1="0" y1="75" x2="1232" y2="75" class="divider" />
+    <rect x="20" y="47" width="136" height="28" rx="4" class="tab-inactive" />
+    <text x="88" y="65" text-anchor="middle" class="txt-sm">Saved Projects</text>
+    <rect x="164" y="47" width="152" height="28" rx="4" class="tab-active" />
+    <line x1="165" y1="74" x2="315" y2="74" class="accent-line" />
+    <text x="240" y="65" text-anchor="middle" class="txt-accent">Sample Projects</text>
+    <text x="334" y="65" class="txt-mono-sm">Shared banners render above tabpanel content inside .modal-main</text>
+
+    <!-- Banner 1: PendingUnsavedAction Warning Banner -->
+    <g transform="translate(20, 86)">
+      <rect x="0" y="0" width="1192" height="52" rx="6" class="banner-warn" />
+      <text x="16" y="22" class="txt-warn">Unsaved changes in "My Custom Latch".</text>
+      <text x="16" y="39" class="txt-warn-sm">Save changes before switching projects? (Triggered before fetching /samples/&lt;slug&gt;.json when isDirty === true)</text>
+
+      <rect x="836" y="11" width="128" height="30" rx="4" class="ctrl-primary" />
+      <text x="900" y="30" text-anchor="middle" class="txt-accent">Save &amp; Continue</text>
+
+      <rect x="972" y="11" width="112" height="30" rx="4" class="ctrl-white" />
+      <text x="1028" y="30" text-anchor="middle" class="txt-body">Discard Edits</text>
+
+      <rect x="1092" y="11" width="84" height="30" rx="4" class="ctrl-white" />
+      <text x="1134" y="30" text-anchor="middle" class="txt-body">Cancel</text>
+
+      <!-- Callout 5: PendingUnsavedAction Banner -->
+      <g transform="translate(1184, 6)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">5</text>
+      </g>
+    </g>
+
+    <!-- Banner 2: modalError Sample Bundle Failure Banner -->
+    <g transform="translate(20, 148)">
+      <rect x="0" y="0" width="1192" height="42" rx="6" class="banner-danger" />
+      <text x="16" y="25" class="txt-danger">Failed to load sample "8-bit-adder-with-gates": HTTP 404 or invalid ProjectBundleV1 schema (active canvas preserved).</text>
+      <rect x="1092" y="7" width="84" height="28" rx="4" class="ctrl-white" />
+      <text x="1134" y="25" text-anchor="middle" class="txt-sm">Dismiss</text>
+
+      <!-- Callout 6: modalError Banner -->
+      <g transform="translate(1184, 6)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">6</text>
+      </g>
+    </g>
+
+    <!-- Split Tabpanel State Previews (Left: Manifest Error & Retry / Right: Loading... & Post-Load) -->
+    <g transform="translate(20, 202)">
+      <!-- Left Column: Manifest Error (role="alert") + Loading/Empty States -->
+      <rect x="0" y="0" width="584" height="156" rx="6" class="panel-subtle" />
+      <text x="14" y="20" class="txt-h2">TABPANEL STATE: MANIFEST FETCH ERROR / STATUS</text>
+
+      <!-- Manifest role="alert" Banner with Retry -->
+      <rect x="14" y="30" width="556" height="54" rx="5" class="banner-danger" />
+      <text x="26" y="51" class="txt-danger">Unable to load sample catalog (/samples/manifest.json)</text>
+      <text x="26" y="69" class="txt-danger-sm">role="alert" • Offline or INVALID_SAMPLE_MANIFEST</text>
+      <rect x="478" y="42" width="80" height="30" rx="4" class="ctrl-white" />
+      <text x="518" y="61" text-anchor="middle" class="txt-danger">Retry</text>
+
+      <!-- Callout 7: Manifest Error & Retry -->
+      <g transform="translate(572, 28)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">7</text>
+      </g>
+
+      <!-- role="status" Loading & Empty Fallback Boxes -->
+      <rect x="14" y="94" width="272" height="48" rx="5" class="ctrl-white" />
+      <text x="26" y="114" class="txt-mono-sm">role="status" (Fetching manifest)</text>
+      <text x="26" y="131" class="txt-muted">"Loading sample projects..."</text>
+
+      <rect x="298" y="94" width="272" height="48" rx="5" class="ctrl-white" />
+      <text x="310" y="114" class="txt-mono-sm">Empty Manifest (samples.length === 0)</text>
+      <text x="310" y="131" class="txt-muted">"No sample projects are listed."</text>
+
+      <!-- Right Column: In-Flight Sample Card (Loading...) & Post-Load fitToView() -->
+      <g transform="translate(604, 0)">
+        <rect x="0" y="0" width="588" height="156" rx="6" class="panel-subtle" />
+        <text x="14" y="20" class="txt-h2">TABPANEL STATE: IN-FLIGHT BUNDLE FETCH &amp; FIT TO VIEW</text>
+
+        <!-- Active Loading Card -->
+        <rect x="14" y="30" width="560" height="58" rx="6" class="card-loading" />
+        <text x="28" y="52" class="txt-body">8-Bit Adder with Gates</text>
+        <text x="184" y="52" class="txt-mono-sm">loadingSampleId = "8-bit-adder-with-gates"</text>
+        <text x="28" y="72" class="txt-muted">All Load buttons disabled while fetch/validation runs (token + AbortController).</text>
+        <rect x="466" y="44" width="96" height="30" rx="5" class="ctrl-disabled" />
+        <text x="514" y="63" text-anchor="middle" class="txt-muted">Loading...</text>
+
+        <!-- Callout 8: Loading Lock & fitToView() -->
+        <g transform="translate(576, 28)">
+          <circle cx="0" cy="0" r="10" class="callout-circle" />
+          <text x="0" y="0" class="callout-num">8</text>
+        </g>
+
+        <!-- Post-load & Stale-Request Sequence Strip -->
+        <rect x="14" y="96" width="560" height="46" rx="5" class="ctrl-white" />
+        <text x="26" y="115" class="txt-mono-sm">Success: pause sim → importBundle() → resetSession() → closeModal() → fitToView()</text>
+        <text x="26" y="132" class="txt-muted">Cancel/Close (Esc) aborts in-flight fetch; AbortError is ignored without overwriting modalError.</text>
+      </g>
+    </g>
+  </g>
+</svg>

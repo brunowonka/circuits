@@ -1,15 +1,15 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`98` tracked items)
-- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5 follow-ups
+- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`101` tracked items)
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
 ---
 
 ## Current Focus
 
-- **Active Phase**: **Phase 6 — Clock Synchronization & Visual Organizational Components — Complete** (`97/98` tracked requirements `[x]`; only future extension `REQ-REND-004` remains `[ ]`)
+- **Active Phase**: **Phase 7 — Sample Project Picker & Curated Sample Circuits — Complete (Milestones M1–M4 + E2E Track Complete)** (`100/101` tracked requirements `[x]`; only future extension `REQ-REND-004` remains `[ ]`)
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -39,8 +39,13 @@
       - **M2 (Clock Sync Engine & Worker Parity)**: Synchronized un-migrated `io_clock` instances to global `Tick(0)` phase (`(T / H) % 2`, `H - (T % H)`) in `crates/sim-core/src/engine.rs`, `NaiveOracle` (`engine_proptest.rs`), and `web/src/worker/mockSimEngine.ts` while preserving surviving clock `halfPeriodTicks` clamping, and rebuilt `web/src/wasm-pkg/` (`./scripts/build-wasm.sh`).
       - **M3 (Visual Annotations Core & Storage)**: Added `AnnotationTypeId` (`anno_box`, `anno_label`), `ANNOTATION_CATALOG`, `isAnnotationTypeId`, `ComponentParams` (`width`, `height`, `lineStyle`, `fontSize`), `RotateComponentsCommand` `0°` lock, resize/props Undo/Redo, `compileSchematic` exclusion (`web/src/core/`), and `schemaVersion: 1` validation (`web/src/storage/codec.ts`).
       - **M4 (Visual Annotations Renderer & UI)**: Added `annotationBackLayer` before `wireLayer` (`SchematicScene.ts`), `anno_label` in `labelLayer`, hollow-interior perimeter/header hit-testing & marquee, 4-corner `anno_box` resize handles (`bounds.ts`, `hitTest.ts`, `interaction.ts`), `'Annotations'` palette category, contextual Inspector controls (`PartsPalette.svelte`, `PropertyInspector.svelte`, `PixiCanvas.svelte`), and `workspaceLogic.updateComponentProps` no-op/`rotation` guard fix.
-      - **M5 (E2E Tiers 1–5 & Closure)**: Verified `59/59` Phase 6 E2E tests across `5` files (`web/src/e2e/phase6_t1..t5_*.test.ts`, incl. `9/9` Tier 5 adversarial tests in `phase6_t5_adversarial.test.ts`), `854/854` total Vitest tests across `52` files, `64/64` Rust tests (`49` `sim-core` + `15` `sim-wasm`), updated [STATUS.md](STATUS.md) (`97/98 [x]`, `REQ-EDIT-009` `[x]`), and marked **Phase 6 Complete** (ready for final gate).
-- **Next Actionable Step**: **Phase 6 Complete** (ready for final gate: `./scripts/check.sh`, `audit-status.sh`, `audit-codebase.sh`, `validate-wireframes.py`, and `cd web && npm run build`). Only optional future extension `REQ-REND-004` (framebuffer pixel-screen nearest-neighbor scaling) remains `[ ]` for a future phase.
+      - **M5 (E2E Tiers 1–5 & Closure)**: Verified `59/59` Phase 6 E2E tests across `5` files (`web/src/e2e/phase6_t1..t5_*.test.ts`, incl. `9/9` Tier 5 adversarial tests in `phase6_t5_adversarial.test.ts`), `854/854` total Vitest tests across `52` files, `64/64` Rust tests (`49` `sim-core` + `15` `sim-wasm`), updated [STATUS.md](STATUS.md) (`97/98 [x]`, `REQ-EDIT-009` `[x]`), and marked **Phase 6 Complete**.
+  13. **Phase 7 Complete — Milestones M1–M4 & E2E Track (`decision-log/007-sample-project-picker.md`, `web/src/storage/`, `web/src/ui/`, `web/public/samples/`, `web/src/e2e/phase7_t*.test.ts`)**:
+      - **M1 (Specs, Decision Log, Per-Sample Docs & Wireframes)**: Locked 13 product, UX, persistence, and digital-logic decisions in [decision-log/007-sample-project-picker.md](decision-log/007-sample-project-picker.md) (indexed in [decision-log/README.md](decision-log/README.md)), added `REQ-UI-005`, `REQ-STOR-005`, and `REQ-STOR-006` to [REQUIREMENTS.md](REQUIREMENTS.md), authored [docs/samples/README.md](docs/samples/README.md) + all 4 per-sample specs (`8-bit-adder-with-gates`, `8-bit-counter-with-gates`, `flip-flops-with-gates`, `7-segment-encoder`), and authored [docs/wireframes/09-sample-project-picker.md](docs/wireframes/09-sample-project-picker.md) + `docs/wireframes/assets/09-sample-project-picker.svg` (`validate-wireframes.py` PASS).
+      - **M2 (Sample Loader & Tabbed Project Manager UI)**: Implemented `web/src/storage/sampleCatalog.ts` (`SampleManifestV1`, `resolvePublicAssetUrl`, `parseSampleManifest`, `createSampleCatalogService`, URL traversal/scheme guards, `sampleCatalog.test.ts`), extended `WorkspaceLogic`/`WorkspaceStore` (`fetchFn`, `AbortController`, `sessionEpoch`, `PendingUnsavedAction` `'load-sample'`, `isResolvingUnsavedAction`, clean in-memory bundle load, `fitToView()`), and updated `ProjectManagerModal.svelte` + `modalFocus.ts` with WAI-ARIA `tablist` (`Saved Projects` | `Sample Projects`), arrow/Home/End navigation, sidebar hiding, and loading/empty/error-retry states (`workspaceLogic.test.ts`, `modalFocus.test.ts`).
+      - **M3 (Static Sample Manifest & Four Curated Sample Circuits)**: Shipped `web/public/samples/manifest.json` and all 4 `ProjectBundleV1` circuits (`8-bit-adder-with-gates.json`, `8-bit-counter-with-gates.json`, `flip-flops-with-gates.json`, `7-segment-encoder.json`) with `anno_box`/`anno_label` organizational annotations, clean `compileSchematic` output, Vite build copying (`web/dist/samples/`), and `scripts/serve-static.py` `application/json` + COOP/COEP serving.
+      - **E2E & M4 (Tiers 1–5 E2E Verification, Adversarial Hardening & Gate Closure)**: Passed `105/105` Phase 7 E2E tests across `5` files (`phase7_t1_features.test.ts` `35`, `phase7_t2_boundaries.test.ts` `35`, `phase7_t3_pairwise.test.ts` `14`, `phase7_t4_scenarios.test.ts` `7`, `phase7_t5_adversarial.test.ts` `14`), resolved 4 Tier 5 modal/async-token concurrency bugs across `workspaceLogic.ts`/`workspace.svelte.ts`/`ProjectManagerModal.svelte`, updated [STATUS.md](STATUS.md) (`100/101` `[x]`, `REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`, `SAMPLE-01`–`SAMPLE-04` `[x]`), and passed full workspace gates (`58/58` Vitest files / `974/974` tests, `64/64` Rust tests, `114` Biome files, `svelte-check`/`tsc` `0` errors, `vite build`, `audit-status.sh`, `validate-wireframes.py`).
+- **Next Actionable Step**: Phase 7 is complete (`100/101` `[x]`); only future extension `REQ-REND-004` (Crisp Pixel-Screen Scaling) remains `[ ]` for a post-MVP peripheral phase.
 
 ---
 
@@ -54,6 +59,7 @@ We build **outside-in from a rock-solid boundary contract**:
 4. **Phase 4 — Build the Rust/Wasm Simulation Engine & End-to-End Integration** *(Completed)*
 5. **Phase 5 — Component Library Expansion (`COMP-011`–`COMP-021`)** *(Completed — Milestones 5A–5E Complete)*
 6. **Phase 6 — Clock Synchronization & Visual Organizational Components** *(Completed — Milestones M1–M5 Complete)*
+7. **Phase 7 — Sample Project Picker & Curated Sample Circuits** *(Completed — Milestones M1–M4 & E2E Track Complete)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -241,3 +247,33 @@ We build **outside-in from a rock-solid boundary contract**:
 - All newly created/pasted/duplicated/undo-restored/type-swapped `io_clock` components synchronize to global `Tick(0)` phase in both `SimEngine` and `MockSimEngine`.
 - `anno_box` and `anno_label` render, resize, persist, undo/redo, and exclude cleanly from simulation compilation (`REQ-EDIT-009` marked `[x]` in [STATUS.md](STATUS.md)).
 - `59/59` Phase 6 E2E tests across `5` files (`phase6_t1..t5`), `854/854` total Vitest tests across `52` files, and `64/64` Rust tests pass; `bash .agents/skills/pm/scripts/audit-status.sh` (`98` items, `97` `[x]`, `0` `[~]`, `1` `[ ]` future `REQ-REND-004`) and `./scripts/check.sh` pass with `0` errors/warnings (`Phase 6 Complete` / ready for final gate).
+
+---
+
+### Phase 7: Sample Project Picker & Curated Sample Circuits *(Completed — Milestones M1–M4 & E2E Track Complete)*
+**Objective**: Add a **Sample Projects** tab to the Project Manager modal (**REQ-UI-005**) backed by a static `/samples/manifest.json` catalog and `/samples/<slug>.json` `ProjectBundleV1` payloads (**REQ-STOR-005**) loaded cleanly into memory, and ship four curated, annotated (`anno_box`/`anno_label`), E2E-verified sample circuits with per-sample requirements docs (**REQ-STOR-006**).
+
+#### Milestones
+1. **Milestone M1 — Specifications, Decision Log, Per-Sample Docs & Wireframes** *(Completed)*:
+   - Authored [decision-log/007-sample-project-picker.md](decision-log/007-sample-project-picker.md) and indexed in [decision-log/README.md](decision-log/README.md), plus installed `web/node_modules` (`npm ci`) and verified baseline checks.
+   - Updated [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`), [PLAN.md](PLAN.md), and [STATUS.md](STATUS.md) (`101` tracked items + `SAMPLE-01`–`SAMPLE-04` table), and authored [docs/samples/README.md](docs/samples/README.md) plus all four per-sample requirements docs (`8-bit-adder-with-gates`, `8-bit-counter-with-gates`, `flip-flops-with-gates`, `7-segment-encoder`).
+   - Authored sequential low-fidelity wireframe [docs/wireframes/09-sample-project-picker.md](docs/wireframes/09-sample-project-picker.md) + `docs/wireframes/assets/09-sample-project-picker.svg`, cross-linked from [docs/wireframes/03-modals-and-persistence.md](docs/wireframes/03-modals-and-persistence.md) and [docs/wireframes/README.md](docs/wireframes/README.md), and verified `validate-wireframes.py` & `audit-status.sh`.
+2. **Milestone M2 — Sample Loader Service & Tabbed Project Manager UI** *(Completed)*:
+   - Implemented `SampleManifestV1` / `SampleFetchFn` / `resolvePublicAssetUrl` / `parseSampleManifest` / `createSampleCatalogService` and `StorageErrorCode` extensions (`SAMPLE_FETCH_FAILED`, `INVALID_SAMPLE_MANIFEST`) in `web/src/storage/` (`sampleCatalog.test.ts`).
+   - Extended `WorkspaceLogic` (`web/src/ui/state/workspaceLogic.ts`) and `WorkspaceStore` (`web/src/ui/state/workspace.svelte.ts`) with injectable `fetchFn`, sample catalog state (`samplesManifestStatus`, `samplesList`, `samplesError`, `loadingSampleId`), `PendingUnsavedAction` (`'load-sample'`) + `isResolvingUnsavedAction` guard, `AbortController` + request-token + `sessionEpoch` stale-fetch cancellation, clean in-memory bundle activation (`importBundle(..., { preserveId: false })`, `lastSavedAt = null`, `isDirty = false`), and post-modal-close `fitToView()`.
+   - Updated `web/src/ui/modals/ProjectManagerModal.svelte` and `modalFocus.ts` with WAI-ARIA `tablist` (`Saved Projects` | `Sample Projects`), arrow/Home/End keyboard navigation, full-width single-column sample browser (hiding the storage sidebar on `Sample Projects`), loading/empty/error-with-retry states, and unit/focus-trap tests (`workspaceLogic.test.ts`, `modalFocus.test.ts`).
+3. **Milestone M3 — Static Sample Manifest & Four Curated Sample Circuits** *(Completed)*:
+   - Authored `web/public/samples/manifest.json` (`SampleManifestV1`) and all four `ProjectBundleV1` JSON circuits (`web/public/samples/8-bit-adder-with-gates.json`, `8-bit-counter-with-gates.json`, `flip-flops-with-gates.json`, `7-segment-encoder.json`) with clean grid geometry (`dy >= 3` stacked gates, zero pin crossings) and `anno_box`/`anno_label` regional explanations.
+   - Verified Vite dev/build asset copying (`web/dist/samples/`), `scripts/serve-static.py` `application/json` + COOP/COEP serving, bundle validation (`importProjectBundle`), and headless simulation behavior against `docs/samples/*.md`.
+4. **E2E Track & Milestone M4 — E2E Verification, Tier 5 Adversarial Hardening & Gate Closure** *(Completed)*:
+   - Completed the Phase 7 E2E Testing Track (`91/91` across Tiers 1–4 in `phase7_t1_features.test.ts` [`35`], `phase7_t2_boundaries.test.ts` [`35`], `phase7_t3_pairwise.test.ts` [`14`], `phase7_t4_scenarios.test.ts` [`7`]) plus Tier 5 adversarial hardening (`14/14` in `phase7_t5_adversarial.test.ts`, totaling `105/105` Phase 7 E2E tests), resolving 4 modal/async-token concurrency bugs in `workspaceLogic.ts`/`workspace.svelte.ts`/`ProjectManagerModal.svelte`.
+   - Verified full workspace quality gates (`58/58` Vitest files / `974/974` tests, `64/64` Rust tests, `114` Biome files, `svelte-check`/`tsc` `0` errors, `vite build`, `audit-status.sh`, `validate-wireframes.py`) and transitioned `REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`, and `SAMPLE-01`–`SAMPLE-04` to `[x]` in [STATUS.md](STATUS.md).
+
+#### Targeted Requirements
+- `REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`, `SAMPLE-01`–`SAMPLE-04` *(Verified `[x]`)*
+- `REQ-UI-004`, `REQ-STOR-001`, `REQ-STOR-003`, `REQ-STOR-004`, `REQ-EDIT-009`, `REQ-COMP-001`, `ARCH-001`, `STYLE-*` *(Supporting invariants — Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- All four curated sample circuits (`SAMPLE-01`–`SAMPLE-04`) are documented in `docs/samples/`, shipped as valid `ProjectBundleV1` JSONs under `web/public/samples/` indexed by `manifest.json`, annotated with `anno_box`/`anno_label`, and verified end-to-end (`105/105` Phase 7 E2E tests across Tiers 1–5) against every documented truth table and timing requirement.
+- Users can browse **Sample Projects** inside the Project Manager modal, handle unsaved edits safely, retry failed manifest fetches, and load any sample cleanly in memory with automatic `fitToView()`.
+- `REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`, and `SAMPLE-01`–`SAMPLE-04` are `[x]` in [STATUS.md](STATUS.md) (`100/101` `[x]`, leaving only future `REQ-REND-004`), and `58/58` Vitest files (`974/974` tests), `64/64` Rust tests, `audit-status.sh` (`100%` parity), `validate-wireframes.py`, and `vite build` pass with zero errors/warnings.

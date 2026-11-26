@@ -6,6 +6,8 @@
 
 ![03 — Modals, Custom IC Packaging and Quota Recovery Low-Fi Wireframe](./assets/03-modals-and-persistence.svg)
 
+> **Note (Modal A Tabs & Sample Picker)**: Modal A (`ProjectManagerModal.svelte`) also hosts a WAI-ARIA `role="tablist"` switching between **Saved Projects** (shown above) and **Sample Projects** (`REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`). See [09-sample-project-picker.md](./09-sample-project-picker.md) for the Sample Projects tab layout, hidden-sidebar full-width mode, dirty confirmation, and manifest/bundle error-retry states.
+
 ---
 
 ## 2. Numbered Callout Specification

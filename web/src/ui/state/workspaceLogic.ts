@@ -77,12 +77,16 @@ import {
   type ProjectStorageService,
   type ProjectSummary,
   QuotaExceededStorageError,
+  type SampleCatalogEntry,
+  type SampleCatalogService,
+  type SampleFetchFn,
   type SaveResult,
   type StorageBackend,
   StorageError,
   type UIPreferences,
   createDefaultId,
   createProjectStorageService,
+  createSampleCatalogService,
   deriveCopyTitle,
   normalizeZoomPercent,
   toPlainProjectDocument,
@@ -107,6 +111,8 @@ export { parseAnnotationDimension } from './inspectorHelpers';
 
 export type ToolMode = 'select' | 'wire' | 'pan';
 export type ModalKind = 'none' | 'project-manager' | 'package-ic' | 'quota-exceeded';
+export type ProjectManagerTab = 'saved' | 'samples';
+export type SamplesManifestStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type InspectorMode = 'empty' | 'single' | 'multi';
 export type StatusNoticeTone = 'info' | 'warn';
 
@@ -127,6 +133,10 @@ export type PendingUnsavedAction =
       readonly type: 'import-bundle';
       readonly jsonText: string;
       readonly targetBackend?: StorageBackend;
+    }
+  | {
+      readonly type: 'load-sample';
+      readonly sample: SampleCatalogEntry;
     };
 
 export interface PendingDeleteTarget {
@@ -178,6 +188,7 @@ export interface ShortcutHandleResult {
 export interface WorkspaceLogicOptions {
   readonly simClient?: SimulationClient;
   readonly storageService?: ProjectStorageService;
+  readonly fetchFn?: SampleFetchFn;
   readonly rafScheduler?: RafScheduler;
   readonly initialProject?: ProjectInput;
   readonly now?: () => string;
@@ -403,12 +414,18 @@ export interface WorkspaceLogic {
   readonly heldButtons: ReadonlySet<ComponentId>;
   readonly workerError: SimulationClientErrorInfo | null;
   readonly activeModal: ModalKind;
+  readonly projectManagerTab: ProjectManagerTab;
   readonly projectsList: readonly ProjectSummary[];
   readonly projectsLoading: boolean;
+  readonly samplesManifestStatus: SamplesManifestStatus;
+  readonly samplesList: readonly SampleCatalogEntry[];
+  readonly samplesError: string | null;
+  readonly loadingSampleId: string | null;
   readonly modalError: string | null;
   readonly localStorageUsageBytes: number;
   readonly localStorageQuotaBytes: number;
   readonly pendingUnsavedAction: PendingUnsavedAction | null;
+  readonly isResolvingUnsavedAction: boolean;
   readonly pendingDeleteTarget: PendingDeleteTarget | null;
   readonly packageIcName: string;
   readonly packageValidation: PackageValidationUiState;
@@ -512,6 +529,10 @@ export interface WorkspaceLogic {
   openPackageIcModal(): void;
   closeModal(): void;
   clearModalError(): void;
+  setProjectManagerTab(tab: ProjectManagerTab): void;
+  loadSamplesManifest(options?: { readonly force?: boolean }): Promise<void>;
+  retryLoadSamplesManifest(): Promise<void>;
+  requestLoadSample(sample: SampleCatalogEntry): Promise<void>;
   refreshProjectsList(): Promise<void>;
   setPreferredBackend(backend: StorageBackend): void;
   requestNewBlankProject(): Promise<void>;
@@ -550,6 +571,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       now,
       generateId,
     });
+  const sampleCatalogService: SampleCatalogService = createSampleCatalogService(
+    options.fetchFn !== undefined ? { fetchFn: options.fetchFn } : undefined,
+  );
 
   let preferences: UIPreferences = storageService.loadPreferences();
   let activeBackend: StorageBackend =
@@ -656,12 +680,24 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
   // Modal & persistence state
   let activeModal: ModalKind = 'none';
+  let projectManagerTab: ProjectManagerTab = 'saved';
   let projectsList: readonly ProjectSummary[] = [];
   let projectsLoading = false;
+  let samplesManifestStatus: SamplesManifestStatus = 'idle';
+  let samplesList: readonly SampleCatalogEntry[] = [];
+  let samplesError: string | null = null;
+  let loadingSampleId: string | null = null;
+  let manifestRequestToken = 0;
+  let manifestAbortController: AbortController | null = null;
+  let sampleRequestToken = 0;
+  let sampleAbortController: AbortController | null = null;
   let modalError: string | null = null;
   let localStorageUsageBytes = storageService.estimateLocalStorageUsageBytes();
   const localStorageQuotaBytes = storageService.getLocalStorageQuotaBytes();
   let pendingUnsavedAction: PendingUnsavedAction | null = null;
+  let resolvingUnsavedAction = false;
+  let unsavedActionResolveToken = 0;
+  let projectsListToken = 0;
   let pendingDeleteTarget: PendingDeleteTarget | null = null;
   let packageIcName = '';
   let quotaError: QuotaExceededStorageError | null = null;
@@ -674,6 +710,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   let disposed = false;
   let initialized = false;
   let sessionEpoch = 0;
+  let modalSessionToken = 0;
   let workerQueue: Promise<void> = Promise.resolve();
   let pollingActive = false;
   let rafHandle: number | null = null;
@@ -1252,12 +1289,57 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
   };
 
+  const isAbortError = (err: unknown): boolean =>
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { readonly name?: unknown }).name === 'AbortError';
+
+  const cancelInFlightManifestFetch = (shouldNotify = false): void => {
+    manifestRequestToken += 1;
+    if (manifestAbortController !== null) {
+      manifestAbortController.abort();
+      manifestAbortController = null;
+    }
+    const wasLoading = samplesManifestStatus === 'loading';
+    if (wasLoading) {
+      samplesManifestStatus = samplesList.length > 0 ? 'ready' : 'idle';
+    }
+    if (shouldNotify && wasLoading && !disposed) {
+      notify();
+    }
+  };
+
+  const cancelInFlightSampleFetch = (shouldNotify = false): void => {
+    sampleRequestToken += 1;
+    if (sampleAbortController !== null) {
+      sampleAbortController.abort();
+      sampleAbortController = null;
+    }
+    const hadLoading = loadingSampleId !== null;
+    loadingSampleId = null;
+    if (shouldNotify && hadLoading && !disposed) {
+      notify();
+    }
+  };
+
   const resetSessionForLoadedProject = (
     project: ProjectDocument,
     backend: StorageBackend,
     savedAt: string | null,
   ): void => {
     sessionEpoch += 1;
+    resolvingUnsavedAction = false;
+    unsavedActionResolveToken += 1;
+    cancelInFlightSampleFetch(false);
+    quotaError = null;
+    pendingQuotaProject = null;
+    pendingQuotaImportJson = null;
+    pendingQuotaOrigin = null;
+    pendingQuotaSourceBackend = null;
+    if (activeModal === 'quota-exceeded') {
+      activeModal = 'none';
+    }
     clearStatusNotice(false);
     pendingLoadNetlistCount = 0;
     releaseAllButtons();
@@ -1313,20 +1395,22 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
   const refreshProjectsList = async (): Promise<void> => {
     if (disposed) return;
+    projectsListToken += 1;
+    const token = projectsListToken;
     projectsLoading = true;
     notify();
     try {
       const list = await storageService.listProjects();
-      if (!disposed) {
+      if (!disposed && token === projectsListToken) {
         projectsList = list;
         localStorageUsageBytes = storageService.estimateLocalStorageUsageBytes();
       }
     } catch (err) {
-      if (!disposed) {
+      if (!disposed && token === projectsListToken) {
         modalError = err instanceof Error ? err.message : String(err);
       }
     } finally {
-      if (!disposed) {
+      if (!disposed && token === projectsListToken) {
         projectsLoading = false;
         notify();
       }
@@ -1341,6 +1425,13 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     sourceBackend: StorageBackend | null = null,
   ): void => {
     if (disposed) return;
+    modalSessionToken += 1;
+    projectsListToken += 1;
+    projectsLoading = false;
+    resolvingUnsavedAction = false;
+    unsavedActionResolveToken += 1;
+    cancelInFlightManifestFetch(false);
+    cancelInFlightSampleFetch(false);
     pendingUnsavedAction = null;
     pendingDeleteTarget = null;
     quotaError = err;
@@ -1569,6 +1660,116 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
   };
 
+  const loadSamplesManifest = async (opts?: { readonly force?: boolean }): Promise<void> => {
+    if (disposed) return;
+    if (
+      !opts?.force &&
+      (samplesManifestStatus === 'ready' || samplesManifestStatus === 'loading')
+    ) {
+      return;
+    }
+    cancelInFlightManifestFetch(false);
+    manifestRequestToken += 1;
+    const token = manifestRequestToken;
+    const controller = new AbortController();
+    manifestAbortController = controller;
+    samplesManifestStatus = 'loading';
+    samplesError = null;
+    notify();
+
+    try {
+      const manifest = await sampleCatalogService.fetchManifest({ signal: controller.signal });
+      if (disposed || token !== manifestRequestToken || controller.signal.aborted) {
+        return;
+      }
+      if (manifestAbortController === controller) {
+        manifestAbortController = null;
+      }
+      samplesList = manifest.samples;
+      samplesManifestStatus = 'ready';
+      samplesError = null;
+      notify();
+    } catch (err) {
+      if (manifestAbortController === controller) {
+        manifestAbortController = null;
+      }
+      if (disposed || token !== manifestRequestToken) {
+        return;
+      }
+      if (controller.signal.aborted || isAbortError(err)) {
+        samplesManifestStatus = samplesList.length > 0 ? 'ready' : 'idle';
+        notify();
+        return;
+      }
+      samplesManifestStatus = 'error';
+      samplesError = err instanceof Error ? err.message : String(err);
+      notify();
+    }
+  };
+
+  const loadSampleNow = async (sample: SampleCatalogEntry): Promise<void> => {
+    if (disposed) return;
+    cancelInFlightSampleFetch(false);
+    sampleRequestToken += 1;
+    const token = sampleRequestToken;
+    const controller = new AbortController();
+    sampleAbortController = controller;
+    const capturedEpoch = sessionEpoch;
+    const capturedModalToken = modalSessionToken;
+    const capturedModal = activeModal;
+    loadingSampleId = sample.id;
+    modalError = null;
+    notify();
+
+    try {
+      const jsonText = await sampleCatalogService.fetchSampleBundleText(sample, {
+        signal: controller.signal,
+      });
+      if (
+        disposed ||
+        token !== sampleRequestToken ||
+        sessionEpoch !== capturedEpoch ||
+        modalSessionToken !== capturedModalToken ||
+        activeModal !== capturedModal ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+      const imported = storageService.importBundle(jsonText, { preserveId: false });
+      if (sampleAbortController === controller) {
+        sampleAbortController = null;
+      }
+      loadingSampleId = null;
+      resetSessionForLoadedProject(imported, preferences.defaultBackend, null);
+      activeModal = 'none';
+      modalError = null;
+      pendingUnsavedAction = null;
+      pendingDeleteTarget = null;
+      notify();
+      logic.fitToView();
+    } catch (err) {
+      if (sampleAbortController === controller) {
+        sampleAbortController = null;
+      }
+      if (
+        disposed ||
+        token !== sampleRequestToken ||
+        sessionEpoch !== capturedEpoch ||
+        modalSessionToken !== capturedModalToken ||
+        activeModal !== capturedModal
+      ) {
+        return;
+      }
+      loadingSampleId = null;
+      if (controller.signal.aborted || isAbortError(err)) {
+        notify();
+        return;
+      }
+      modalError = err instanceof Error ? err.message : String(err);
+      notify();
+    }
+  };
+
   const computePackageValidation = (): PackageValidationUiState => {
     const trimmedName = packageIcName.trim();
     const derivedTypeId = normalizeCustomIcTypeId(trimmedName);
@@ -1683,6 +1884,13 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
   const closeModal = (): void => {
     if (disposed || activeModal === 'none') return;
+    modalSessionToken += 1;
+    projectsListToken += 1;
+    projectsLoading = false;
+    resolvingUnsavedAction = false;
+    unsavedActionResolveToken += 1;
+    cancelInFlightManifestFetch(false);
+    cancelInFlightSampleFetch(false);
     activeModal = 'none';
     modalError = null;
     pendingUnsavedAction = null;
@@ -1729,6 +1937,13 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     dispose(): void {
       if (disposed) return;
       sessionEpoch += 1;
+      modalSessionToken += 1;
+      projectsListToken += 1;
+      projectsLoading = false;
+      resolvingUnsavedAction = false;
+      unsavedActionResolveToken += 1;
+      cancelInFlightManifestFetch(false);
+      cancelInFlightSampleFetch(false);
       clearStatusNotice(false);
       stopPolling();
       for (const id of [...heldButtons]) {
@@ -1863,11 +2078,26 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     get activeModal() {
       return activeModal;
     },
+    get projectManagerTab() {
+      return projectManagerTab;
+    },
     get projectsList() {
       return projectsList;
     },
     get projectsLoading() {
       return projectsLoading;
+    },
+    get samplesManifestStatus() {
+      return samplesManifestStatus;
+    },
+    get samplesList() {
+      return samplesList;
+    },
+    get samplesError() {
+      return samplesError;
+    },
+    get loadingSampleId() {
+      return loadingSampleId;
     },
     get modalError() {
       return modalError;
@@ -1880,6 +2110,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
     get pendingUnsavedAction() {
       return pendingUnsavedAction;
+    },
+    get isResolvingUnsavedAction() {
+      return resolvingUnsavedAction;
     },
     get pendingDeleteTarget() {
       return pendingDeleteTarget;
@@ -2745,6 +2978,14 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     async openProjectManagerModal() {
       if (disposed) return;
+      modalSessionToken += 1;
+      projectsListToken += 1;
+      projectsLoading = false;
+      resolvingUnsavedAction = false;
+      unsavedActionResolveToken += 1;
+      cancelInFlightManifestFetch(false);
+      cancelInFlightSampleFetch(false);
+      projectManagerTab = 'saved';
       activeModal = 'project-manager';
       modalError = null;
       pendingUnsavedAction = null;
@@ -2754,6 +2995,13 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     openPackageIcModal() {
       if (disposed || peekIcStack.length > 0) return;
+      modalSessionToken += 1;
+      projectsListToken += 1;
+      projectsLoading = false;
+      resolvingUnsavedAction = false;
+      unsavedActionResolveToken += 1;
+      cancelInFlightManifestFetch(false);
+      cancelInFlightSampleFetch(false);
       activeModal = 'package-ic';
       packageIcName = '';
       modalError = null;
@@ -2768,6 +3016,46 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       notify();
     },
 
+    setProjectManagerTab(tab) {
+      if (disposed || projectManagerTab === tab) return;
+      if (tab !== 'samples') {
+        cancelInFlightManifestFetch(false);
+        cancelInFlightSampleFetch(false);
+      } else {
+        projectsListToken += 1;
+        projectsLoading = false;
+      }
+      pendingUnsavedAction = null;
+      pendingDeleteTarget = null;
+      modalError = null;
+      resolvingUnsavedAction = false;
+      unsavedActionResolveToken += 1;
+      projectManagerTab = tab;
+      notify();
+      if (
+        tab === 'samples' &&
+        (samplesManifestStatus === 'idle' || samplesManifestStatus === 'error')
+      ) {
+        void loadSamplesManifest();
+      }
+    },
+
+    loadSamplesManifest,
+
+    retryLoadSamplesManifest() {
+      return loadSamplesManifest({ force: true });
+    },
+
+    async requestLoadSample(sample) {
+      if (disposed || loadingSampleId !== null || resolvingUnsavedAction) return;
+      if (currentStateRev !== savedStateRev) {
+        pendingUnsavedAction = { type: 'load-sample', sample };
+        notify();
+        return;
+      }
+      await loadSampleNow(sample);
+    },
+
     refreshProjectsList,
 
     setPreferredBackend(backend) {
@@ -2780,7 +3068,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     async requestNewBlankProject() {
-      if (disposed) return;
+      if (disposed || resolvingUnsavedAction) return;
       if (currentStateRev !== savedStateRev) {
         pendingUnsavedAction = { type: 'new-blank' };
         notify();
@@ -2793,7 +3081,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     async requestOpenProject(id, backend) {
-      if (disposed) return;
+      if (disposed || resolvingUnsavedAction) return;
       if (currentStateRev !== savedStateRev) {
         pendingUnsavedAction = { type: 'open-project', projectId: id, backend };
         notify();
@@ -2803,7 +3091,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     async requestImportBundle(jsonText, targetBackend) {
-      if (disposed) return;
+      if (disposed || resolvingUnsavedAction) return;
       if (currentStateRev !== savedStateRev) {
         pendingUnsavedAction = {
           type: 'import-bundle',
@@ -2817,8 +3105,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     async resolvePendingUnsavedAction(choice) {
-      if (disposed) return;
+      if (disposed || resolvingUnsavedAction) return;
       const capturedEpoch = sessionEpoch;
+      const capturedModalToken = modalSessionToken;
+      const capturedModal = activeModal;
+      const capturedTab = projectManagerTab;
       const action = pendingUnsavedAction;
       if (action === null) return;
 
@@ -2828,27 +3119,56 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         return;
       }
 
-      if (choice === 'save') {
-        const saved = await saveActiveProject();
-        if (disposed || sessionEpoch !== capturedEpoch || !saved) {
-          if (!disposed && sessionEpoch === capturedEpoch && pendingUnsavedAction !== null) {
-            pendingUnsavedAction = null;
-            notify();
+      resolvingUnsavedAction = true;
+      unsavedActionResolveToken += 1;
+      const resolveToken = unsavedActionResolveToken;
+      notify();
+      try {
+        if (choice === 'save') {
+          const saved = await saveActiveProject();
+          if (
+            disposed ||
+            resolveToken !== unsavedActionResolveToken ||
+            sessionEpoch !== capturedEpoch ||
+            modalSessionToken !== capturedModalToken ||
+            activeModal !== capturedModal ||
+            pendingUnsavedAction !== action ||
+            (action.type === 'load-sample' && projectManagerTab !== capturedTab) ||
+            !saved
+          ) {
+            if (
+              !disposed &&
+              resolveToken === unsavedActionResolveToken &&
+              sessionEpoch === capturedEpoch &&
+              modalSessionToken === capturedModalToken &&
+              activeModal === capturedModal &&
+              pendingUnsavedAction === action
+            ) {
+              pendingUnsavedAction = null;
+              notify();
+            }
+            return;
           }
-          return;
         }
-      }
 
-      pendingUnsavedAction = null;
-      if (action.type === 'new-blank') {
-        createNewBlankProjectNow();
-        if (activeModal === 'project-manager') {
-          closeModal();
+        pendingUnsavedAction = null;
+        if (action.type === 'new-blank') {
+          createNewBlankProjectNow();
+          if (activeModal === 'project-manager') {
+            closeModal();
+          }
+        } else if (action.type === 'open-project') {
+          await openProjectNow(action.projectId, action.backend);
+        } else if (action.type === 'import-bundle') {
+          await importBundleNow(action.jsonText, action.targetBackend);
+        } else {
+          await loadSampleNow(action.sample);
         }
-      } else if (action.type === 'open-project') {
-        await openProjectNow(action.projectId, action.backend);
-      } else {
-        await importBundleNow(action.jsonText, action.targetBackend);
+      } finally {
+        if (!disposed && resolveToken === unsavedActionResolveToken && resolvingUnsavedAction) {
+          resolvingUnsavedAction = false;
+          notify();
+        }
       }
     },
 
@@ -3217,6 +3537,8 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           if (activeModal !== 'none') {
             if (pendingUnsavedAction !== null) {
               pendingUnsavedAction = null;
+              resolvingUnsavedAction = false;
+              unsavedActionResolveToken += 1;
               notify();
             } else if (pendingDeleteTarget !== null) {
               pendingDeleteTarget = null;

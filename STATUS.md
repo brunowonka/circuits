@@ -1,15 +1,16 @@
 # Implementation Status Tracker (`STATUS.md`)
 
-**Last Verified**: `2026-11-25` (`854/854` Vitest across `52` files, incl. `59/59` Phase 6 E2E across `5` files `phase6_t1..t5_*.test.ts` + `64/64` Rust tests [`49` `sim-core` + `15` `sim-wasm`] + `106` Biome files + `svelte-check`/`tsc` `0` errors + `audit-status.sh` PASS)
+**Last Verified**: `2026-11-26` (`audit-status.sh` PASS at `101` tracked items: `100` `[x]`, `0` `[~]`, `1` `[ ]`; `974/974` Vitest across `58` files incl. `105/105` Phase 7 E2E across `5` files + `64/64` Rust tests [`49` `sim-core` + `15` `sim-wasm`] + `114` Biome files + `svelte-check`/`tsc` `0` errors + `validate-wireframes.py` PASS)
 
 **Companion Documents**:
 - [PLAN.md](PLAN.md) — Active roadmap, milestones, and next steps
-- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4 follow-ups
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) — Functional requirements (`REQ-*`)
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Architecture & IPC specifications (`ARCH-*`, `IPC-*`)
 - [IPC_PROTOCOL.md](IPC_PROTOCOL.md) — Normative UI ↔ Simulation Worker wire & `SharedArrayBuffer` protocol
 - [COMPONENTS.md](COMPONENTS.md) — Built-in component specifications (`COMP-*`)
 - [CODE_STYLE.md](CODE_STYLE.md) — Coding style, lint & test standards (`STYLE-*`)
+- [docs/samples/README.md](docs/samples/README.md) — Curated sample circuit specifications (`SAMPLE-01`–`SAMPLE-04`)
 
 **Status Legend**:
 - `[ ]` **Missing** — Not yet implemented
@@ -27,14 +28,14 @@
 | Netlist & Subcircuits (`REQ-NET-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 7 | 7 | 0 | 0 |
 | Schematic Editing (`REQ-EDIT-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 9 | 9 | 0 | 0 |
 | Rendering (`REQ-REND-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 5 | 4 | 0 | 1 |
-| UI Chrome (`REQ-UI-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 4 | 4 | 0 | 0 |
-| Persistence (`REQ-STOR-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 4 | 4 | 0 | 0 |
+| UI Chrome (`REQ-UI-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 5 | 5 | 0 | 0 |
+| Persistence (`REQ-STOR-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 6 | 6 | 0 | 0 |
 | Component Rules (`REQ-COMP-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 4 | 4 | 0 | 0 |
 | Architecture (`ARCH-*`) | [ARCHITECTURE.md](ARCHITECTURE.md) | 6 | 6 | 0 | 0 |
 | Worker & IPC (`IPC-*`) | [ARCHITECTURE.md](ARCHITECTURE.md) | 7 | 7 | 0 | 0 |
 | Built-In Components (`COMP-*`) | [COMPONENTS.md](COMPONENTS.md) | 21 | 21 | 0 | 0 |
 | Engineering & Style (`STYLE-*`) | [CODE_STYLE.md](CODE_STYLE.md) | 16 | 16 | 0 | 0 |
-| **Total** | **All Specs** | **98** | **97** | **0** | **1** |
+| **Total** | **All Specs** | **101** | **100** | **0** | **1** |
 
 ---
 
@@ -46,7 +47,7 @@
 | `[x]` | **REQ-SYS-001** | Browser-Native Operation | Phase 1–4 | Client-side Svelte 5 UI, PixiJS v8 `<PixiCanvas>`, TS core/compiler, storage & Rust/Wasm worker (`crates/sim-core`, `crates/sim-wasm`, `web/src/worker/wasmEngine.ts`) execute 100% in browser (`vite build`, `607/607` Vitest, `./scripts/dev.sh --static` COOP/COEP + `.wasm` MIME PASS) |
 | `[x]` | **REQ-SYS-002** | Architecture Compliance | Phase 1–4 | `ARCH-001`–`006` & `IPC-001`–`007` across `crates/sim-core/`, `crates/sim-wasm/`, `web/src/{core,worker,renderer,ui}/` verified (`audit-codebase.sh`, `46/46` Rust, `607/607` Vitest PASS) |
 | `[x]` | **REQ-SYS-003** | Component Catalog Compliance | Phase 2–5 | `COMP-001`–`021` catalog (`web/src/core/catalog.ts`), PixiJS visuals (`web/src/renderer/`), & Rust `sim-core` (`crates/sim-core/src/engine.rs`) verified (`59/59` Rust, `776/776` Vitest incl. `phase4_sim_t1..t5` & `phase5_t1..t5` PASS) |
-| `[x]` | **REQ-SYS-004** | Engineering & Style Compliance | Phase 1–6 | `./scripts/check.sh` & `audit-codebase.sh` PASS (`64/64` Rust incl. `7` `proptest`, `106` Biome files, `svelte-check`/`tsc` `0` errors, `854/854` Vitest across `52` files) |
+| `[x]` | **REQ-SYS-004** | Engineering & Style Compliance | Phase 1–7 | `./scripts/check.sh` & `audit-codebase.sh` PASS (`64/64` Rust incl. `7` `proptest`, `114` Biome files, `svelte-check`/`tsc` `0` errors, `974/974` Vitest across `58` files) |
 
 ### 1.2 Simulation Engine & Timing (`REQ-SIM-*`)
 | Status | ID | Title | Target Phase | Implementation & Test Evidence |
@@ -103,6 +104,7 @@
 | `[x]` | **REQ-UI-002** | Simulation Transport & Telemetry Bar | Phase 2 | `web/src/ui/components/TopBar.svelte`, `workspaceLogic.ts`, `SimulationClient`; `validate-wireframes.py`, `e2e/tier1_features.test.ts`, `tier2_boundaries.test.ts` |
 | `[x]` | **REQ-UI-003** | Property Inspector | Phase 2 | `web/src/ui/components/PropertyInspector.svelte` (Modes A1/A2/A3, `Inspect Internal Circuit` peek, Mode A3 retirement), `workspaceLogic.ts`; `validate-wireframes.py`, `workspaceLogic.test.ts`, `e2e/tier1_features.test.ts`, `tier2_boundaries.test.ts`, `tier5_adversarial.test.ts` |
 | `[x]` | **REQ-UI-004** | Project Manager | Phase 2 | `web/src/ui/modals/{ProjectManagerModal,PackageIcModal,QuotaExceededModal}.svelte`, `modalFocus.ts`, `workspaceLogic.ts`; `modalFocus.test.ts`, `e2e/tier1_features.test.ts`, `tier2_boundaries.test.ts`, `tier5_adversarial.test.ts` |
+| `[x]` | **REQ-UI-005** | Sample Project Picker Tab & Loading Flow | Phase 7 | `web/src/ui/modals/{ProjectManagerModal.svelte,modalFocus.ts}`, `web/src/ui/state/{workspaceLogic.ts,workspace.svelte.ts}` (WAI-ARIA `tablist` `Saved Projects`/`Sample Projects`, `ArrowLeft`/`ArrowRight`/`Home`/`End` nav, sidebar hiding, `PendingUnsavedAction` `'load-sample'` save/discard/cancel + `isResolvingUnsavedAction` guard, loading/empty/error-with-retry UI, `fitToView()`), [decision-log/007-sample-project-picker.md](decision-log/007-sample-project-picker.md), [docs/wireframes/09-sample-project-picker.md](docs/wireframes/09-sample-project-picker.md); `validate-wireframes.py`, `modalFocus.test.ts`, `workspaceLogic.test.ts`, `e2e/phase7_t1_features.test.ts` (`T1-P7-F2-01`..`05`, `T1-P7-F3-05`), `e2e/phase7_t2_boundaries.test.ts` (`T2-P7-F2-01`..`05`), `e2e/phase7_t3_pairwise.test.ts` (`T3-P7-01`..`03`, `T3-P7-14`), `e2e/phase7_t4_scenarios.test.ts` (`T4-P7-01`, `T4-P7-02`, `T4-P7-07`), `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-01`..`04`, `T5-P7-07`) |
 
 ### 1.7 Persistence & Portability (`REQ-STOR-*`)
 | Status | ID | Title | Target Phase | Implementation & Test Evidence |
@@ -111,6 +113,8 @@
 | `[x]` | **REQ-STOR-002** | UI Preferences Persistence | Phase 2 | `web/src/storage/preferences.ts`, `workspaceLogic.ts`; `preferences.test.ts`, `e2e/tier1_features.test.ts` |
 | `[x]` | **REQ-STOR-003** | Self-Contained JSON Export & Import | Phase 2 | `web/src/storage/bundle.ts`, `manager.ts`; `bundle.test.ts`, `e2e/tier1_features.test.ts`, `tier2_boundaries.test.ts`, `tier4_scenarios.test.ts` |
 | `[x]` | **REQ-STOR-004** | Graceful `localStorage` Quota Handling | Phase 2 | `web/src/storage/localStorageStore.ts` (atomic snapshot rollback + `QuotaExceededStorageError`), `manager.ts` (`SaveResult`), `QuotaExceededModal.svelte`; `localStorageStore.test.ts`, `e2e/tier1_features.test.ts`, `tier2_boundaries.test.ts`, `tier4_scenarios.test.ts` |
+| `[x]` | **REQ-STOR-005** | Static Sample Manifest & Bundle Endpoint | Phase 7 | `web/src/storage/{sampleCatalog.ts,types.ts,index.ts}` (`SampleManifestV1`, `resolvePublicAssetUrl`, `parseSampleManifest`, `createSampleCatalogService`, injectable `fetchFn`, URL scheme/query/`..` traversal rejection), `web/public/samples/manifest.json` & `web/public/samples/*.json` (`ProjectBundleV1`), `web/src/ui/state/workspaceLogic.ts` (`AbortController`, `sessionEpoch`, clean in-memory copy `isDirty === false`, `lastSavedAt = null`, zero storage writes on load/poke), `scripts/serve-static.py` & `vite build` (`web/dist/samples/`); `sampleCatalog.test.ts`, `workspaceLogic.test.ts`, `e2e/phase7_t1_features.test.ts` (`T1-P7-F1-01`..`05`, `T1-P7-F3-01`..`04`), `e2e/phase7_t2_boundaries.test.ts` (`T2-P7-F1-01`..`05`, `T2-P7-F3-01`..`05`), `e2e/phase7_t3_pairwise.test.ts` (`T3-P7-01`..`14`), `e2e/phase7_t4_scenarios.test.ts` (`T4-P7-01`, `T4-P7-02`, `T4-P7-07`), `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-04`..`09`) |
+| `[x]` | **REQ-STOR-006** | Curated Sample Circuits & Documentation | Phase 7 | [docs/samples/README.md](docs/samples/README.md) & `4` per-sample specs (`8-bit-adder-with-gates`, `8-bit-counter-with-gates`, `flip-flops-with-gates`, `7-segment-encoder`), `web/public/samples/{manifest,8-bit-adder-with-gates,8-bit-counter-with-gates,flip-flops-with-gates,7-segment-encoder}.json` (`anno_box`/`anno_label`, `0` compiler diagnostics); `e2e/phase7_t1_features.test.ts` (`T1-P7-F4-01`..`F7-05`), `e2e/phase7_t2_boundaries.test.ts` (`T2-P7-F4-01`..`F7-05`), `e2e/phase7_t3_pairwise.test.ts` (`T3-P7-04`..`13`), `e2e/phase7_t4_scenarios.test.ts` (`T4-P7-03`..`06`), `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-10`..`14`) (`105/105` Phase 7 E2E tests PASS) |
 
 ### 1.8 Component Library Rules (`REQ-COMP-*`)
 | Status | ID | Title | Target Phase | Implementation & Test Evidence |
@@ -192,8 +196,21 @@
 | `[x]` | **STYLE-TS-001** | Strict TypeScript Compiler Configuration | Phase 1 | `web/tsconfig.json`; `tsc --noEmit`, `svelte-check`, and `audit-codebase.sh` PASS |
 | `[x]` | **STYLE-TS-002** | Branded Domain Identifiers | Phase 1, 3 | `web/src/core/ids.ts` (`NodeId`, `ComponentId`, `WireId`, `SubcircuitId`, `GridX`, `GridY`, `ComponentIdAllocator`), `compiler.ts` (`internedPaths`); `ids.test.ts` & `520/520` Vitest PASS |
 | `[x]` | **STYLE-TS-003** | Pure Headless `core/` Boundary | Phase 1, 3 | `web/src/core/` (`8` source modules incl. `routing.ts`, `rubberband.ts`) zero non-headless imports (`audit-codebase.sh` & Vitest PASS) |
-| `[x]` | **STYLE-TS-004** | Unified TS/Svelte Formatting & Linting | Phase 1–6 | `web/biome.json`; `biome check` (`106` files), `svelte-check` (`0` errors/`0` warnings), `tsc --noEmit` PASS via `./scripts/check.sh` |
+| `[x]` | **STYLE-TS-004** | Unified TS/Svelte Formatting & Linting | Phase 1–7 | `web/biome.json`; `biome check` (`114` files), `svelte-check` (`0` errors/`0` warnings), `tsc --noEmit` PASS via `npm run check` / `./scripts/check.sh` |
 | `[x]` | **STYLE-TEST-001** | Rust Unit & Timing Suites | Phase 4–6 | `crates/sim-core`: `6` unit tests (`src/engine.rs`) + `9` validation (`tests/domain_and_netlist.rs`) + `27` simulation/timing (`tests/engine_simulation.rs`) = `42` non-proptest tests (`64/64` workspace Rust tests incl. `7` `proptest` + `15` `sim-wasm` tests) PASS |
 | `[x]` | **STYLE-TEST-002** | Rust Property-Based Invariants (`proptest`) | Phase 4, 6 | `crates/sim-core/tests/engine_proptest.rs`: `7/7` `proptest` suites (`prop_determinism`, `prop_zero_tick_idempotency`, `prop_batch_split_and_tick_by_tick_equivalence`, `prop_step_clock_edge_invariants`, `prop_preserve_state_identity_reload_invariance`, `prop_differential_parity_against_naive_full_scan_oracle`, `prop_mid_run_clock_sync_matches_cold_start_reference`) PASS |
-| `[x]` | **STYLE-TEST-003** | Frontend Headless Suites (`Vitest`) | Phase 1–6 | `854/854` Vitest across `52` files (`core/`, `worker/`, `renderer/`, `storage/`, `ui/`, `e2e/` Tiers 1–5 incl. `148/148` Phase 5 E2E & `59/59` Phase 6 E2E across `5` files `phase6_t1..t5_*.test.ts`) PASS via `./scripts/check.sh` |
+| `[x]` | **STYLE-TEST-003** | Frontend Headless Suites (`Vitest`) | Phase 1–7 | `974/974` Vitest across `58` files (`core/`, `worker/`, `renderer/`, `storage/`, `ui/`, `e2e/` Tiers 1–5 incl. `148/148` Phase 5 E2E, `59/59` Phase 6 E2E, & `105/105` Phase 7 E2E across `5` files `phase7_t1..t5_*.test.ts`) PASS via `npm run check` / `./scripts/check.sh` |
 | `[x]` | **STYLE-TEST-004** | Portable Shell Scripts (`./scripts/`) | Phase 1 | `scripts/{build-wasm.sh,dev.sh,check.sh,serve-static.py}`; `./scripts/check.sh` & `audit-codebase.sh` PASS |
+
+---
+
+## 5. Curated Sample Circuits (`docs/samples/`)
+
+*(Note: Full `[x]` completion for each curated sample requires M1 per-sample requirements documentation, M3 `ProjectBundleV1` JSON payload in `web/public/samples/`, and M4 automated E2E behavioral verification.)*
+
+| Status | ID | Slug | Title | Docs (M1) | Bundle JSON (M3) | E2E Verified (M4) | Evidence |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| `[x]` | **SAMPLE-01** | `8-bit-adder-with-gates` | 8-Bit Adder with Gates | `[x]` | `[x]` | `[x]` | Docs (M1): [docs/samples/8-bit-adder-with-gates.md](docs/samples/8-bit-adder-with-gates.md); Bundle (M3): `web/public/samples/8-bit-adder-with-gates.json`; E2E (M4): `e2e/phase7_t1_features.test.ts` (`T1-P7-F4-01`..`05`), `e2e/phase7_t2_boundaries.test.ts` (`T2-P7-F4-01`..`05`), `e2e/phase7_t3_pairwise.test.ts` (`T3-P7-04`, `T3-P7-08`, `T3-P7-12`), `e2e/phase7_t4_scenarios.test.ts` (`T4-P7-03`, `T4-P7-07`), `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-10`, `T5-P7-13`, `T5-P7-14`) |
+| `[x]` | **SAMPLE-02** | `8-bit-counter-with-gates` | 8-Bit Counter with Gates | `[x]` | `[x]` | `[x]` | Docs (M1): [docs/samples/8-bit-counter-with-gates.md](docs/samples/8-bit-counter-with-gates.md); Bundle (M3): `web/public/samples/8-bit-counter-with-gates.json`; E2E (M4): `e2e/phase7_t1_features.test.ts` (`T1-P7-F5-01`..`05`), `e2e/phase7_t2_boundaries.test.ts` (`T2-P7-F5-01`..`05`), `e2e/phase7_t3_pairwise.test.ts` (`T3-P7-05`, `T3-P7-09`, `T3-P7-12`, `T3-P7-13`), `e2e/phase7_t4_scenarios.test.ts` (`T4-P7-04`), `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-11`, `T5-P7-13`, `T5-P7-14`) |
+| `[x]` | **SAMPLE-03** | `flip-flops-with-gates` | Flip-Flops with Gates | `[x]` | `[x]` | `[x]` | Docs (M1): [docs/samples/flip-flops-with-gates.md](docs/samples/flip-flops-with-gates.md); Bundle (M3): `web/public/samples/flip-flops-with-gates.json`; E2E (M4): `e2e/phase7_t1_features.test.ts` (`T1-P7-F6-01`..`05`), `e2e/phase7_t2_boundaries.test.ts` (`T2-P7-F6-01`..`05`), `e2e/phase7_t3_pairwise.test.ts` (`T3-P7-06`, `T3-P7-10`, `T3-P7-13`), `e2e/phase7_t4_scenarios.test.ts` (`T4-P7-05`), `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-12`, `T5-P7-13`, `T5-P7-14`) |
+| `[x]` | **SAMPLE-04** | `7-segment-encoder` | 7-Segment Encoder | `[x]` | `[x]` | `[x]` | Docs (M1): [docs/samples/7-segment-encoder.md](docs/samples/7-segment-encoder.md); Bundle (M3): `web/public/samples/7-segment-encoder.json`; E2E (M4): `e2e/phase7_t1_features.test.ts` (`T1-P7-F7-01`..`05`), `e2e/phase7_t2_boundaries.test.ts` (`T2-P7-F7-01`..`05`), `e2e/phase7_t3_pairwise.test.ts` (`T3-P7-07`, `T3-P7-11`, `T3-P7-14`), `e2e/phase7_t4_scenarios.test.ts` (`T4-P7-06`), `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-12`, `T5-P7-13`, `T5-P7-14`) |

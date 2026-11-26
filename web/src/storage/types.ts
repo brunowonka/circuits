@@ -2,6 +2,8 @@ import type { CustomComponentTypeId, ProjectDocument, SubcircuitDefinition } fro
 
 export const STORAGE_SCHEMA_VERSION = 1 as const;
 export const PROJECT_BUNDLE_FORMAT = 'circuits-project-bundle' as const;
+export const SAMPLE_MANIFEST_SCHEMA_VERSION = 1 as const;
+export const DEFAULT_SAMPLE_MANIFEST_PATH = '/samples/manifest.json' as const;
 
 export const MIN_ZOOM_PERCENT = 25 as const;
 export const MAX_ZOOM_PERCENT = 400 as const;
@@ -64,6 +66,25 @@ export interface ProjectBundleV1 {
   readonly customIcs: readonly SubcircuitDefinition[];
 }
 
+export type SampleFetchFn = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface SampleCatalogEntry {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly path: string;
+  readonly docPath?: string;
+}
+
+export interface SampleManifest {
+  readonly schemaVersion: typeof SAMPLE_MANIFEST_SCHEMA_VERSION;
+  readonly samples: readonly SampleCatalogEntry[];
+}
+
+/** Aliases matching decision-log/007 naming. */
+export type SampleProjectManifestEntry = SampleCatalogEntry;
+export type SampleManifestV1 = SampleManifest;
+
 export type SaveResult =
   | {
       readonly ok: true;
@@ -90,7 +111,9 @@ export type StorageErrorCode =
   | 'MISSING_CUSTOM_IC_DEFINITION'
   | 'SUBCIRCUIT_CYCLE'
   | 'QUOTA_EXCEEDED'
-  | 'INDEXEDDB_ERROR';
+  | 'INDEXEDDB_ERROR'
+  | 'SAMPLE_FETCH_FAILED'
+  | 'INVALID_SAMPLE_MANIFEST';
 
 export class StorageError extends Error {
   readonly code: StorageErrorCode;

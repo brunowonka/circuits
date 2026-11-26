@@ -21,6 +21,7 @@ This directory contains the low-fidelity SVG and Markdown wireframe suite for **
 | [06-expanded-component-catalog.md](./06-expanded-component-catalog.md) | [06-expanded-component-catalog.svg](./assets/06-expanded-component-catalog.svg) | `1280 x 1480` | `1u = 28px` sheet (`1u = 24px` canonical world) footprints & pin coordinates for `COMP-011`–`COMP-021`: flip-flops (`ff_d`, `ff_sr`, `ff_jk`, `ff_t`), `seq_latch_8`, `seq_counter_8`, `arith_adder_8`, `io_input_8`, `io_7seg`, `io_color_led`, and `io_scope_8`. |
 | [07-expanded-inspector-and-palette.md](./07-expanded-inspector-and-palette.md) | [07-expanded-inspector-and-palette.svg](./assets/07-expanded-inspector-and-palette.svg) | `1280 x 920` | Expanded 7-category Parts Palette (`Sequential`, `Arithmetic`), dual `▲`/`▼` hit-zones (`io_input_8`), decoded `BIN`/`DEC`/`DEC±`/`HEX` states (`io_scope_8`), `io_7seg` polarity, `io_color_led` RGB332 states, and contextual Inspector controls. |
 | [08-visual-annotations.md](./08-visual-annotations.md) | [08-visual-annotations.svg](./assets/08-visual-annotations.svg) | `1280 x 920` | `'Annotations'` palette category (`anno_box`, `anno_label`), `annotationBackLayer` z-order, dashed/solid & `sm`/`md`/`lg` styles, hollow-interior hit-testing & marquee, 4-corner resize handles, upright `0°` lock, and contextual Property Inspector panels. |
+| [09-sample-project-picker.md](./09-sample-project-picker.md) | [09-sample-project-picker.svg](./assets/09-sample-project-picker.svg) | `1280 x 900` | Project Manager `Sample Projects` tab (`role="tablist"`, hidden sidebar, `1fr` card list), 4 curated sample cards, in-memory loading policy, dirty-project confirmation banner, manifest/bundle error-with-`Retry` states, and `fitToView()`. |
 
 ---
 
@@ -31,6 +32,7 @@ flowchart LR
     Shell["01. Workspace Shell<br/>(Palette + PixiJS Canvas + Inspector)"]
 
     Shell -- "Click Project Switcher (Top-Left)" --> ProjModal["03A. Project Manager Modal<br/>(IndexedDB / localStorage / .json)"]
+    ProjModal -- "Switch to 'Sample Projects' Tab" --> SampleModal["09. Sample Project Picker<br/>(Sample Projects Tab, Manifest &amp; Load)"]
     Shell -- "Click '+ Package Current as IC'" --> ICModal["03B. Package Custom IC Modal<br/>(Port Detection & Cycle Check)"]
     Shell -- "Save hits ~5MB localStorage limit" --> QuotaModal["03C. Quota Exceeded Dialog<br/>(Switch to IndexedDB or Export .json)"]
     ProjModal -- "Save/Import hits ~5MB limit" --> QuotaModal
@@ -82,6 +84,7 @@ Designed for modern desktop viewports (`>= 1024px` wide; canonical baseline `128
 | `REQ-UI-002`, `REQ-SIM-009`, `REQ-SIM-010`, `IPC-007` | Transport controls (`Run`, `Pause`, `+1 Tick`, `Step Edge`, `Reset`), speed control (`1 Hz`–`MHz`), live telemetry | [01-workspace-shell.md](./01-workspace-shell.md) |
 | `REQ-UI-003`, `REQ-COMP-004` | Contextual Property Inspector & common component `label` | [01-workspace-shell.md](./01-workspace-shell.md), [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md) |
 | `REQ-UI-004`, `REQ-STOR-001`–`004` | Project Manager, dual `IndexedDB`/`localStorage`, `.json` bundles, ~5MB `QuotaExceededError` recovery | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md) |
+| `REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006` | Sample Project Picker tab (`role="tablist"`, hidden sidebar), static `/samples/manifest.json` &amp; `/samples/<slug>.json` in-memory loading, 4 curated sample circuits (`anno_box`/`anno_label`), dirty-edit prompt, error-retry states, `fitToView()` | [09-sample-project-picker.md](./09-sample-project-picker.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md) |
 | `REQ-EDIT-001`–`008` | Infinite grid pan/zoom, live editing, rotate/marquee, Manhattan routing, T-junctions, rubber-banding, hybrid hit-zones, Undo/Redo | [01-workspace-shell.md](./01-workspace-shell.md), [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) |
 | `REQ-EDIT-009` | Visual organizational annotations (`anno_box`, `anno_label`: back-layering, hollow-interior hit-testing & marquee, 4-corner resize, upright `0°`, zero simulation effect) | [08-visual-annotations.md](./08-visual-annotations.md) |
 | `REQ-NET-002`, `REQ-NET-004`, `REQ-NET-006`, `REQ-NET-007` | Multi-driver contention block, Custom IC packaging, port markers, circular subcircuit rejection | [02-inspector-and-canvas-states.md](./02-inspector-and-canvas-states.md), [03-modals-and-persistence.md](./03-modals-and-persistence.md), [04-component-catalog-sheet.md](./04-component-catalog-sheet.md), [05-renderer-theme-and-canvas-spec.md](./05-renderer-theme-and-canvas-spec.md) |

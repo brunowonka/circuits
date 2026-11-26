@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "samples": [
+    {
+      "id": "8-bit-adder-with-gates",
+      "title": "8-Bit Adder with Gates",
+      "description": "Wires two shared 8-bit inputs through a 37-gate ripple-carry adder and a parallel 8-bit adder IC, comparing sum scopes and overflow LEDs.",
+      "path": "/samples/8-bit-adder-with-gates.json",
+      "docPath": "docs/samples/8-bit-adder-with-gates.md"
+    },
+    {
+      "id": "8-bit-counter-with-gates",
+      "title": "8-Bit Counter with Gates",
+      "description": "Drives a 95-gate synchronous 8-bit counter (master-slave D flip-flops + carry-enable chain) and a parallel 8-bit counter IC from one push-button clock.",
+      "path": "/samples/8-bit-counter-with-gates.json",
+      "docPath": "docs/samples/8-bit-counter-with-gates.md"
+    },
+    {
+      "id": "flip-flops-with-gates",
+      "title": "Flip-Flops with Gates",
+      "description": "Showcases RS, JK, D, and T edge-triggered flip-flops built solely from logic gates, sharing one clock button with individual input switches and Q/Q̄ LEDs.",
+      "path": "/samples/flip-flops-with-gates.json",
+      "docPath": "docs/samples/flip-flops-with-gates.md"
+    },
+    {
+      "id": "7-segment-encoder",
+      "title": "7-Segment Encoder",
+      "description": "Decodes an 8-bit input (values 0–9) onto a 7-segment display using 42 logic gates, blanking the display and lighting a red LED whenever input exceeds 9.",
+      "path": "/samples/7-segment-encoder.json",
+      "docPath": "docs/samples/7-segment-encoder.md"
+    }
+  ]
+}

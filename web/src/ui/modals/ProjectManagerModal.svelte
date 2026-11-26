@@ -2,7 +2,7 @@
 import { onMount } from 'svelte';
 import type { ProjectSummary } from '../../storage';
 import type { WorkspaceStore } from '../state/workspace.svelte';
-import { formatBytes } from '../state/workspaceLogic';
+import { type ProjectManagerTab, formatBytes } from '../state/workspaceLogic';
 import { setupModalFocus, trapModalTabKey } from './modalFocus';
 
 interface Props {
@@ -13,6 +13,8 @@ const { workspace }: Props = $props();
 
 let dialogEl: HTMLDivElement | undefined = $state(undefined);
 let initialFocusEl: HTMLButtonElement | undefined = $state(undefined);
+let savedTabEl: HTMLButtonElement | undefined = $state(undefined);
+let samplesTabEl: HTMLButtonElement | undefined = $state(undefined);
 let fileInputEl: HTMLInputElement | undefined = $state(undefined);
 let renamingKey = $state<string | null>(null);
 let renameDraft = $state('');
@@ -69,6 +71,22 @@ function formatTimestamp(iso: string): string {
   if (Number.isNaN(parsed)) return iso;
   return new Date(parsed).toLocaleString();
 }
+
+function handleTabKeydown(event: KeyboardEvent): void {
+  let nextTab: ProjectManagerTab | null = null;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    nextTab = workspace.projectManagerTab === 'saved' ? 'samples' : 'saved';
+  } else if (event.key === 'Home') {
+    nextTab = 'saved';
+  } else if (event.key === 'End') {
+    nextTab = 'samples';
+  }
+  if (nextTab === null) return;
+  event.preventDefault();
+  workspace.setProjectManagerTab(nextTab);
+  const targetEl = nextTab === 'saved' ? savedTabEl : samplesTabEl;
+  targetEl?.focus();
+}
 </script>
 
 <svelte:window onkeydown={(e) => trapModalTabKey(dialogEl, e)} />
@@ -86,7 +104,8 @@ function formatTimestamp(iso: string): string {
       <div>
         <h2 id="pm-modal-title" class="modal-title">Project Manager &amp; Persistence</h2>
         <p class="modal-subtitle">
-          Create, open, duplicate, rename, or exchange portable <code>.json</code> circuit bundles.
+          Create, open, duplicate, rename, load curated samples, or exchange portable
+          <code>.json</code> circuit bundles.
         </p>
       </div>
       <button
@@ -99,69 +118,104 @@ function formatTimestamp(iso: string): string {
       </button>
     </header>
 
-    <div class="modal-body">
-      <aside class="modal-sidebar">
-        <button
-          bind:this={initialFocusEl}
-          type="button"
-          class="primary-btn"
-          onclick={() => void workspace.requestNewBlankProject()}
-        >
-          + Create New Blank Project
-        </button>
+    <div class="modal-tabs" role="tablist" aria-label="Project Manager Views">
+      <button
+        bind:this={savedTabEl}
+        id="pm-tab-saved"
+        type="button"
+        role="tab"
+        class="tab-btn"
+        class:active={workspace.projectManagerTab === 'saved'}
+        aria-selected={workspace.projectManagerTab === 'saved'}
+        aria-controls="pm-panel-saved"
+        tabindex={workspace.projectManagerTab === 'saved' ? 0 : -1}
+        onclick={() => workspace.setProjectManagerTab('saved')}
+        onkeydown={handleTabKeydown}
+      >
+        Saved Projects
+      </button>
+      <button
+        bind:this={samplesTabEl}
+        id="pm-tab-samples"
+        type="button"
+        role="tab"
+        class="tab-btn"
+        class:active={workspace.projectManagerTab === 'samples'}
+        aria-selected={workspace.projectManagerTab === 'samples'}
+        aria-controls="pm-panel-samples"
+        tabindex={workspace.projectManagerTab === 'samples' ? 0 : -1}
+        onclick={() => workspace.setProjectManagerTab('samples')}
+        onkeydown={handleTabKeydown}
+      >
+        Sample Projects
+      </button>
+    </div>
 
-        <button
-          type="button"
-          class="secondary-btn"
-          onclick={() => fileInputEl?.click()}
-        >
-          &#11014; Import .json Project Bundle...
-        </button>
-        <input
-          bind:this={fileInputEl}
-          type="file"
-          accept=".json,application/json"
-          class="sr-hidden"
-          onchange={handleFileSelected}
-        />
+    <div class="modal-body" class:samples-active={workspace.projectManagerTab === 'samples'}>
+      {#if workspace.projectManagerTab === 'saved'}
+        <aside class="modal-sidebar">
+          <button
+            bind:this={initialFocusEl}
+            type="button"
+            class="primary-btn"
+            onclick={() => void workspace.requestNewBlankProject()}
+          >
+            + Create New Blank Project
+          </button>
 
-        <div class="sidebar-card">
-          <h3 class="card-heading">ACTIVE STORAGE BACKEND</h3>
-          <div class="backend-choices">
-            <button
-              type="button"
-              class="backend-btn"
-              class:active={workspace.preferences.defaultBackend === 'indexeddb'}
-              onclick={() => workspace.setPreferredBackend('indexeddb')}
-            >
-              <strong>IndexedDB</strong>
-              <span>Recommended &bull; High Capacity</span>
-            </button>
-            <button
-              type="button"
-              class="backend-btn"
-              class:active={workspace.preferences.defaultBackend === 'localstorage'}
-              onclick={() => workspace.setPreferredBackend('localstorage')}
-            >
-              <strong>localStorage</strong>
-              <span>Quick Browser Key-Value (~5 MB)</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            class="secondary-btn"
+            onclick={() => fileInputEl?.click()}
+          >
+            &#11014; Import .json Project Bundle...
+          </button>
+          <input
+            bind:this={fileInputEl}
+            type="file"
+            accept=".json,application/json"
+            class="sr-hidden"
+            onchange={handleFileSelected}
+          />
 
-          <div class="quota-meter">
-            <div class="quota-row">
-              <span>localStorage Usage</span>
-              <span class="mono-val">
-                {formatBytes(workspace.localStorageUsageBytes)} /
-                {formatBytes(workspace.localStorageQuotaBytes)}
-              </span>
+          <div class="sidebar-card">
+            <h3 class="card-heading">ACTIVE STORAGE BACKEND</h3>
+            <div class="backend-choices">
+              <button
+                type="button"
+                class="backend-btn"
+                class:active={workspace.preferences.defaultBackend === 'indexeddb'}
+                onclick={() => workspace.setPreferredBackend('indexeddb')}
+              >
+                <strong>IndexedDB</strong>
+                <span>Recommended &bull; High Capacity</span>
+              </button>
+              <button
+                type="button"
+                class="backend-btn"
+                class:active={workspace.preferences.defaultBackend === 'localstorage'}
+                onclick={() => workspace.setPreferredBackend('localstorage')}
+              >
+                <strong>localStorage</strong>
+                <span>Quick Browser Key-Value (~5 MB)</span>
+              </button>
             </div>
-            <div class="meter-track">
-              <div class="meter-fill" style:width={`${usagePercent}%`}></div>
+
+            <div class="quota-meter">
+              <div class="quota-row">
+                <span>localStorage Usage</span>
+                <span class="mono-val">
+                  {formatBytes(workspace.localStorageUsageBytes)} /
+                  {formatBytes(workspace.localStorageQuotaBytes)}
+                </span>
+              </div>
+              <div class="meter-track">
+                <div class="meter-fill" style:width={`${usagePercent}%`}></div>
+              </div>
             </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      {/if}
 
       <section class="modal-main">
         {#if workspace.pendingUnsavedAction !== null}
@@ -174,6 +228,7 @@ function formatTimestamp(iso: string): string {
               <button
                 type="button"
                 class="mini-action primary"
+                disabled={workspace.isResolvingUnsavedAction}
                 onclick={() => void workspace.resolvePendingUnsavedAction('save')}
               >
                 Save &amp; Continue
@@ -181,6 +236,7 @@ function formatTimestamp(iso: string): string {
               <button
                 type="button"
                 class="mini-action"
+                disabled={workspace.isResolvingUnsavedAction}
                 onclick={() => void workspace.resolvePendingUnsavedAction('discard')}
               >
                 Discard Edits
@@ -188,6 +244,7 @@ function formatTimestamp(iso: string): string {
               <button
                 type="button"
                 class="mini-action"
+                disabled={workspace.isResolvingUnsavedAction}
                 onclick={() => void workspace.resolvePendingUnsavedAction('cancel')}
               >
                 Cancel
@@ -230,130 +287,205 @@ function formatTimestamp(iso: string): string {
           </div>
         {/if}
 
-        <div class="table-wrap">
-          {#if workspace.projectsLoading}
-            <p class="empty-msg">Loading saved projects...</p>
-          {:else if workspace.projectsList.length === 0}
-            <p class="empty-msg">
-              No saved projects found in IndexedDB or localStorage yet. Click <strong>Save</strong>
-              in the top bar or import a <code>.json</code> bundle.
-            </p>
-          {:else}
-            <table class="projects-table">
-              <thead>
-                <tr>
-                  <th>PROJECT NAME</th>
-                  <th>PARTS / ICs</th>
-                  <th>BACKEND</th>
-                  <th>MODIFIED</th>
-                  <th>ACTIONS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each workspace.projectsList as item (projectKey(item))}
-                  {@const isCurrent =
-                    item.id === workspace.project.id && item.backend === workspace.activeBackend}
-                  <tr>
-                    <td>
-                      {#if renamingKey === projectKey(item)}
-                        <div class="rename-inline">
-                          <input
-                            type="text"
-                            class="rename-input"
-                            bind:value={renameDraft}
-                            onkeydown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                void commitRename(item);
-                              } else if (e.key === 'Escape') {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                renamingKey = null;
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            class="mini-action primary"
-                            onclick={() => void commitRename(item)}
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            class="mini-action"
-                            onclick={() => (renamingKey = null)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      {:else}
-                        <span class="row-title">
-                          {item.title}
-                          {#if isCurrent}
-                            <span class="current-tag">Active</span>
+        {#if workspace.projectManagerTab === 'saved'}
+          <div
+            id="pm-panel-saved"
+            class="tab-panel"
+            role="tabpanel"
+            aria-labelledby="pm-tab-saved"
+          >
+            <div class="table-wrap">
+              {#if workspace.projectsLoading}
+                <p class="empty-msg">Loading saved projects...</p>
+              {:else if workspace.projectsList.length === 0}
+                <p class="empty-msg">
+                  No saved projects found in IndexedDB or localStorage yet. Click <strong>Save</strong>
+                  in the top bar or import a <code>.json</code> bundle.
+                </p>
+              {:else}
+                <table class="projects-table">
+                  <thead>
+                    <tr>
+                      <th>PROJECT NAME</th>
+                      <th>PARTS / ICs</th>
+                      <th>BACKEND</th>
+                      <th>MODIFIED</th>
+                      <th>ACTIONS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each workspace.projectsList as item (projectKey(item))}
+                      {@const isCurrent =
+                        item.id === workspace.project.id && item.backend === workspace.activeBackend}
+                      <tr>
+                        <td>
+                          {#if renamingKey === projectKey(item)}
+                            <div class="rename-inline">
+                              <input
+                                type="text"
+                                class="rename-input"
+                                bind:value={renameDraft}
+                                onkeydown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void commitRename(item);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    renamingKey = null;
+                                  }
+                                }}
+                              />
+                              <button
+                                type="button"
+                                class="mini-action primary"
+                                onclick={() => void commitRename(item)}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                class="mini-action"
+                                onclick={() => (renamingKey = null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          {:else}
+                            <span class="row-title">
+                              {item.title}
+                              {#if isCurrent}
+                                <span class="current-tag">Active</span>
+                              {/if}
+                            </span>
                           {/if}
-                        </span>
-                      {/if}
-                    </td>
-                    <td class="mono-val">
-                      {item.componentCount} parts &bull; {item.customIcCount} ICs
-                    </td>
-                    <td>
-                      <span class="backend-pill">{item.backend}</span>
-                    </td>
-                    <td class="muted-cell">{formatTimestamp(item.updatedAt)}</td>
-                    <td>
-                      <div class="row-actions">
-                        <button
-                          type="button"
-                          class="mini-action primary"
-                          onclick={() => void workspace.requestOpenProject(item.id, item.backend)}
-                        >
-                          Open
-                        </button>
-                        <button
-                          type="button"
-                          class="mini-action"
-                          onclick={() => startRename(item)}
-                        >
-                          Rename
-                        </button>
-                        <button
-                          type="button"
-                          class="mini-action"
-                          onclick={() =>
-                            void workspace.duplicateStoredProject(item.id, item.backend)}
-                        >
-                          Duplicate
-                        </button>
-                        <button
-                          type="button"
-                          class="mini-action"
-                          onclick={() => void workspace.exportProjectBundle(item.id, item.backend)}
-                        >
-                          Export .json
-                        </button>
-                        <button
-                          type="button"
-                          class="mini-action danger"
-                          onclick={() => workspace.requestDeleteProject(item)}
-                        >
-                          Del
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          {/if}
-        </div>
+                        </td>
+                        <td class="mono-val">
+                          {item.componentCount} parts &bull; {item.customIcCount} ICs
+                        </td>
+                        <td>
+                          <span class="backend-pill">{item.backend}</span>
+                        </td>
+                        <td class="muted-cell">{formatTimestamp(item.updatedAt)}</td>
+                        <td>
+                          <div class="row-actions">
+                            <button
+                              type="button"
+                              class="mini-action primary"
+                              onclick={() => void workspace.requestOpenProject(item.id, item.backend)}
+                            >
+                              Open
+                            </button>
+                            <button
+                              type="button"
+                              class="mini-action"
+                              onclick={() => startRename(item)}
+                            >
+                              Rename
+                            </button>
+                            <button
+                              type="button"
+                              class="mini-action"
+                              onclick={() =>
+                                void workspace.duplicateStoredProject(item.id, item.backend)}
+                            >
+                              Duplicate
+                            </button>
+                            <button
+                              type="button"
+                              class="mini-action"
+                              onclick={() => void workspace.exportProjectBundle(item.id, item.backend)}
+                            >
+                              Export .json
+                            </button>
+                            <button
+                              type="button"
+                              class="mini-action danger"
+                              onclick={() => workspace.requestDeleteProject(item)}
+                            >
+                              Del
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              {/if}
+            </div>
 
-        <footer class="bundle-footnote">
-          Exported <code>.json</code> bundles embed all transitive Custom IC dependencies for
-          self-contained portability (<code>REQ-STOR-003</code>).
-        </footer>
+            <footer class="bundle-footnote">
+              Exported <code>.json</code> bundles embed all transitive Custom IC dependencies for
+              self-contained portability (<code>REQ-STOR-003</code>).
+            </footer>
+          </div>
+        {:else}
+          <div
+            id="pm-panel-samples"
+            class="tab-panel"
+            role="tabpanel"
+            aria-labelledby="pm-tab-samples"
+          >
+            <div class="samples-wrap">
+              {#if workspace.samplesManifestStatus === 'loading' || workspace.samplesManifestStatus === 'idle'}
+                <p class="empty-msg" role="status">Loading sample projects...</p>
+              {:else if workspace.samplesManifestStatus === 'error'}
+                <div class="confirm-banner danger" role="alert">
+                  <div class="confirm-text">
+                    <strong>Failed to load sample projects catalog.</strong>
+                    <span>{workspace.samplesError ?? 'Unable to fetch /samples/manifest.json.'}</span>
+                  </div>
+                  <div class="confirm-actions">
+                    <button
+                      type="button"
+                      class="mini-action primary"
+                      onclick={() => void workspace.retryLoadSamplesManifest()}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                </div>
+              {:else if workspace.samplesList.length === 0}
+                <p class="empty-msg">No sample projects are listed in the catalog.</p>
+              {:else}
+                <ul class="sample-list">
+                  {#each workspace.samplesList as sample (sample.id)}
+                    {@const isLoadingThis = workspace.loadingSampleId === sample.id}
+                    <li class="sample-card" class:loading={isLoadingThis}>
+                      <div class="sample-meta">
+                        <div class="sample-title-row">
+                          <strong class="sample-title">{sample.title}</strong>
+                          <code class="sample-slug">{sample.id}</code>
+                        </div>
+                        <p class="sample-desc">{sample.description}</p>
+                      </div>
+                      <button
+                        type="button"
+                        class="primary-btn sample-load-btn"
+                        disabled={workspace.loadingSampleId !== null}
+                        aria-busy={isLoadingThis ? 'true' : undefined}
+                        onclick={() => void workspace.requestLoadSample(sample)}
+                      >
+                        {#if isLoadingThis}
+                          <span class="btn-spinner" aria-hidden="true"></span>
+                          Loading...
+                        {:else}
+                          Load
+                        {/if}
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
+
+            <footer class="bundle-footnote">
+              Samples open as clean in-memory working copies (<code>isDirty === false</code>,
+              <code>lastSavedAt === null</code>) without writing to browser storage until you
+              explicitly click <strong>Save</strong> (<code>Ctrl/Cmd+S</code>).
+            </footer>
+          </div>
+        {/if}
       </section>
     </div>
   </div>
@@ -414,11 +546,45 @@ function formatTimestamp(iso: string): string {
     cursor: pointer;
   }
 
+  .modal-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+    padding: 0 18px;
+    background: var(--bg-panel-subtle);
+    border-bottom: 1px solid var(--border-default);
+  }
+
+  .tab-btn {
+    padding: 9px 14px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .tab-btn:hover {
+    color: var(--text-primary);
+  }
+
+  .tab-btn.active {
+    color: var(--accent-text);
+    border-bottom-color: var(--accent-bright);
+    background: var(--bg-panel);
+  }
+
   .modal-body {
     flex: 1;
     min-height: 0;
     display: grid;
     grid-template-columns: 264px 1fr;
+  }
+
+  .modal-body.samples-active {
+    grid-template-columns: 1fr;
   }
 
   .modal-sidebar {
@@ -684,5 +850,114 @@ function formatTimestamp(iso: string): string {
   .bundle-footnote {
     font-size: 11px;
     color: var(--text-muted);
+  }
+
+  .tab-panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: hidden;
+  }
+
+  .samples-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
+    background: var(--bg-input);
+    padding: 12px;
+  }
+
+  .sample-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .sample-card {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-default);
+    background: var(--bg-panel);
+  }
+
+  .sample-card.loading {
+    border-color: var(--accent-border);
+    background: var(--accent-tint);
+  }
+
+  .sample-meta {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .sample-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .sample-title {
+    font-size: 13px;
+    color: var(--text-primary);
+  }
+
+  .sample-slug {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-ctrl);
+    border: 1px solid var(--border-default);
+    color: var(--text-secondary);
+  }
+
+  .sample-desc {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .sample-load-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 96px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+
+  .sample-load-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .btn-spinner {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-top-color: #fff;
+    animation: spin 0.75s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 </style>

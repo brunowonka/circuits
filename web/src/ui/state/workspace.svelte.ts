@@ -25,6 +25,7 @@ import type {
 import type {
   ProjectSummary,
   QuotaExceededStorageError,
+  SampleCatalogEntry,
   StorageBackend,
   UIPreferences,
 } from '../../storage';
@@ -45,6 +46,8 @@ import {
   type PackageValidationUiState,
   type PendingDeleteTarget,
   type PendingUnsavedAction,
+  type ProjectManagerTab,
+  type SamplesManifestStatus,
   type ShortcutHandleResult,
   type ShortcutKeyEvent,
   type StatusNotice,
@@ -222,6 +225,10 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       void revision;
       return logic.activeModal;
     },
+    get projectManagerTab(): ProjectManagerTab {
+      void revision;
+      return logic.projectManagerTab;
+    },
     get projectsList(): readonly ProjectSummary[] {
       void revision;
       return logic.projectsList;
@@ -229,6 +236,22 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     get projectsLoading(): boolean {
       void revision;
       return logic.projectsLoading;
+    },
+    get samplesManifestStatus(): SamplesManifestStatus {
+      void revision;
+      return logic.samplesManifestStatus;
+    },
+    get samplesList(): readonly SampleCatalogEntry[] {
+      void revision;
+      return logic.samplesList;
+    },
+    get samplesError(): string | null {
+      void revision;
+      return logic.samplesError;
+    },
+    get loadingSampleId(): string | null {
+      void revision;
+      return logic.loadingSampleId;
     },
     get modalError(): string | null {
       void revision;
@@ -245,6 +268,10 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     get pendingUnsavedAction(): PendingUnsavedAction | null {
       void revision;
       return logic.pendingUnsavedAction;
+    },
+    get isResolvingUnsavedAction(): boolean {
+      void revision;
+      return logic.isResolvingUnsavedAction;
     },
     get pendingDeleteTarget(): PendingDeleteTarget | null {
       void revision;
@@ -525,6 +552,18 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     },
     clearModalError(): void {
       logic.clearModalError();
+    },
+    setProjectManagerTab(tab: ProjectManagerTab): void {
+      logic.setProjectManagerTab(tab);
+    },
+    loadSamplesManifest(options?: { readonly force?: boolean }): Promise<void> {
+      return logic.loadSamplesManifest(options);
+    },
+    retryLoadSamplesManifest(): Promise<void> {
+      return logic.retryLoadSamplesManifest();
+    },
+    requestLoadSample(sample: SampleCatalogEntry): Promise<void> {
+      return logic.requestLoadSample(sample);
     },
     refreshProjectsList(): Promise<void> {
       return logic.refreshProjectsList();

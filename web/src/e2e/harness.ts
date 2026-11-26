@@ -15,6 +15,7 @@ import {
   DEFAULT_UI_PREFERENCES,
   type ProjectInput,
   type ProjectStorageService,
+  type SampleFetchFn,
   type StorageBackend,
   UI_PREFERENCES_STORAGE_KEY,
   createProjectStorageService,
@@ -61,6 +62,7 @@ export interface E2EHarnessOptions {
   readonly initialProject?: ProjectInput;
   readonly sharedStorage?: MemoryStorage;
   readonly sharedIdbFactory?: MemoryIDBFactory;
+  readonly fetchFn?: SampleFetchFn;
   readonly now?: () => string;
   readonly generateId?: () => string;
 }
@@ -172,6 +174,7 @@ export async function createE2EWorkspaceHarness(
     simClient,
     storageService,
     rafScheduler: raf,
+    ...(options.fetchFn !== undefined ? { fetchFn: options.fetchFn } : {}),
     ...(options.initialProject !== undefined ? { initialProject: options.initialProject } : {}),
     now,
     generateId,
