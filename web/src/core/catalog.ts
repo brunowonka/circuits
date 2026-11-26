@@ -1,6 +1,7 @@
 import { type GridX, type GridY, asGridX, asGridY } from './ids';
 import type { BuiltinComponentTypeId } from './netlist';
 import {
+  type AnnotationTypeId,
   type ComponentParams,
   type ComponentTypeId,
   type CustomComponentTypeId,
@@ -20,6 +21,7 @@ export type PaletteCategory =
   | 'Inputs & Sources'
   | 'Indicators & Displays'
   | 'Subcircuit Ports'
+  | 'Annotations'
   | 'Custom ICs';
 
 export interface PinDescriptor {
@@ -52,7 +54,9 @@ export interface ComponentDescriptor {
   readonly outputs: readonly PinDescriptor[];
   readonly hasInnerActuator: boolean;
   readonly isPortMarker?: boolean;
+  readonly isAnnotation?: true;
   readonly isCustom?: boolean;
+  readonly defaultLabel?: string;
   readonly defaultParams: ComponentParams;
 }
 
@@ -477,12 +481,43 @@ export const PORT_MARKER_CATALOG: readonly ComponentDescriptor[] = [
   },
 ];
 
+export const ANNOTATION_CATALOG: readonly ComponentDescriptor[] = [
+  {
+    typeId: 'anno_box',
+    reqId: 'REQ-EDIT-009',
+    name: 'Box',
+    category: 'Annotations',
+    gridWidth: 8,
+    gridHeight: 6,
+    inputs: [],
+    outputs: [],
+    hasInnerActuator: false,
+    isAnnotation: true,
+    defaultLabel: 'Group',
+    defaultParams: { width: 8, height: 6, lineStyle: 'dashed' },
+  },
+  {
+    typeId: 'anno_label',
+    reqId: 'REQ-EDIT-009',
+    name: 'Label',
+    category: 'Annotations',
+    gridWidth: 4,
+    gridHeight: 1,
+    inputs: [],
+    outputs: [],
+    hasInnerActuator: false,
+    isAnnotation: true,
+    defaultLabel: 'Label',
+    defaultParams: { fontSize: 'md' },
+  },
+];
+
 const STATIC_CATALOG_BY_TYPE: ReadonlyMap<
-  BuiltinComponentTypeId | PortMarkerTypeId,
+  BuiltinComponentTypeId | PortMarkerTypeId | AnnotationTypeId,
   ComponentDescriptor
 > = new Map(
-  [...BUILTIN_CATALOG, ...PORT_MARKER_CATALOG].map((desc) => [
-    desc.typeId as BuiltinComponentTypeId | PortMarkerTypeId,
+  [...BUILTIN_CATALOG, ...PORT_MARKER_CATALOG, ...ANNOTATION_CATALOG].map((desc) => [
+    desc.typeId as BuiltinComponentTypeId | PortMarkerTypeId | AnnotationTypeId,
     desc,
   ]),
 );
@@ -544,6 +579,13 @@ export function getDefaultParams(typeId: ComponentTypeId): ComponentParams {
     return {};
   }
   return { ...desc.defaultParams };
+}
+
+export function getDefaultLabel(typeId: ComponentTypeId): string {
+  if (isCustomComponentTypeId(typeId)) {
+    return '';
+  }
+  return STATIC_CATALOG_BY_TYPE.get(typeId)?.defaultLabel ?? '';
 }
 
 export function getComponentPinWorldPositions(
@@ -609,7 +651,7 @@ export function getAllCatalogDescriptors(
       customDescriptors.push(buildCustomIcDescriptor(def));
     }
   }
-  return [...BUILTIN_CATALOG, ...PORT_MARKER_CATALOG, ...customDescriptors];
+  return [...BUILTIN_CATALOG, ...PORT_MARKER_CATALOG, ...ANNOTATION_CATALOG, ...customDescriptors];
 }
 
 export function searchCatalog(

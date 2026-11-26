@@ -252,7 +252,7 @@ describe('PixiSchematicRenderer.ts', () => {
     );
 
     const worldContainer = app.stage.children[1] as Container;
-    const wireLayer = worldContainer.children[0] as Container;
+    const wireLayer = worldContainer.children[1] as Container;
     const farWireCore = wireLayer.children[0]?.children[1];
     expect(farWireCore?.tint).toBe(RENDERER_COLORS.signalLow);
 
@@ -334,7 +334,7 @@ describe('PixiSchematicRenderer.ts', () => {
     renderer.setZoomPercent(150);
 
     const worldContainer = app.stage.children[1] as Container;
-    const wireLayer = worldContainer.children[0] as Container;
+    const wireLayer = worldContainer.children[1] as Container;
     const wireCore = wireLayer.children[0]?.children[1];
     expect(wireCore?.tint).toBe(RENDERER_COLORS.signalHigh);
 
@@ -384,7 +384,7 @@ describe('PixiSchematicRenderer.ts', () => {
     await initPromise;
 
     const worldContainer = app.stage.children[1] as Container;
-    const wireLayer = worldContainer.children[0] as Container;
+    const wireLayer = worldContainer.children[1] as Container;
     const wireCore = wireLayer.children[0]?.children[1];
     expect(wireCore?.tint).toBe(RENDERER_COLORS.signalHigh);
 
@@ -473,7 +473,7 @@ describe('PixiSchematicRenderer.ts', () => {
       for (const cb of canvasListeners.get('pointermove') ?? []) {
         cb({ pointerId: 1, button: 0, clientX: 320, clientY: 320, detail: 1 });
       }
-      const overlayLayer = app.stage.children[1]?.children[4] as Container;
+      const overlayLayer = app.stage.children[1]?.children[5] as Container;
       const interactiveOverlayGfx = overlayLayer.children[3];
       expect(interactiveOverlayGfx?.getBounds().width).toBeGreaterThan(50);
 
@@ -543,7 +543,7 @@ describe('PixiSchematicRenderer.ts', () => {
     );
 
     const worldContainer = app.stage.children[1] as Container;
-    const labelLayer = worldContainer.children[3] as Container;
+    const labelLayer = worldContainer.children[4] as Container;
     const input8Labels = labelLayer.children[0] as Container;
     const readoutText = input8Labels.children.find(
       (ch): ch is Text => ch instanceof Text && ch.text === '12',
@@ -586,6 +586,81 @@ describe('PixiSchematicRenderer.ts', () => {
     }
     expect(onStepByteInput).toHaveBeenNthCalledWith(1, input8.id, 1);
     expect(onStepByteInput).toHaveBeenNthCalledWith(2, input8.id, -1);
+
+    renderer.destroy();
+  });
+
+  it('updates resize cursor on corner handle hover and dispatches onResizeAnnotationBox on drag commit', async () => {
+    const canvasListeners = new Map<string, Set<(ev: unknown) => void>>();
+    const onResizeAnnotationBox = vi.fn();
+    const callbacks: SchematicRendererCallbacks = {
+      ...createCallbacks(),
+      onResizeAnnotationBox,
+    };
+    const { app } = createFakeApp();
+    const canvas = app.canvas as unknown as {
+      addEventListener: (t: string, cb: (ev: unknown) => void) => void;
+      removeEventListener: (t: string, cb: (ev: unknown) => void) => void;
+      style: Record<string, string>;
+    };
+    canvas.addEventListener = (t: string, cb: (ev: unknown) => void) => {
+      let set = canvasListeners.get(t);
+      if (!set) {
+        set = new Set();
+        canvasListeners.set(t, set);
+      }
+      set.add(cb);
+    };
+    canvas.removeEventListener = (t: string, cb: (ev: unknown) => void) => {
+      canvasListeners.get(t)?.delete(cb);
+    };
+
+    const renderer = new PixiSchematicRenderer(callbacks, {
+      createApplication: () => app,
+    });
+    await renderer.init(createFakeHostElement(800, 600));
+
+    const box: PlacedComponent = {
+      id: asComponentId(77),
+      typeId: 'anno_box',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'Stage',
+      params: { width: 8, height: 6, lineStyle: 'dashed' },
+    };
+
+    renderer.syncState(
+      makeState({
+        components: [box],
+        selectedComponentIds: [box.id],
+      }),
+    );
+
+    // SE corner handle world = ((2+8)*24 + 6, (2+6)*24 + 6) = (246, 198)
+    const cam = renderer.getCamera();
+    const seScreenX = cam.panX + 246 * cam.zoom;
+    const seScreenY = cam.panY + 198 * cam.zoom;
+
+    for (const cb of canvasListeners.get('pointermove') ?? []) {
+      cb({ pointerId: 1, button: 0, clientX: seScreenX, clientY: seScreenY, detail: 1 });
+    }
+    expect(canvas.style.cursor).toBe('nwse-resize');
+
+    for (const cb of canvasListeners.get('pointerdown') ?? []) {
+      cb({ pointerId: 1, button: 0, clientX: seScreenX, clientY: seScreenY, detail: 1 });
+    }
+    const dragEndX = seScreenX + 2 * 24 * cam.zoom;
+    const dragEndY = seScreenY + 1 * 24 * cam.zoom;
+    for (const cb of canvasListeners.get('pointermove') ?? []) {
+      cb({ pointerId: 1, button: 0, clientX: dragEndX, clientY: dragEndY, detail: 1 });
+    }
+    for (const cb of canvasListeners.get('pointerup') ?? []) {
+      cb({ pointerId: 1, button: 0, clientX: dragEndX, clientY: dragEndY, detail: 1 });
+    }
+
+    expect(onResizeAnnotationBox).toHaveBeenCalledTimes(1);
+    expect(onResizeAnnotationBox).toHaveBeenCalledWith(box.id, asGridX(2), asGridY(2), 10, 7);
 
     renderer.destroy();
   });

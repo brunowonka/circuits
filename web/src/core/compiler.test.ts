@@ -637,4 +637,113 @@ describe('core netlist compiler & custom IC validation', () => {
       }
     }
   });
+
+  it('strips anno_box and anno_label from root and nested Custom IC netlists with zero simulation effect', () => {
+    // 1) Annotation-only schematic compiles cleanly to an empty netlist
+    const annoOnly = compileSchematic(
+      {
+        components: [
+          comp(1, 'anno_box', 0, 0, 'Group', { width: 10, height: 8, lineStyle: 'dashed' }),
+          comp(2, 'anno_label', 2, 2, 'Note', { fontSize: 'lg' }),
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 1 },
+    );
+    expect(annoOnly.ok).toBe(true);
+    if (!annoOnly.ok) return;
+    expect(annoOnly.netlist).toEqual({
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 0,
+      components: [],
+    });
+    expect(annoOnly.primitiveCount).toBe(0);
+    expect(annoOnly.componentNodes.size).toBe(0);
+
+    // 2) Mixed active circuit + overlapping annotations produces identical nodeCount & primitiveCount
+    const baseSchematic: SchematicDocument = {
+      components: [
+        comp(1, 'io_switch', 0, 0, 'SW', { defaultState: 1 }), // out (2, 1)
+        comp(2, 'gate_not', 4, 0), // in (4, 1), out (6, 1)
+        comp(3, 'io_led', 8, 0, 'LED'), // in (8, 1)
+      ],
+      wires: [wire('w1', 2, 1, 4, 1), wire('w2', 6, 1, 8, 1)],
+    };
+    const baseCompiled = compileSchematic(baseSchematic, { netlistGeneration: 1 });
+    expect(baseCompiled.ok).toBe(true);
+    if (!baseCompiled.ok) return;
+
+    const annotatedSchematic: SchematicDocument = {
+      components: [
+        ...baseSchematic.components,
+        comp(10, 'anno_box', 0, 0, 'Stage 1', { width: 12, height: 6, lineStyle: 'solid' }),
+        comp(11, 'anno_label', 2, 1, 'Overlapping Pin/Wire', { fontSize: 'sm' }),
+      ],
+      wires: baseSchematic.wires,
+    };
+    const annotatedCompiled = compileSchematic(annotatedSchematic, { netlistGeneration: 1 });
+    expect(annotatedCompiled.ok).toBe(true);
+    if (!annotatedCompiled.ok) return;
+
+    expect(annotatedCompiled.primitiveCount).toBe(baseCompiled.primitiveCount);
+    expect(annotatedCompiled.netlist.nodeCount).toBe(baseCompiled.netlist.nodeCount);
+    expect(annotatedCompiled.netlist.components).toEqual(baseCompiled.netlist.components);
+    expect(annotatedCompiled.componentNodes.get(asComponentId(10))).toBeUndefined();
+    expect(annotatedCompiled.componentNodes.get(asComponentId(11))).toBeUndefined();
+
+    // 3) Annotations inside a Custom IC are ignored by extractSortedPorts, validateCustomIcForPackaging, and flattening
+    const icSchematic: SchematicDocument = {
+      components: [
+        comp(1, 'port_input', 0, 0, 'in0'), // out (2, 1)
+        comp(2, 'gate_not', 4, 0), // in (4, 1), out (6, 1)
+        comp(3, 'port_output', 8, 0, 'out0'), // in (8, 1)
+        comp(4, 'anno_box', 0, 0, '', { width: 10, height: 5, lineStyle: 'dashed' }),
+        comp(5, 'anno_label', 3, 2, '', { fontSize: 'md' }),
+      ],
+      wires: [wire('wi1', 2, 1, 4, 1), wire('wi2', 6, 1, 8, 1)],
+    };
+    const extracted = extractSortedPorts(icSchematic);
+    expect(extracted.diagnostics).toEqual([]);
+    expect(extracted.inputs.map((p) => p.name)).toEqual(['in0']);
+    expect(extracted.outputs.map((p) => p.name)).toEqual(['out0']);
+
+    const pkgCheck = validateCustomIcForPackaging(icSchematic, 'custom_inv_annotated');
+    expect(pkgCheck.ok).toBe(true);
+
+    const icDef: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-anno'),
+      typeId: 'custom_inv_annotated',
+      name: 'Inv Annotated',
+      inputs: pkgCheck.inputs,
+      outputs: pkgCheck.outputs,
+      schematic: icSchematic,
+      updatedAt: '2026-11-25T00:00:00Z',
+    };
+    const flatWithIc = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0), // out (2, 1)
+          comp(2, 'custom_inv_annotated', 2, 0), // in0 (2, 1), out0 (6, 1)
+          comp(3, 'io_led', 6, 0), // in (6, 1)
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 1, customIcs: createCustomIcRegistry([icDef]) },
+    );
+    expect(flatWithIc.ok).toBe(true);
+    if (!flatWithIc.ok) return;
+    expect(flatWithIc.primitiveCount).toBe(3);
+    expect(flatWithIc.netlist.components.map((c) => c.typeId)).toEqual([
+      'io_switch',
+      'gate_not',
+      'io_led',
+    ]);
+    const swOut = flatWithIc.componentNodes.get(asComponentId(1))?.out;
+    const ledIn = flatWithIc.componentNodes.get(asComponentId(3))?.in;
+    expect(swOut).toBeDefined();
+    expect(ledIn).toBeDefined();
+    expect(swOut).not.toBe(ledIn);
+    expect(flatWithIc.netlist.nodeCount).toBe(2);
+  });
 });

@@ -15,6 +15,8 @@ import {
   getComponentPinWorldPositions,
 } from '../core';
 import {
+  getAnnotationBoxHeaderRect,
+  getAnnotationResizeHandles,
   getComponentLabelAnchor,
   getComponentWorldBounds,
   getInnerActuatorBounds,
@@ -296,5 +298,254 @@ describe('hitTest.ts', () => {
       const wellHit = hitTestCanvasPoint(24 + wx, 48 + wy, schematic, 1.0);
       expect(wellHit?.kind).toBe('component');
     }
+  });
+
+  it('computes dynamic bounds for anno_box and anno_label including clamping and text scaling', () => {
+    const customBox: PlacedComponent = {
+      id: asComponentId(100),
+      typeId: 'anno_box',
+      x: asGridX(2),
+      y: asGridY(3),
+      rotation: 0,
+      label: 'Stage',
+      params: { width: 20, height: 12, lineStyle: 'dashed' },
+    };
+    expect(getComponentWorldBounds(customBox)).toEqual({
+      minX: 2 * UNIT_PX,
+      minY: 3 * UNIT_PX,
+      maxX: 22 * UNIT_PX,
+      maxY: 15 * UNIT_PX,
+    });
+
+    const clampedLowBox: PlacedComponent = {
+      ...customBox,
+      params: { width: 1, height: 0 },
+    };
+    expect(getComponentWorldBounds(clampedLowBox)).toEqual({
+      minX: 2 * UNIT_PX,
+      minY: 3 * UNIT_PX,
+      maxX: 4 * UNIT_PX,
+      maxY: 5 * UNIT_PX,
+    });
+
+    const clampedHighBox: PlacedComponent = {
+      ...customBox,
+      params: { width: 150, height: 200 },
+    };
+    expect(getComponentWorldBounds(clampedHighBox)).toEqual({
+      minX: 2 * UNIT_PX,
+      minY: 3 * UNIT_PX,
+      maxX: 102 * UNIT_PX,
+      maxY: 103 * UNIT_PX,
+    });
+
+    const emptyLabel: PlacedComponent = {
+      id: asComponentId(101),
+      typeId: 'anno_label',
+      x: asGridX(5),
+      y: asGridY(6),
+      rotation: 0,
+      label: '   ',
+      params: { fontSize: 'md' },
+    };
+    expect(getComponentWorldBounds(emptyLabel)).toEqual({
+      minX: 5 * UNIT_PX,
+      minY: 6 * UNIT_PX,
+      maxX: 7 * UNIT_PX,
+      maxY: 7 * UNIT_PX,
+    });
+
+    const smLabel: PlacedComponent = {
+      ...emptyLabel,
+      label: 'Clock Generator Output Stage',
+      params: { fontSize: 'sm' },
+    };
+    const lgLabel: PlacedComponent = {
+      ...smLabel,
+      params: { fontSize: 'lg' },
+    };
+    const smBounds = getComponentWorldBounds(smLabel);
+    const lgBounds = getComponentWorldBounds(lgLabel);
+    expect(smBounds.maxX - smBounds.minX).toBeGreaterThan(2 * UNIT_PX);
+    expect(lgBounds.maxX - lgBounds.minX).toBeGreaterThan(smBounds.maxX - smBounds.minX);
+    expect(lgBounds.maxY - lgBounds.minY).toBe(UNIT_PX);
+  });
+
+  it('enforces hollow-interior anno_box hit-testing, resize handles, and 0..6 priority order', () => {
+    const box: PlacedComponent = {
+      id: asComponentId(1),
+      typeId: 'anno_box',
+      x: asGridX(1),
+      y: asGridY(1),
+      rotation: 0,
+      label: 'ALU Stage',
+      params: { width: 10, height: 8, lineStyle: 'dashed' },
+    }; // [24..264, 24..216]
+    const btn = makeComp(2, 'io_button', 3, 3); // [72..120, 72..120], actuator (94, 96), out pin (120, 96)
+    const wire = makeWire('w1', 5, 4, 9, 4); // y=96, x=120..216
+    const flLabel: PlacedComponent = {
+      id: asComponentId(3),
+      typeId: 'anno_label',
+      x: asGridX(6),
+      y: asGridY(6),
+      rotation: 0,
+      label: 'Bus Note',
+      params: { fontSize: 'md' },
+    }; // [144..~, 144..168]
+    const schematic: SchematicDocument = {
+      components: [box, btn, flLabel],
+      wires: [wire],
+    };
+
+    // Interior empty click misses anno_box completely
+    expect(hitTestCanvasPoint(200, 190, schematic, 1.0)).toBeNull();
+
+    // Enclosed non-annotation parts & wires inside box win over hollow interior
+    expect(hitTestCanvasPoint(94, 96, schematic, 1.0)?.kind).toBe('inner-actuator');
+    expect(hitTestCanvasPoint(120, 96, schematic, 1.0)?.kind).toBe('pin');
+    expect(hitTestCanvasPoint(74, 74, schematic, 1.0)).toMatchObject({
+      kind: 'component',
+      component: btn,
+    });
+    expect(hitTestCanvasPoint(168, 96, schematic, 1.0)?.kind).toBe('wire');
+
+    // Priority 5: anno_label over anno_box
+    expect(hitTestCanvasPoint(160, 156, schematic, 1.0)).toMatchObject({
+      kind: 'component',
+      component: flLabel,
+    });
+
+    // Priority 6: all 4 border edges (±hitTol at 1.0 and 0.25 zoom) & top-left header rect hit anno_box
+    expect(hitTestCanvasPoint(140, 26, schematic, 1.0)).toMatchObject({
+      kind: 'component',
+      component: box,
+    }); // top
+    expect(hitTestCanvasPoint(262, 120, schematic, 1.0)).toMatchObject({
+      kind: 'component',
+      component: box,
+    }); // right
+    expect(hitTestCanvasPoint(140, 214, schematic, 1.0)).toMatchObject({
+      kind: 'component',
+      component: box,
+    }); // bottom
+    expect(hitTestCanvasPoint(26, 120, schematic, 1.0)).toMatchObject({
+      kind: 'component',
+      component: box,
+    }); // left
+    expect(hitTestCanvasPoint(264 + 18, 120, schematic, 0.25)).toMatchObject({
+      kind: 'component',
+      component: box,
+    }); // low-zoom tolerance
+
+    const headerRect = getAnnotationBoxHeaderRect(box);
+    expect(headerRect).not.toBeNull();
+    if (headerRect !== null) {
+      expect(
+        hitTestCanvasPoint(
+          (headerRect.minX + headerRect.maxX) / 2,
+          (headerRect.minY + headerRect.maxY) / 2,
+          schematic,
+          1.0,
+        ),
+      ).toMatchObject({ kind: 'component', component: box });
+    }
+
+    // Empty-label box has no header rect
+    const emptyBox: PlacedComponent = { ...box, label: '' };
+    expect(getAnnotationBoxHeaderRect(emptyBox)).toBeNull();
+    expect(hitTestCanvasPoint(45, 36, { components: [emptyBox], wires: [] }, 1.0)).toBeNull();
+
+    // Priority 0: resize-handle active ONLY when single anno_box selected & !readOnly
+    const handles = getAnnotationResizeHandles(box);
+    expect(handles).toHaveLength(4);
+    const se = handles.find((h) => h.corner === 'se');
+    expect(se).toBeDefined();
+    if (se !== undefined) {
+      // Unselected -> no resize-handle
+      expect(hitTestCanvasPoint(se.x, se.y, schematic, 1.0)?.kind).not.toBe('resize-handle');
+      // Multi-select -> no resize-handle
+      expect(
+        hitTestCanvasPoint(se.x, se.y, schematic, 1.0, undefined, {
+          selectedComponentIds: [box.id, btn.id],
+        })?.kind,
+      ).not.toBe('resize-handle');
+      // Read-only -> no resize-handle
+      expect(
+        hitTestCanvasPoint(se.x, se.y, schematic, 1.0, undefined, {
+          selectedComponentIds: [box.id],
+          readOnly: true,
+        })?.kind,
+      ).not.toBe('resize-handle');
+      // Single selected & editable -> resize-handle wins
+      expect(
+        hitTestCanvasPoint(se.x, se.y, schematic, 1.0, undefined, {
+          selectedComponentIds: [box.id],
+          readOnly: false,
+        }),
+      ).toMatchObject({
+        kind: 'resize-handle',
+        component: box,
+        corner: 'se',
+      });
+    }
+  });
+
+  it('implements hollow-interior marqueeSelect for anno_box while selecting enclosed parts, wires, and border/header intersections', () => {
+    const box: PlacedComponent = {
+      id: asComponentId(10),
+      typeId: 'anno_box',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'Group',
+      params: { width: 12, height: 10, lineStyle: 'solid' },
+    }; // [48..336, 48..288]
+    const insideGate = makeComp(11, 'gate_not', 6, 5); // [144..192, 120..168]
+    const insideWire = makeWire('w_in', 8, 6, 11, 6); // [192..264, 144]
+    const schematic: SchematicDocument = {
+      components: [box, insideGate],
+      wires: [insideWire],
+    };
+
+    // Marquee strictly inside hollow interior selects gate & wire, NOT anno_box
+    const interior = marqueeSelect({ minX: 120, minY: 100, maxX: 280, maxY: 220 }, schematic);
+    expect(interior.componentIds).toEqual([insideGate.id]);
+    expect(interior.wireIds).toEqual([insideWire.id]);
+
+    // Marquee crossing each of the 4 border edges selects anno_box
+    expect(
+      marqueeSelect({ minX: 180, minY: 40, maxX: 200, maxY: 56 }, schematic).componentIds,
+    ).toContain(box.id); // top
+    expect(
+      marqueeSelect({ minX: 330, minY: 120, maxX: 345, maxY: 140 }, schematic).componentIds,
+    ).toContain(box.id); // right
+    expect(
+      marqueeSelect({ minX: 180, minY: 280, maxX: 200, maxY: 300 }, schematic).componentIds,
+    ).toContain(box.id); // bottom
+    expect(
+      marqueeSelect({ minX: 40, minY: 120, maxX: 56, maxY: 140 }, schematic).componentIds,
+    ).toContain(box.id); // left
+
+    // Marquee intersecting header label rect selects anno_box
+    const headerRect = getAnnotationBoxHeaderRect(box);
+    expect(headerRect).not.toBeNull();
+    if (headerRect !== null) {
+      expect(
+        marqueeSelect(
+          {
+            minX: headerRect.minX + 2,
+            minY: headerRect.minY + 2,
+            maxX: headerRect.maxX - 2,
+            maxY: headerRect.maxY - 2,
+          },
+          schematic,
+        ).componentIds,
+      ).toContain(box.id);
+    }
+
+    // Marquee fully enclosing anno_box selects anno_box
+    expect(
+      marqueeSelect({ minX: 0, minY: 0, maxX: 400, maxY: 400 }, schematic).componentIds,
+    ).toContain(box.id);
   });
 });

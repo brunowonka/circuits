@@ -442,4 +442,344 @@ describe('MockSimEngine validation, truth tables, clocks & hot-reload', () => {
     engine.reset([asComponentId(10)], 4, 1);
     expect(engine.getNodeState(asNodeId(0))).toBe(0); // reconciled to physical release!
   });
+
+  it('synchronizes un-migrated io_clock instances to global Tick(0) phase with bigint precision', () => {
+    const engine = new MockSimEngine();
+
+    // 1. Odd/even half-cycle synchronization & exact T % H === 0 boundary & H = 1
+    const baseNet: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 5,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+          params: { halfPeriodTicks: 10 },
+        },
+      ],
+    };
+    engine.loadNetlist(JSON.stringify(baseNet), 'coldReset');
+    expect(engine.getNodeState(asNodeId(0))).toBe(0);
+
+    // Advance to T = 10 (exact boundary T % H === 0n, halfCycles = 1n -> High, rem = 10n)
+    expect(engine.advanceTicks(10n)).toBe(10n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(1);
+    const boundaryHighNet: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 2,
+      nodeCount: 5,
+      components: [
+        ...baseNet.components,
+        {
+          id: asComponentId(2),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(1)] }],
+          params: { halfPeriodTicks: 10 },
+        },
+      ],
+    };
+    engine.loadNetlist(JSON.stringify(boundaryHighNet), 'preserveState');
+    expect(engine.getNodeState(asNodeId(1))).toBe(1);
+
+    // Advance to T = 15 (odd half-cycle, rem = 5n -> High) and add clock #3 (H=10)
+    expect(engine.advanceTicks(5n)).toBe(15n);
+    const oddHalfNet: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 3,
+      nodeCount: 5,
+      components: [
+        ...boundaryHighNet.components,
+        {
+          id: asComponentId(3),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(2)] }],
+          params: { halfPeriodTicks: 10 },
+        },
+      ],
+    };
+    engine.loadNetlist(JSON.stringify(oddHalfNet), 'preserveState');
+    expect(engine.getNodeState(asNodeId(2))).toBe(1);
+
+    // T = 20: all three clocks toggle High -> Low simultaneously; test boundary T % H === 0n (even)
+    expect(engine.advanceTicks(5n)).toBe(20n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(0);
+    expect(engine.getNodeState(asNodeId(1))).toBe(0);
+    expect(engine.getNodeState(asNodeId(2))).toBe(0);
+
+    // At T = 25 (even half-cycle -> Low), add clock #4 (H=10) and clock #5 (H=1 -> High at odd T=25)
+    expect(engine.advanceTicks(5n)).toBe(25n);
+    const evenAndH1Net: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 4,
+      nodeCount: 5,
+      components: [
+        ...oddHalfNet.components,
+        {
+          id: asComponentId(4),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(3)] }],
+          params: { halfPeriodTicks: 10 },
+        },
+        {
+          id: asComponentId(5),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(4)] }],
+          params: { halfPeriodTicks: 1 },
+        },
+      ],
+    };
+    engine.loadNetlist(JSON.stringify(evenAndH1Net), 'preserveState');
+    expect(engine.getNodeState(asNodeId(3))).toBe(0);
+    expect(engine.getNodeState(asNodeId(4))).toBe(1);
+
+    // T = 26: H=1 toggles 1->0; T = 30: all H=10 clocks rise 0->1 simultaneously
+    expect(engine.stepSingleTick()).toBe(26n);
+    expect(engine.getNodeState(asNodeId(4))).toBe(0);
+    expect(engine.advanceTicks(4n)).toBe(30n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(1);
+    expect(engine.getNodeState(asNodeId(1))).toBe(1);
+    expect(engine.getNodeState(asNodeId(2))).toBe(1);
+    expect(engine.getNodeState(asNodeId(3))).toBe(1);
+
+    // 2. Type-swap (io_switch -> io_clock) and delete + undo-restore same ComponentId
+    const preSwapNet: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 5,
+      nodeCount: 3,
+      components: [
+        {
+          id: asComponentId(20),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+          params: { defaultState: 1 },
+        },
+        {
+          id: asComponentId(21),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(1)] }],
+          params: { halfPeriodTicks: 10 },
+        },
+      ],
+    };
+    engine.loadNetlist(JSON.stringify(preSwapNet), 'coldReset');
+    expect(engine.advanceTicks(14n)).toBe(14n);
+    // Delete id=21 at T=14
+    engine.loadNetlist(
+      JSON.stringify({
+        schemaVersion: 1,
+        netlistGeneration: 6,
+        nodeCount: 3,
+        components: [preSwapNet.components[0]],
+      }),
+      'preserveState',
+    );
+    // Advance to T=35 (35/10 = 3 -> High, rem = 5) and type-swap id=20 + undo-restore id=21
+    expect(engine.advanceTicks(21n)).toBe(35n);
+    const swapRestoreNet: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 7,
+      nodeCount: 3,
+      components: [
+        {
+          id: asComponentId(20),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+          params: { halfPeriodTicks: 10 },
+        },
+        {
+          id: asComponentId(21),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(1)] }],
+          params: { halfPeriodTicks: 10 },
+        },
+      ],
+    };
+    engine.loadNetlist(JSON.stringify(swapRestoreNet), 'preserveState');
+    expect(engine.getNodeState(asNodeId(0))).toBe(1);
+    expect(engine.getNodeState(asNodeId(1))).toBe(1);
+    const edgeAfterRestore = engine.stepClockEdge();
+    expect(edgeAfterRestore.stepOutcome).toBe('clock_edge_reached');
+    expect(edgeAfterRestore.ticksAdvanced).toBe(5n);
+    expect(engine.getCurrentTick()).toBe(40n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(0);
+    expect(engine.getNodeState(asNodeId(1))).toBe(0);
+
+    // 3. Downstream propagation when newly created clock starts High (gate_not, gate_and, ff_d, stepClockEdge safety)
+    engine.loadNetlist(
+      JSON.stringify({ schemaVersion: 1, netlistGeneration: 8, nodeCount: 6, components: [] }),
+      'coldReset',
+    );
+    expect(engine.advanceTicks(15n)).toBe(15n);
+    const propNet: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 9,
+      nodeCount: 6,
+      components: [
+        {
+          id: asComponentId(30),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+          params: { halfPeriodTicks: 10 },
+        },
+        {
+          id: asComponentId(31),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(1)] }],
+          params: { defaultState: 1 },
+        },
+        {
+          id: asComponentId(32),
+          typeId: 'gate_not',
+          inputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(2)] }],
+          params: {},
+        },
+        {
+          id: asComponentId(33),
+          typeId: 'gate_and',
+          inputs: [
+            { bitWidth: 1, nodes: [asNodeId(0)] },
+            { bitWidth: 1, nodes: [asNodeId(1)] },
+          ],
+          outputs: [{ bitWidth: 1, nodes: [asNodeId(3)] }],
+          params: {},
+        },
+        {
+          id: asComponentId(34),
+          typeId: 'ff_d',
+          inputs: [
+            { bitWidth: 1, nodes: [asNodeId(1)] },
+            { bitWidth: 1, nodes: [asNodeId(0)] },
+          ],
+          outputs: [
+            { bitWidth: 1, nodes: [asNodeId(4)] },
+            { bitWidth: 1, nodes: [asNodeId(5)] },
+          ],
+          params: {},
+        },
+      ],
+    };
+    engine.loadNetlist(JSON.stringify(propNet), 'preserveState');
+    expect(engine.getNodeState(asNodeId(0))).toBe(1);
+    expect(engine.hasPendingGateChange()).toBe(true);
+    // stepClockEdge must execute pending gate/FF updates before hitting edge at T=20
+    const propEdge = engine.stepClockEdge(100);
+    expect(propEdge.stepOutcome).toBe('clock_edge_reached');
+    expect(propEdge.ticksAdvanced).toBe(5n);
+    expect(engine.getCurrentTick()).toBe(20n);
+    expect(engine.getNodeState(asNodeId(3))).toBe(1); // gate_and propagated High clock
+    expect(engine.getNodeState(asNodeId(4))).toBe(1); // ff_d captured D=1 on initial High
+
+    // 4. Surviving halfPeriodTicks edit clamping vs new clock sync & reset()
+    engine.loadNetlist(
+      JSON.stringify({
+        schemaVersion: 1,
+        netlistGeneration: 10,
+        nodeCount: 2,
+        components: [
+          {
+            id: asComponentId(40),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+            params: { halfPeriodTicks: 20 },
+          },
+        ],
+      }),
+      'coldReset',
+    );
+    expect(engine.advanceTicks(5n)).toBe(5n);
+    // Shorten surviving id=40 (20->8: keeps Low, clamps rem=15->8 -> edge at T=13) & add new id=41 (H=8 -> rem=3 -> edge at T=8)
+    engine.loadNetlist(
+      JSON.stringify({
+        schemaVersion: 1,
+        netlistGeneration: 11,
+        nodeCount: 2,
+        components: [
+          {
+            id: asComponentId(40),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+            params: { halfPeriodTicks: 8 },
+          },
+          {
+            id: asComponentId(41),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [{ bitWidth: 1, nodes: [asNodeId(1)] }],
+            params: { halfPeriodTicks: 8 },
+          },
+        ],
+      }),
+      'preserveState',
+    );
+    expect(engine.advanceTicks(3n)).toBe(8n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(0);
+    expect(engine.getNodeState(asNodeId(1))).toBe(1);
+    expect(engine.advanceTicks(5n)).toBe(13n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(1);
+
+    engine.reset([]);
+    expect(engine.getCurrentTick()).toBe(0n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(0);
+    expect(engine.getNodeState(asNodeId(1))).toBe(0);
+
+    // 5. Large bigint tick (> Number.MAX_SAFE_INTEGER) exact alignment without IEEE-754 precision loss
+    // 9_007_199_254_741_003n = 2^53 + 11:
+    // For H=10: halfCycles = 900_719_925_474_100n (even -> Low), rem = 10n - 3n = 7n -> toggles High after 7 ticks.
+    // For H=7:  9_007_199_254_741_003n / 7n = 1_286_742_750_677_286n (even), rem%7 = 1n -> toggles High after 6 ticks.
+    // For H=3:  9_007_199_254_741_003n / 3n = 3_002_399_751_580_334n (even), rem%3 = 1n; at +1 tick (..004n / 3n = ..334n, rem%3 = 2n); at +2 ticks -> toggles High!
+    // Pick H=11: 9_007_199_254_741_003n = 818_836_295_885_545n * 11n + 8n -> halfCycles odd (High!), rem = 3n!
+    engine.loadNetlist(
+      JSON.stringify({ schemaVersion: 1, netlistGeneration: 12, nodeCount: 2, components: [] }),
+      'coldReset',
+    );
+    const bigTick = 9_007_199_254_741_003n;
+    expect(engine.advanceTicks(bigTick)).toBe(bigTick);
+    engine.loadNetlist(
+      JSON.stringify({
+        schemaVersion: 1,
+        netlistGeneration: 13,
+        nodeCount: 2,
+        components: [
+          {
+            id: asComponentId(50),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [{ bitWidth: 1, nodes: [asNodeId(0)] }],
+            params: { halfPeriodTicks: 10 },
+          },
+          {
+            id: asComponentId(51),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [{ bitWidth: 1, nodes: [asNodeId(1)] }],
+            params: { halfPeriodTicks: 11 },
+          },
+        ],
+      }),
+      'preserveState',
+    );
+    expect(engine.getNodeState(asNodeId(0))).toBe(0);
+    expect(engine.getNodeState(asNodeId(1))).toBe(1);
+    expect(engine.advanceTicks(3n)).toBe(bigTick + 3n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(0);
+    expect(engine.getNodeState(asNodeId(1))).toBe(0); // H=11 toggled at +3
+    expect(engine.advanceTicks(4n)).toBe(bigTick + 7n);
+    expect(engine.getNodeState(asNodeId(0))).toBe(1); // H=10 toggled at +7
+  });
 });

@@ -5,9 +5,11 @@ import {
   type SchematicDocument,
   asGridX,
   asGridY,
-  getComponentDescriptor,
 } from '../core';
+import { type WorldPoint, type WorldRect, getComponentWorldBounds } from './bounds';
 import { RENDERER_ALPHAS, RENDERER_STROKES, UNIT_PX } from './theme';
+
+export type { WorldPoint, WorldRect };
 
 export const MIN_CAMERA_ZOOM = 0.25 as const;
 export const MAX_CAMERA_ZOOM = 4.0 as const;
@@ -21,18 +23,6 @@ export interface CameraState {
   readonly panX: number;
   readonly panY: number;
   readonly zoom: number;
-}
-
-export interface WorldPoint {
-  readonly x: number;
-  readonly y: number;
-}
-
-export interface WorldRect {
-  readonly minX: number;
-  readonly minY: number;
-  readonly maxX: number;
-  readonly maxY: number;
 }
 
 export interface ViewportSize {
@@ -179,17 +169,11 @@ export function computeFitCamera(
   let maxY = Number.NEGATIVE_INFINITY;
 
   for (const comp of schematic.components) {
-    const desc = getComponentDescriptor(comp.typeId, customIcs);
-    const baseW = desc?.gridWidth ?? 2;
-    const baseH = desc?.gridHeight ?? 2;
-    const isRotatedQuarter = comp.rotation === 90 || comp.rotation === 270;
-    const rotW = isRotatedQuarter ? baseH : baseW;
-    const rotH = isRotatedQuarter ? baseW : baseH;
-
-    const cMinX = comp.x * UNIT_PX - FIT_COMPONENT_MARGIN_PX;
-    const cMinY = comp.y * UNIT_PX - FIT_COMPONENT_MARGIN_PX;
-    const cMaxX = (comp.x + rotW) * UNIT_PX + FIT_COMPONENT_MARGIN_PX;
-    const cMaxY = (comp.y + rotH) * UNIT_PX + FIT_COMPONENT_MARGIN_PX;
+    const bounds = getComponentWorldBounds(comp, customIcs);
+    const cMinX = bounds.minX - FIT_COMPONENT_MARGIN_PX;
+    const cMinY = bounds.minY - FIT_COMPONENT_MARGIN_PX;
+    const cMaxX = bounds.maxX + FIT_COMPONENT_MARGIN_PX;
+    const cMaxY = bounds.maxY + FIT_COMPONENT_MARGIN_PX;
 
     if (cMinX < minX) minX = cMinX;
     if (cMinY < minY) minY = cMinY;

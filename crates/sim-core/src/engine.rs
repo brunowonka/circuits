@@ -1396,7 +1396,7 @@ impl SimEngine {
                                     };
                                     (old.current_output, remaining)
                                 } else {
-                                    (LogicLevel::Low, half_period.get())
+                                    sync_clock_to_global_tick(self.current_tick, half_period)
                                 }
                             }
                             Some(
@@ -1406,10 +1406,10 @@ impl SimEngine {
                                 | ComponentRuntimeRef::Input8(_)
                                 | ComponentRuntimeRef::Observer,
                             )
-                            | None => (LogicLevel::Low, half_period.get()),
+                            | None => sync_clock_to_global_tick(self.current_tick, half_period),
                         }
                     } else {
-                        (LogicLevel::Low, half_period.get())
+                        sync_clock_to_global_tick(self.current_tick, half_period)
                     };
                     write_node(&mut next_node_states, output, current_output);
                     let clk_idx = next_clocks.len();
@@ -1499,6 +1499,21 @@ impl SimEngine {
             }
         }
     }
+}
+
+const fn sync_clock_to_global_tick(
+    current_tick: Tick,
+    half_period: HalfPeriodTicks,
+) -> (LogicLevel, u64) {
+    let h = half_period.get();
+    let t = current_tick.0;
+    let current_output = if (t / h) % 2 == 0 {
+        LogicLevel::Low
+    } else {
+        LogicLevel::High
+    };
+    let ticks_until_next_edge = h - (t % h);
+    (current_output, ticks_until_next_edge)
 }
 
 fn restore_gate_output(
@@ -2017,6 +2032,122 @@ mod tests {
         assert_eq!(engine.node_state(NodeId(28)), Some(LogicLevel::Low));
         assert_eq!(engine.node_state(NodeId(29)), Some(LogicLevel::Low));
         assert_eq!(engine.node_state(NodeId(30)), Some(LogicLevel::High));
+        Ok(())
+    }
+
+    #[test]
+    fn sync_clock_to_global_tick_handles_u64_max_boundaries_without_overflow() -> Result<(), String>
+    {
+        use std::num::NonZeroU64;
+
+        let hp1 = HalfPeriodTicks(NonZeroU64::MIN);
+        let hp5 = HalfPeriodTicks(NonZeroU64::new(5).ok_or("non-zero 5")?);
+        let hp_max = HalfPeriodTicks(NonZeroU64::MAX);
+
+        // At Tick(u64::MAX - 3) (even):
+        let t_near_max = Tick(u64::MAX - 3);
+        assert_eq!(
+            sync_clock_to_global_tick(t_near_max, hp1),
+            (LogicLevel::Low, 1)
+        );
+        assert_eq!(
+            sync_clock_to_global_tick(t_near_max, hp5),
+            (LogicLevel::Low, 3)
+        );
+        assert_eq!(
+            sync_clock_to_global_tick(t_near_max, hp_max),
+            (LogicLevel::Low, 3)
+        );
+
+        // At Tick(u64::MAX) (odd, exact multiple of 5 and u64::MAX):
+        let t_max = Tick(u64::MAX);
+        assert_eq!(sync_clock_to_global_tick(t_max, hp1), (LogicLevel::High, 1));
+        assert_eq!(sync_clock_to_global_tick(t_max, hp5), (LogicLevel::High, 5));
+        assert_eq!(
+            sync_clock_to_global_tick(t_max, hp_max),
+            (LogicLevel::High, u64::MAX)
+        );
+
+        // Verify live PreserveState reload at saturated Tick(u64::MAX) and Tick(u64::MAX - 3).
+        let netlist_empty = ValidatedNetlist::try_from(RawNetlist {
+            schema_version: 1,
+            netlist_generation: 1,
+            node_count: 1,
+            components: vec![],
+        })
+        .map_err(|err| err.to_string())?;
+        let netlist_clocks = ValidatedNetlist::try_from(RawNetlist {
+            schema_version: 1,
+            netlist_generation: 2,
+            node_count: 3,
+            components: vec![
+                RawComponent {
+                    id: 1,
+                    type_id: "io_clock".to_string(),
+                    inputs: vec![],
+                    outputs: vec![RawPinBinding {
+                        bit_width: 1,
+                        nodes: vec![0],
+                    }],
+                    params: RawComponentParams {
+                        default_state: None,
+                        half_period_ticks: Some(1),
+                        value: None,
+                    },
+                },
+                RawComponent {
+                    id: 2,
+                    type_id: "io_clock".to_string(),
+                    inputs: vec![],
+                    outputs: vec![RawPinBinding {
+                        bit_width: 1,
+                        nodes: vec![1],
+                    }],
+                    params: RawComponentParams {
+                        default_state: None,
+                        half_period_ticks: Some(5),
+                        value: None,
+                    },
+                },
+                RawComponent {
+                    id: 3,
+                    type_id: "io_clock".to_string(),
+                    inputs: vec![],
+                    outputs: vec![RawPinBinding {
+                        bit_width: 1,
+                        nodes: vec![2],
+                    }],
+                    params: RawComponentParams {
+                        default_state: None,
+                        half_period_ticks: Some(u64::MAX),
+                        value: None,
+                    },
+                },
+            ],
+        })
+        .map_err(|err| err.to_string())?;
+
+        let mut engine = SimEngine::new();
+        engine.load_netlist(netlist_empty.clone(), LoadMode::ColdReset, &[]);
+        engine.current_tick = t_near_max;
+        engine.load_netlist(netlist_clocks.clone(), LoadMode::PreserveState, &[]);
+        assert_eq!(engine.node_state(NodeId(0)), Some(LogicLevel::Low));
+        assert_eq!(engine.node_state(NodeId(1)), Some(LogicLevel::Low));
+        assert_eq!(engine.node_state(NodeId(2)), Some(LogicLevel::Low));
+        assert_eq!(engine.clocks.len(), 3);
+        assert_eq!(engine.clocks[0].ticks_until_next_edge, 1);
+        assert_eq!(engine.clocks[1].ticks_until_next_edge, 3);
+        assert_eq!(engine.clocks[2].ticks_until_next_edge, 3);
+
+        engine.load_netlist(netlist_empty, LoadMode::ColdReset, &[]);
+        engine.current_tick = t_max;
+        engine.load_netlist(netlist_clocks, LoadMode::PreserveState, &[]);
+        assert_eq!(engine.node_state(NodeId(0)), Some(LogicLevel::High));
+        assert_eq!(engine.node_state(NodeId(1)), Some(LogicLevel::High));
+        assert_eq!(engine.node_state(NodeId(2)), Some(LogicLevel::High));
+        assert_eq!(engine.clocks[0].ticks_until_next_edge, 1);
+        assert_eq!(engine.clocks[1].ticks_until_next_edge, 5);
+        assert_eq!(engine.clocks[2].ticks_until_next_edge, u64::MAX);
         Ok(())
     }
 }

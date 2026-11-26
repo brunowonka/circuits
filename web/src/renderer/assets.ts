@@ -1,4 +1,5 @@
 import { BufferImageSource, GraphicsContext, TextStyle, Texture } from 'pixi.js';
+import type { AnnotationFontSize } from '../core';
 import {
   RENDERER_COLORS,
   RENDERER_METRICS,
@@ -111,6 +112,8 @@ export interface RendererAssets {
   readonly icTitleStyle: TextStyle;
   readonly byteReadoutStyle: TextStyle;
   readonly badgeMicroStyle: TextStyle;
+  readonly annoBoxHeaderStyle: TextStyle;
+  readonly annoLabelStyles: Readonly<Record<AnnotationFontSize, TextStyle>>;
 }
 
 function createLedHaloTexture(): Texture {
@@ -698,6 +701,32 @@ export function createRendererAssets(): RendererAssets {
       fontWeight: RENDERER_TYPOGRAPHY.badgeMicroWeight,
       fill: RENDERER_COLORS.white,
     }),
+    annoBoxHeaderStyle: new TextStyle({
+      fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+      fontSize: RENDERER_TYPOGRAPHY.annoBoxHeaderSizePx,
+      fontWeight: RENDERER_TYPOGRAPHY.annoBoxHeaderWeight,
+      fill: RENDERER_COLORS.white,
+    }),
+    annoLabelStyles: {
+      sm: new TextStyle({
+        fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+        fontSize: RENDERER_TYPOGRAPHY.annoLabelSizes.sm,
+        fontWeight: '600',
+        fill: RENDERER_COLORS.white,
+      }),
+      md: new TextStyle({
+        fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+        fontSize: RENDERER_TYPOGRAPHY.annoLabelSizes.md,
+        fontWeight: '600',
+        fill: RENDERER_COLORS.white,
+      }),
+      lg: new TextStyle({
+        fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+        fontSize: RENDERER_TYPOGRAPHY.annoLabelSizes.lg,
+        fontWeight: '700',
+        fill: RENDERER_COLORS.white,
+      }),
+    },
   };
 }
 
@@ -800,4 +829,8 @@ export function destroyRendererAssets(assets: RendererAssets): void {
   assets.icTitleStyle.destroy();
   assets.byteReadoutStyle.destroy();
   assets.badgeMicroStyle.destroy();
+  assets.annoBoxHeaderStyle.destroy();
+  assets.annoLabelStyles.sm.destroy();
+  assets.annoLabelStyles.md.destroy();
+  assets.annoLabelStyles.lg.destroy();
 }

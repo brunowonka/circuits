@@ -1,4 +1,6 @@
 import {
+  type AnnotationFontSize,
+  type AnnotationLineStyle,
   type ComponentId,
   type ComponentParams,
   type ComponentTypeId,
@@ -23,6 +25,7 @@ import {
   asWireId,
   createCustomIcRegistry,
   extractSortedPorts,
+  isAnnotationTypeId,
   isBuiltinComponentTypeId,
   isCustomComponentTypeId,
   isLogicLevel,
@@ -39,6 +42,11 @@ import {
 
 const LED_COLORS: ReadonlySet<string> = new Set<LedColor>(['red', 'green', 'yellow', 'blue']);
 const RADICES: ReadonlySet<string> = new Set<DisplayRadix>(['bin', 'dec', 'hex']);
+const ANNOTATION_LINE_STYLES: ReadonlySet<string> = new Set<AnnotationLineStyle>([
+  'dashed',
+  'solid',
+]);
+const ANNOTATION_FONT_SIZES: ReadonlySet<string> = new Set<AnnotationFontSize>(['sm', 'md', 'lg']);
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -54,7 +62,7 @@ function failInvalidData(message: string, cause?: unknown): never {
 
 function parseRotation(raw: unknown, context: string): RotationDeg {
   if (raw === 0 || raw === 90 || raw === 180 || raw === 270) {
-    return raw;
+    return raw === 0 ? 0 : raw;
   }
   failInvalidData(`${context}: invalid rotation ${String(raw)} (expected 0 | 90 | 180 | 270).`);
 }
@@ -62,7 +70,10 @@ function parseRotation(raw: unknown, context: string): RotationDeg {
 function parseComponentTypeId(raw: unknown, context: string): ComponentTypeId {
   if (
     typeof raw === 'string' &&
-    (isBuiltinComponentTypeId(raw) || isPortMarkerTypeId(raw) || isCustomComponentTypeId(raw))
+    (isBuiltinComponentTypeId(raw) ||
+      isPortMarkerTypeId(raw) ||
+      isAnnotationTypeId(raw) ||
+      isCustomComponentTypeId(raw))
   ) {
     return raw;
   }
@@ -81,6 +92,10 @@ function parseComponentParams(raw: unknown, context: string): ComponentParams {
     radix?: DisplayRadix;
     signed?: boolean;
     activeLow?: boolean;
+    width?: number;
+    height?: number;
+    lineStyle?: AnnotationLineStyle;
+    fontSize?: AnnotationFontSize;
   } = {};
 
   if ('defaultState' in raw && raw.defaultState !== undefined) {
@@ -141,6 +156,44 @@ function parseComponentParams(raw: unknown, context: string): ComponentParams {
     clean.activeLow = raw.activeLow;
   }
 
+  if ('width' in raw && raw.width !== undefined) {
+    if (
+      typeof raw.width !== 'number' ||
+      !Number.isSafeInteger(raw.width) ||
+      raw.width < 2 ||
+      raw.width > 100
+    ) {
+      failInvalidData(`${context}: params.width must be an integer in 2..100.`);
+    }
+    clean.width = raw.width;
+  }
+
+  if ('height' in raw && raw.height !== undefined) {
+    if (
+      typeof raw.height !== 'number' ||
+      !Number.isSafeInteger(raw.height) ||
+      raw.height < 2 ||
+      raw.height > 100
+    ) {
+      failInvalidData(`${context}: params.height must be an integer in 2..100.`);
+    }
+    clean.height = raw.height;
+  }
+
+  if ('lineStyle' in raw && raw.lineStyle !== undefined) {
+    if (typeof raw.lineStyle !== 'string' || !ANNOTATION_LINE_STYLES.has(raw.lineStyle)) {
+      failInvalidData(`${context}: params.lineStyle must be dashed | solid.`);
+    }
+    clean.lineStyle = raw.lineStyle as AnnotationLineStyle;
+  }
+
+  if ('fontSize' in raw && raw.fontSize !== undefined) {
+    if (typeof raw.fontSize !== 'string' || !ANNOTATION_FONT_SIZES.has(raw.fontSize)) {
+      failInvalidData(`${context}: params.fontSize must be sm | md | lg.`);
+    }
+    clean.fontSize = raw.fontSize as AnnotationFontSize;
+  }
+
   return clean;
 }
 
@@ -181,6 +234,9 @@ function parsePlacedComponent(
   }
 
   const rotation = parseRotation(raw.rotation, context);
+  if (isAnnotationTypeId(typeId) && rotation !== 0) {
+    failInvalidData(`${context}: annotation "${typeId}" must have rotation 0 (got ${rotation}).`);
+  }
   if (typeof raw.label !== 'string') {
     failInvalidData(`${context}: component label must be a string.`);
   }

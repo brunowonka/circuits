@@ -4,7 +4,7 @@ Central index and phase-by-phase tracker for architectural trade-offs, resolved 
 
 **Companion Documents**:
 - [PLAN.md](../PLAN.md) — Active roadmap, milestones, and execution sequence
-- [STATUS.md](../STATUS.md) — Live requirement implementation checklist (`86` tracked IDs)
+- [STATUS.md](../STATUS.md) — Live requirement implementation checklist (`98` tracked IDs)
 - [ARCHITECTURE.md](../ARCHITECTURE.md) | [IPC_PROTOCOL.md](../IPC_PROTOCOL.md) | [REQUIREMENTS.md](../REQUIREMENTS.md) | [COMPONENTS.md](../COMPONENTS.md) | [CODE_STYLE.md](../CODE_STYLE.md)
 
 ---
@@ -20,6 +20,7 @@ Decision logs are monotonically numbered (`001`, `002`, `003`, …) in chronolog
 | `003` | [003: Viewport `<PixiCanvas>` Swap, UI Integration & Verification Tooling](./003-viewport-ui-integration.md) | `2026-11-23` | Phase 3 | Documents the `512 MB` `NODE_OPTIONS` heap bump (superseding `002 §4`), `<PixiCanvas>` swap with temporary `CanvasPlaceholderList.svelte` retention until M4 E2E cleanup, and single-`rAF` sync gating / Mode A2 peek isolation. |
 | `004` | [004: Rust/Wasm Simulation Engine, FFI Surface & Worker Startup](./004-simulation-engine.md) | `2026-11-24` | Phase 4 | Reconciles `WasmSimEngine` FFI (`IPC_PROTOCOL.md §7.1–7.2`), transactional error/atomicity contracts, 4-phase unit-delay + `clear_idle_queue()` `sim-core` semantics, dual sync-Node/async-Browser Wasm startup (`BUG-1`/`BUG-2`), `scripts/check.sh` Wasm build gate, and high-MHz+ UI telemetry/notice refinements. |
 | `005` | [005: Component Library Expansion (COMP-011–COMP-021)](./005-component-library-expansion.md) | `2026-11-25` | Phase 5 | Reconciles discrete `bitWidth: 1` LSB-first pins, 7 `PaletteCategory` groups, canonical `COMP-011`–`COMP-021` pinouts/footprints/behaviors, `InputKind::ByteSet = 3` SPSC widening, multi-output `EvalUnitRuntime`, `clear_idle_queue()` `prev_clk` guard, `PreserveState` migration, and PixiJS v8 rendering contracts. |
+| `006` | [006: Clock Synchronization & Visual Organizational Components](./006-clock-sync-and-visual-annotations.md) | `2026-11-25` | Phase 6 | Reconciles global `Tick(0)` phase synchronization (`(T / H) % 2`, `H - (T % H)`) for newly inserted/type-swapped `io_clock` instances while preserving `halfPeriodTicks` clamping on surviving clocks, plus zero-simulation `anno_box`/`anno_label` annotations (`REQ-EDIT-009`), back-layering, hollow-interior hit-testing, 4-corner resize, and contextual Inspector/storage contracts. |
 
 ---
 
@@ -55,6 +56,10 @@ Decision logs are monotonically numbered (`001`, `002`, `003`, …) in chronolog
 - **Discrete 1-Bit Pin Architecture, West/East Layout & 7 Palette Categories** ([005 §1](./005-component-library-expansion.md#1-pin-architecture-palette-organization--layout-invariants)): Preserved `bitWidth: 1` LSB-first (`localY = 1..8`) pins under `schemaVersion: 1`, strict West-input / East-output edges compatible with `getComponentLabelAnchor()`, and 7 ordered `PaletteCategory` groups (`Logic Gates`, `Sequential`, `Arithmetic`, `Inputs & Sources`, `Indicators & Displays`, `Subcircuit Ports`, `Custom ICs`).
 - **Canonical `COMP-011`–`COMP-021` Specifications & Visual Contracts** ([005 §2](./005-component-library-expansion.md#2-canonical-component-roster--behavioral-decisions-comp-011comp-021)): Locked `ff_d`, `ff_sr` (`S=1,R=1` hold), `ff_jk`, `ff_t` (`Tick 0 -> 1` `q_bar = 1`), `seq_latch_8` (`4×11`), `seq_counter_8` (`4×9`, async active-high `rst`), `arith_adder_8` (`5×20`), `io_input_8` (`value?: 0..255`, visual `radix`, `▲`/`▼` mod-256 wrap), `io_7seg` (`color`, `activeLow`), `io_color_led` (RGB332 + `#1E2430` unlit lens), and `io_scope_8` (`radix`, `signed`, dirty-checked `Pixi.Text` per `ARCH-005`).
 - **SPSC `ByteSet` Widening, Multi-Output `EvalUnitRuntime` & `clear_idle_queue()` Guard** ([005 §3](./005-component-library-expansion.md#3-ipc-spsc-ring--simulation-engine-architecture)): Added `InputKind::ByteSet = 3` with `& 0xff` SPSC slot decoding (`IPC-006`), multi-output `ComponentKind` + unified `EvalUnitRuntime`, `curr_clk != prev_clk` idle-jump guard in `clear_idle_queue()` and `MockSimEngine::hasPendingGateChange()`, `(ComponentId, ComponentKindId)` `PreserveState` rules, and `MockSimEngine` parity.
+
+### Phase 6 — Clock Synchronization & Visual Organizational Components *(Spec Locked — Implementation Pending)*
+- **Global `Tick(0)` Clock Synchronization (`A1–A3`)** ([006 §1](./006-clock-sync-and-visual-annotations.md#1-clock-source-global-tick-synchronization-a1a3-req-sim-007-req-sim-011-comp-009)): Aligned newly created, pasted, duplicated, undo-restored, or type-swapped `io_clock` instances in `PreserveState` to global `Tick(0)` phase (`current_output = ((T / H) % 2) == 1`, `ticks_until_next_edge = H - (T % H)`) with downstream `needs_tick_work` propagation, while preserving surviving-clock `halfPeriodTicks` clamping (`IPC_PROTOCOL.md §3.4.B`).
+- **Visual Organizational Annotations (`B1–B6`, `REQ-EDIT-009`)** ([006 §2](./006-clock-sync-and-visual-annotations.md#2-visual-organizational-components-b1b6-req-edit-009)): Defined non-simulation `anno_box` (`2..100`, `dashed`/`solid`, inside header, `annotationBackLayer` z-order, hollow-interior border/header hit-testing & marquee, 4-corner resize) and `anno_label` (`sm`/`md`/`lg` in `labelLayer`), `'Annotations'` palette category, upright `0°` lock, `schemaVersion: 1` codec rules, compiler stripping (`ARCH-003`), and contextual Inspector panels.
 
 ---
 

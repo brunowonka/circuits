@@ -1051,12 +1051,12 @@ fn ffi_stepping_pokes_preserve_state_and_vram_stubs() -> Result<(), String> {
         return Err("sync_node_states_ptr must be non-null for 4 nodes".to_string());
     }
 
-    // Clocked circuit: step_clock_edge reaches edge (1) and budget exhausted (3) on busy oscillator
+    // Clocked circuit: new io_clock(halfPeriodTicks=50) added at tick=1 syncs to global Tick(0) phase (remaining=49 -> edge at tick=50)
     assert_eq_val(&engine.step_clock_edge(100), &1, "ClockEdgeReached")?;
-    assert_eq_val(&engine.current_tick(), &51, "tick at clock edge")?;
+    assert_eq_val(&engine.current_tick(), &50, "tick at clock edge")?;
     assert_eq_val(
         &engine.advance_ticks(1_000_000),
-        &1_000_051,
+        &1_000_050,
         "O(1) fast-forward",
     )?;
 

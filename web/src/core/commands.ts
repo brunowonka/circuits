@@ -1,4 +1,4 @@
-import { getComponentPinWorldPositions } from './catalog';
+import { getComponentPinWorldPositions, getDefaultLabel, getDefaultParams } from './catalog';
 import {
   type ComponentId,
   type ComponentIdAllocator,
@@ -12,6 +12,8 @@ import {
 import { type GridPoint, planWireSplitCommit } from './routing';
 import { computeRubberBandPlan } from './rubberband';
 import {
+  type AnnotationFontSize,
+  type AnnotationLineStyle,
   type ComponentParams,
   type ComponentTypeId,
   type CustomIcRegistry,
@@ -23,6 +25,7 @@ import {
   type SchematicDocument,
   type SubcircuitDefinition,
   type WireSegment,
+  isAnnotationTypeId,
   rotateRotationDeg,
 } from './schematic';
 
@@ -74,14 +77,19 @@ export function createPlaceComponentCommand(
   allocator: ComponentIdAllocator,
   input: PlaceComponentInput,
 ): PlaceComponentCommand {
+  const isAnnotation = isAnnotationTypeId(input.typeId);
   const component: PlacedComponent = {
     id: allocator.allocate(),
     typeId: input.typeId,
     x: input.x,
     y: input.y,
-    rotation: input.rotation ?? 0,
-    label: input.label ?? '',
-    params: input.params ? { ...input.params } : {},
+    rotation: isAnnotation ? 0 : (input.rotation ?? 0),
+    label: input.label ?? getDefaultLabel(input.typeId),
+    params: input.params
+      ? mergeComponentParams({}, input.params)
+      : isAnnotation
+        ? getDefaultParams(input.typeId)
+        : {},
   };
   return new PlaceComponentCommand(component);
 }
@@ -162,7 +170,7 @@ export class RotateComponentsCommand implements SchematicCommand {
     if (this.previousRotations === null) {
       const snapshot = new Map<ComponentId, RotationDeg>();
       for (const comp of project.schematic.components) {
-        if (this.ids.has(comp.id)) {
+        if (this.ids.has(comp.id) && !isAnnotationTypeId(comp.typeId)) {
           snapshot.set(comp.id, comp.rotation);
         }
       }
@@ -173,7 +181,7 @@ export class RotateComponentsCommand implements SchematicCommand {
       schematic: {
         ...project.schematic,
         components: project.schematic.components.map((comp) =>
-          this.ids.has(comp.id)
+          this.ids.has(comp.id) && !isAnnotationTypeId(comp.typeId)
             ? {
                 ...comp,
                 rotation: rotateRotationDeg(comp.rotation, this.deltaDeg),
@@ -270,7 +278,7 @@ export function createDuplicateComponentsCommand(
         typeId: comp.typeId,
         x: asGridX(comp.x + offsetX),
         y: asGridY(comp.y + offsetY),
-        rotation: comp.rotation,
+        rotation: isAnnotationTypeId(comp.typeId) ? 0 : comp.rotation,
         label: comp.label,
         params: { ...comp.params },
       });
@@ -372,19 +380,25 @@ export class DeleteComponentsCommand implements SchematicCommand {
 }
 
 export interface ComponentPropsPatch {
+  readonly x?: GridX;
+  readonly y?: GridY;
   readonly label?: string;
   readonly rotation?: RotationDeg;
   readonly params?: ComponentParams;
 }
 
 interface PreviousComponentProps {
+  readonly x: GridX;
+  readonly y: GridY;
   readonly label: string;
   readonly rotation: RotationDeg;
   readonly params: ComponentParams;
 }
 
-function mergeComponentParams(base: ComponentParams, patch: ComponentParams): ComponentParams {
-  const combined: Record<string, unknown> = { ...base, ...patch };
+export function mergeComponentParams(
+  base: ComponentParams,
+  patch: ComponentParams,
+): ComponentParams {
   const merged: {
     defaultState?: LogicLevel;
     halfPeriodTicks?: number;
@@ -393,12 +407,49 @@ function mergeComponentParams(base: ComponentParams, patch: ComponentParams): Co
     radix?: DisplayRadix;
     signed?: boolean;
     activeLow?: boolean;
+    width?: number;
+    height?: number;
+    lineStyle?: AnnotationLineStyle;
+    fontSize?: AnnotationFontSize;
   } = {};
-  for (const [key, value] of Object.entries(combined)) {
-    if (value !== undefined) {
-      (merged as Record<string, unknown>)[key] = value;
-    }
-  }
+
+  const defaultState = Object.hasOwn(patch, 'defaultState')
+    ? patch.defaultState
+    : base.defaultState;
+  if (defaultState !== undefined) merged.defaultState = defaultState;
+
+  const halfPeriodTicks = Object.hasOwn(patch, 'halfPeriodTicks')
+    ? patch.halfPeriodTicks
+    : base.halfPeriodTicks;
+  if (halfPeriodTicks !== undefined) merged.halfPeriodTicks = halfPeriodTicks;
+
+  const color = Object.hasOwn(patch, 'color') ? patch.color : base.color;
+  if (color !== undefined) merged.color = color;
+
+  const value = Object.hasOwn(patch, 'value') ? patch.value : base.value;
+  if (value !== undefined) merged.value = value;
+
+  const radix = Object.hasOwn(patch, 'radix') ? patch.radix : base.radix;
+  if (radix !== undefined) merged.radix = radix;
+
+  const signed = Object.hasOwn(patch, 'signed') ? patch.signed : base.signed;
+  if (signed !== undefined) merged.signed = signed;
+
+  const activeLow = Object.hasOwn(patch, 'activeLow') ? patch.activeLow : base.activeLow;
+  if (activeLow !== undefined) merged.activeLow = activeLow;
+
+  const width = Object.hasOwn(patch, 'width') ? patch.width : base.width;
+  if (width !== undefined) merged.width = width;
+
+  const height = Object.hasOwn(patch, 'height') ? patch.height : base.height;
+  if (height !== undefined) merged.height = height;
+
+  const lineStyle = Object.hasOwn(patch, 'lineStyle') ? patch.lineStyle : base.lineStyle;
+  if (lineStyle !== undefined) merged.lineStyle = lineStyle;
+
+  const fontSize = Object.hasOwn(patch, 'fontSize') ? patch.fontSize : base.fontSize;
+  if (fontSize !== undefined) merged.fontSize = fontSize;
+
   return merged;
 }
 
@@ -422,19 +473,29 @@ export class UpdateComponentPropsCommand implements SchematicCommand {
       found = true;
       if (this.previous === null) {
         this.previous = {
+          x: comp.x,
+          y: comp.y,
           label: comp.label,
           rotation: comp.rotation,
           params: { ...comp.params },
         };
       }
+      const nextX = this.patch.x !== undefined ? asGridX(this.patch.x) : comp.x;
+      const nextY = this.patch.y !== undefined ? asGridY(this.patch.y) : comp.y;
       const nextLabel = this.patch.label !== undefined ? this.patch.label : comp.label;
-      const nextRotation = this.patch.rotation !== undefined ? this.patch.rotation : comp.rotation;
+      const nextRotation = isAnnotationTypeId(comp.typeId)
+        ? 0
+        : this.patch.rotation !== undefined
+          ? this.patch.rotation
+          : comp.rotation;
       const nextParams =
         this.patch.params !== undefined
           ? mergeComponentParams(comp.params, this.patch.params)
           : comp.params;
       return {
         ...comp,
+        x: nextX,
+        y: nextY,
         label: nextLabel,
         rotation: nextRotation,
         params: nextParams,
@@ -466,6 +527,8 @@ export class UpdateComponentPropsCommand implements SchematicCommand {
           comp.id === this.componentId
             ? {
                 ...comp,
+                x: prev.x,
+                y: prev.y,
                 label: prev.label,
                 rotation: prev.rotation,
                 params: { ...prev.params },

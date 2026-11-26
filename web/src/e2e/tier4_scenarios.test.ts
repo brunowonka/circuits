@@ -711,6 +711,11 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
       './phase5_t3_combinations.test.ts',
       './phase5_t4_workloads.test.ts',
       './phase5_t5_adversarial.test.ts',
+      './phase6_t1_features.test.ts',
+      './phase6_t2_boundaries.test.ts',
+      './phase6_t3_pairwise.test.ts',
+      './phase6_t4_scenarios.test.ts',
+      './phase6_t5_adversarial.test.ts',
     ]);
     const actualTestFiles = Object.keys(e2eTestSources).sort();
     for (const file of actualTestFiles) {

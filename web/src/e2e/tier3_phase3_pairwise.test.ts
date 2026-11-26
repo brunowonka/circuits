@@ -510,7 +510,7 @@ describe('Phase 3 E2E Tier 3: Pairwise Feature Interactions', () => {
       expect(h.workspace.nodeStates[ledPinNodeBefore]).toBe(1);
 
       const worldContainer = fake.stage.children[1] as Container;
-      const overlayLayer = worldContainer.children[4] as Container;
+      const overlayLayer = worldContainer.children[5] as Container;
       const contentionContainer = overlayLayer.children[0] as Container;
       const linesGfx = contentionContainer.children[0] as Graphics;
       const dotsGfx = contentionContainer.children[1] as Graphics;

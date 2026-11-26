@@ -26,6 +26,7 @@ EXPECTED_UI_IDS = {
     "REQ-EDIT-006",
     "REQ-EDIT-007",
     "REQ-EDIT-008",
+    "REQ-EDIT-009",
     # Rendering & Visual Feedback
     "REQ-REND-001",
     "REQ-REND-002",

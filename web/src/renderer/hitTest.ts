@@ -1,5 +1,4 @@
 import {
-  type ComponentDescriptor,
   type ComponentId,
   type CustomIcRegistry,
   type GridPoint,
@@ -13,48 +12,29 @@ import {
   asGridY,
   getComponentDescriptor,
   getComponentPinWorldPositions,
+  isAnnotationTypeId,
 } from '../core';
-import { type WorldPoint, type WorldRect, clampZoom, rectsIntersect } from './camera';
+import {
+  type WorldPoint,
+  type WorldRect,
+  clampAnnotationBoxDim,
+  estimateAnnotationLabelWidthPx,
+  getAnnotationBoxGridSize,
+  getAnnotationBoxHeaderRect,
+  getComponentWorldBounds,
+  getRotatedFootprint,
+} from './bounds';
+import { clampZoom, getClampedHandleWorldSize, rectsIntersect } from './camera';
 import { RENDERER_METRICS, RENDERER_STROKES, RENDERER_TYPOGRAPHY, UNIT_PX } from './theme';
 
-export function getRotatedFootprint(
-  desc: Pick<ComponentDescriptor, 'gridWidth' | 'gridHeight'>,
-  rotation: RotationDeg,
-): { readonly gridWidth: number; readonly gridHeight: number } {
-  if (rotation === 90 || rotation === 270) {
-    return {
-      gridWidth: desc.gridHeight,
-      gridHeight: desc.gridWidth,
-    };
-  }
-  return {
-    gridWidth: desc.gridWidth,
-    gridHeight: desc.gridHeight,
-  };
-}
-
-export function getComponentWorldBounds(
-  comp: PlacedComponent,
-  customIcs?: CustomIcRegistry,
-  overrideGridPos?: { readonly x: number; readonly y: number },
-): WorldRect {
-  const desc = getComponentDescriptor(comp.typeId, customIcs);
-  const fp = getRotatedFootprint(
-    desc ?? {
-      gridWidth: 2,
-      gridHeight: 2,
-    },
-    comp.rotation,
-  );
-  const gx = overrideGridPos?.x ?? comp.x;
-  const gy = overrideGridPos?.y ?? comp.y;
-  return {
-    minX: gx * UNIT_PX,
-    minY: gy * UNIT_PX,
-    maxX: (gx + fp.gridWidth) * UNIT_PX,
-    maxY: (gy + fp.gridHeight) * UNIT_PX,
-  };
-}
+export {
+  clampAnnotationBoxDim,
+  estimateAnnotationLabelWidthPx,
+  getAnnotationBoxGridSize,
+  getAnnotationBoxHeaderRect,
+  getComponentWorldBounds,
+  getRotatedFootprint,
+};
 
 export function transformLocalPoint(
   localX: number,
@@ -360,7 +340,47 @@ export function segmentIntersectsRect(
   return t0 <= t1;
 }
 
+export type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
+
+export interface AnnotationResizeHandle {
+  readonly corner: ResizeCorner;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface HitTestOptions {
+  readonly selectedComponentIds?: readonly ComponentId[];
+  readonly readOnly?: boolean;
+}
+
+export function getAnnotationResizeHandles(
+  comp: PlacedComponent,
+): readonly AnnotationResizeHandle[] {
+  if (comp.typeId !== 'anno_box') {
+    return [];
+  }
+  const bounds = getComponentWorldBounds(comp);
+  const outset = RENDERER_STROKES.selectionFrameOutsetPx;
+  return [
+    { corner: 'nw', x: bounds.minX - outset, y: bounds.minY - outset },
+    { corner: 'ne', x: bounds.maxX + outset, y: bounds.minY - outset },
+    { corner: 'sw', x: bounds.minX - outset, y: bounds.maxY + outset },
+    { corner: 'se', x: bounds.maxX + outset, y: bounds.maxY + outset },
+  ];
+}
+
+function pointInRect(px: number, py: number, rect: WorldRect): boolean {
+  return px >= rect.minX && px <= rect.maxX && py >= rect.minY && py <= rect.maxY;
+}
+
 export type CanvasHitResult =
+  | {
+      readonly kind: 'resize-handle';
+      readonly component: PlacedComponent;
+      readonly corner: ResizeCorner;
+      readonly worldX: number;
+      readonly worldY: number;
+    }
   | {
       readonly kind: 'inner-actuator';
       readonly component: PlacedComponent;
@@ -394,7 +414,39 @@ export function hitTestCanvasPoint(
   schematic: SchematicDocument,
   zoom: number,
   customIcs?: CustomIcRegistry,
+  options?: HitTestOptions,
 ): CanvasHitResult | null {
+  // 0. Resize handle (single selected anno_box when editable)
+  if (options?.readOnly !== true && options?.selectedComponentIds?.length === 1) {
+    const selectedId = options.selectedComponentIds[0];
+    const selectedComp =
+      selectedId !== undefined ? schematic.components.find((c) => c.id === selectedId) : undefined;
+    if (selectedComp !== undefined && selectedComp.typeId === 'anno_box') {
+      const handleHitRadius = Math.max(
+        getClampedHandleWorldSize(RENDERER_METRICS.selectionCornerSizePx, zoom) / 2 + 3,
+        getWireHitToleranceWorld(zoom),
+      );
+      let bestHandle: AnnotationResizeHandle | null = null;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (const h of getAnnotationResizeHandles(selectedComp)) {
+        const d = Math.hypot(worldX - h.x, worldY - h.y);
+        if (d <= handleHitRadius && d < bestDist) {
+          bestDist = d;
+          bestHandle = h;
+        }
+      }
+      if (bestHandle !== null) {
+        return {
+          kind: 'resize-handle',
+          component: selectedComp,
+          corner: bestHandle.corner,
+          worldX: bestHandle.x,
+          worldY: bestHandle.y,
+        };
+      }
+    }
+  }
+
   // 1. Inner actuator zone (highest priority, top-most first)
   for (let i = schematic.components.length - 1; i >= 0; i--) {
     const comp = schematic.components[i];
@@ -439,17 +491,12 @@ export function hitTestCanvasPoint(
     return bestPin;
   }
 
-  // 3. Component outer body box (top-most first)
+  // 3. Non-annotation component outer body box (top-most first)
   for (let i = schematic.components.length - 1; i >= 0; i--) {
     const comp = schematic.components[i];
-    if (comp === undefined) continue;
+    if (comp === undefined || isAnnotationTypeId(comp.typeId)) continue;
     const bounds = getComponentWorldBounds(comp, customIcs);
-    if (
-      worldX >= bounds.minX &&
-      worldX <= bounds.maxX &&
-      worldY >= bounds.minY &&
-      worldY <= bounds.maxY
-    ) {
+    if (pointInRect(worldX, worldY, bounds)) {
       return {
         kind: 'component',
         component: comp,
@@ -482,7 +529,79 @@ export function hitTestCanvasPoint(
       };
     }
   }
-  return bestWire;
+  if (bestWire !== null) {
+    return bestWire;
+  }
+
+  // 5. Floating annotation label (`anno_label`, top-most first)
+  for (let i = schematic.components.length - 1; i >= 0; i--) {
+    const comp = schematic.components[i];
+    if (comp === undefined || comp.typeId !== 'anno_label') continue;
+    const bounds = getComponentWorldBounds(comp, customIcs);
+    if (pointInRect(worldX, worldY, bounds)) {
+      return {
+        kind: 'component',
+        component: comp,
+        bounds,
+      };
+    }
+  }
+
+  // 6. Organizational box (`anno_box`, hollow interior — border perimeter ±tol OR top-left header rect)
+  for (let i = schematic.components.length - 1; i >= 0; i--) {
+    const comp = schematic.components[i];
+    if (comp === undefined || comp.typeId !== 'anno_box') continue;
+    const bounds = getComponentWorldBounds(comp, customIcs);
+    const headerRect = getAnnotationBoxHeaderRect(comp);
+    if (headerRect !== null && pointInRect(worldX, worldY, headerRect)) {
+      return {
+        kind: 'component',
+        component: comp,
+        bounds,
+      };
+    }
+    const dTop = distanceToSegment(
+      worldX,
+      worldY,
+      bounds.minX,
+      bounds.minY,
+      bounds.maxX,
+      bounds.minY,
+    ).distance;
+    const dRight = distanceToSegment(
+      worldX,
+      worldY,
+      bounds.maxX,
+      bounds.minY,
+      bounds.maxX,
+      bounds.maxY,
+    ).distance;
+    const dBottom = distanceToSegment(
+      worldX,
+      worldY,
+      bounds.maxX,
+      bounds.maxY,
+      bounds.minX,
+      bounds.maxY,
+    ).distance;
+    const dLeft = distanceToSegment(
+      worldX,
+      worldY,
+      bounds.minX,
+      bounds.maxY,
+      bounds.minX,
+      bounds.minY,
+    ).distance;
+    if (Math.min(dTop, dRight, dBottom, dLeft) <= wireTol) {
+      return {
+        kind: 'component',
+        component: comp,
+        bounds,
+      };
+    }
+  }
+
+  return null;
 }
 
 export type WireSnapTarget =
@@ -607,6 +726,19 @@ export function marqueeSelect(
 
   for (const comp of schematic.components) {
     const bounds = getComponentWorldBounds(comp, customIcs);
+    if (comp.typeId === 'anno_box') {
+      const headerRect = getAnnotationBoxHeaderRect(comp);
+      const hitsHeader = headerRect !== null && rectsIntersect(headerRect, norm);
+      const hitsPerimeter =
+        segmentIntersectsRect(bounds.minX, bounds.minY, bounds.maxX, bounds.minY, norm) ||
+        segmentIntersectsRect(bounds.maxX, bounds.minY, bounds.maxX, bounds.maxY, norm) ||
+        segmentIntersectsRect(bounds.maxX, bounds.maxY, bounds.minX, bounds.maxY, norm) ||
+        segmentIntersectsRect(bounds.minX, bounds.maxY, bounds.minX, bounds.minY, norm);
+      if (hitsHeader || hitsPerimeter) {
+        componentIds.push(comp.id);
+      }
+      continue;
+    }
     if (rectsIntersect(bounds, norm)) {
       componentIds.push(comp.id);
     }

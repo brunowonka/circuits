@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ANNOTATION_CATALOG,
   BUILTIN_CATALOG,
   LED_COLOR_TOKENS,
   PORT_MARKER_CATALOG,
   buildCustomIcDescriptor,
   formatByteValue,
+  getAllCatalogDescriptors,
   getComponentDescriptor,
   getComponentPinWorldPositions,
+  getDefaultLabel,
   getDefaultParams,
   normalizeCustomIcTypeId,
   rgb332ToColor,
@@ -327,5 +330,80 @@ describe('core component catalog (COMP-001..COMP-021)', () => {
     expect(rgb332ToColor(0xe0)).toBe(0xff0000);
     expect(rgb332ToColor(0x1c)).toBe(0x00ff00);
     expect(rgb332ToColor(0x03)).toBe(0x0000ff);
+  });
+
+  it('defines ANNOTATION_CATALOG (anno_box, anno_label) with default params/labels and zero pins', () => {
+    expect(BUILTIN_CATALOG).toHaveLength(21);
+    expect(PORT_MARKER_CATALOG).toHaveLength(2);
+    expect(ANNOTATION_CATALOG).toHaveLength(2);
+    expect(getAllCatalogDescriptors()).toHaveLength(25);
+
+    const boxDesc = getComponentDescriptor('anno_box');
+    expect(boxDesc).toMatchObject({
+      typeId: 'anno_box',
+      reqId: 'REQ-EDIT-009',
+      name: 'Box',
+      category: 'Annotations',
+      gridWidth: 8,
+      gridHeight: 6,
+      inputs: [],
+      outputs: [],
+      hasInnerActuator: false,
+      isAnnotation: true,
+      defaultLabel: 'Group',
+      defaultParams: { width: 8, height: 6, lineStyle: 'dashed' },
+    });
+
+    const labelDesc = getComponentDescriptor('anno_label');
+    expect(labelDesc).toMatchObject({
+      typeId: 'anno_label',
+      reqId: 'REQ-EDIT-009',
+      name: 'Label',
+      category: 'Annotations',
+      gridWidth: 4,
+      gridHeight: 1,
+      inputs: [],
+      outputs: [],
+      hasInnerActuator: false,
+      isAnnotation: true,
+      defaultLabel: 'Label',
+      defaultParams: { fontSize: 'md' },
+    });
+
+    const b1 = getDefaultParams('anno_box');
+    const b2 = getDefaultParams('anno_box');
+    expect(b1).toEqual({ width: 8, height: 6, lineStyle: 'dashed' });
+    expect(b1).not.toBe(b2);
+
+    const l1 = getDefaultParams('anno_label');
+    const l2 = getDefaultParams('anno_label');
+    expect(l1).toEqual({ fontSize: 'md' });
+    expect(l1).not.toBe(l2);
+
+    expect(getDefaultLabel('anno_box')).toBe('Group');
+    expect(getDefaultLabel('anno_label')).toBe('Label');
+    expect(getDefaultLabel('gate_not')).toBe('');
+    expect(getDefaultLabel('custom_half_adder')).toBe('');
+
+    for (const typeId of ['anno_box', 'anno_label'] as const) {
+      for (const rotation of [0, 90, 180, 270] as const) {
+        expect(
+          getComponentPinWorldPositions({
+            id: asComponentId(1),
+            typeId,
+            x: asGridX(3),
+            y: asGridY(4),
+            rotation,
+            label: '',
+            params: {},
+          }),
+        ).toEqual([]);
+      }
+    }
+
+    expect(searchCatalog('Annotations').map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
+    expect(searchCatalog('Box').map((d) => d.typeId)).toEqual(['anno_box']);
+    expect(searchCatalog('Label').map((d) => d.typeId)).toEqual(['anno_label']);
+    expect(searchCatalog('REQ-EDIT-009').map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
   });
 });

@@ -347,8 +347,8 @@ describe('Phase 3 E2E Tier 4: Real-World Application Scenarios', () => {
       expect(h.workspace.getLedVisualState(ledGreen).level).toBe(1);
 
       const worldContainer = fake.stage.children[1] as Container;
-      const wireLayer = worldContainer.children[0] as Container;
-      const componentLayer = worldContainer.children[2] as Container;
+      const wireLayer = worldContainer.children[1] as Container;
+      const componentLayer = worldContainer.children[3] as Container;
       const blueLedContainer = componentLayer.children.find(
         (c) => c.x === ledBlue.x * UNIT_PX && c.y === ledBlue.y * UNIT_PX,
       );

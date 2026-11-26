@@ -1,5 +1,7 @@
 import {
   AddWiresCommand,
+  type AnnotationFontSize,
+  type AnnotationLineStyle,
   type CommandHistory,
   CommandHistory as CommandHistoryImpl,
   CommitWireRouteCommand,
@@ -58,6 +60,7 @@ import {
   getComponentPinWorldPositions,
   getDefaultParams,
   getMaxComponentId,
+  isAnnotationTypeId,
   isCustomComponentTypeId,
   isLogicLevel,
   normalizeCustomIcTypeId,
@@ -99,6 +102,8 @@ import {
   type StepClockEdgeResult,
   type TelemetrySnapshot,
 } from '../../worker';
+
+export { parseAnnotationDimension } from './inspectorHelpers';
 
 export type ToolMode = 'select' | 'wire' | 'pan';
 export type ModalKind = 'none' | 'project-manager' | 'package-ic' | 'quota-exceeded';
@@ -793,6 +798,22 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     'blue',
   ]);
   const VALID_DISPLAY_RADICES: ReadonlySet<string> = new Set(['bin', 'dec', 'hex']);
+  const VALID_ANNOTATION_LINE_STYLES: ReadonlySet<string> = new Set<AnnotationLineStyle>([
+    'dashed',
+    'solid',
+  ]);
+  const VALID_ANNOTATION_FONT_SIZES: ReadonlySet<string> = new Set<AnnotationFontSize>([
+    'sm',
+    'md',
+    'lg',
+  ]);
+
+  const hasRotatableSelection = (ids: readonly ComponentId[]): boolean => {
+    const idSet = new Set<ComponentId>(ids);
+    return activeProject.schematic.components.some(
+      (c) => idSet.has(c.id) && !isAnnotationTypeId(c.typeId),
+    );
+  };
 
   const buildComponentSnapshot = (
     schematic: SchematicDocument,
@@ -2050,14 +2071,19 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     rotateComponents(ids, deltaDeg = 90) {
       if (disposed || peekIcStack.length > 0 || ids.length === 0) return;
+      if (!hasRotatableSelection(ids)) return;
       executeCommand(new RotateComponentsCommand(ids, deltaDeg));
     },
 
     rotateSelectedOrGhost(deltaDeg = 90) {
       if (disposed || peekIcStack.length > 0) return;
       if (selectedComponentIds.length > 0) {
+        if (!hasRotatableSelection(selectedComponentIds)) return;
         executeCommand(new RotateComponentsCommand(selectedComponentIds, deltaDeg));
       } else {
+        if (armedComponentTypeId !== null && isAnnotationTypeId(armedComponentTypeId)) {
+          return;
+        }
         ghostRotation = rotateRotationDeg(ghostRotation, deltaDeg);
         notify();
       }
@@ -2108,6 +2134,22 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     updateComponentProps(componentId, patch) {
       if (disposed || peekIcStack.length > 0) return;
+      const existing = activeProject.schematic.components.find((c) => c.id === componentId);
+      if (existing === undefined) return;
+      let cleanX: GridX | undefined;
+      if (patch.x !== undefined) {
+        if (typeof patch.x !== 'number' || !Number.isSafeInteger(patch.x)) {
+          return;
+        }
+        cleanX = asGridX(patch.x === 0 ? 0 : patch.x);
+      }
+      let cleanY: GridY | undefined;
+      if (patch.y !== undefined) {
+        if (typeof patch.y !== 'number' || !Number.isSafeInteger(patch.y)) {
+          return;
+        }
+        cleanY = asGridY(patch.y === 0 ? 0 : patch.y);
+      }
       if (
         patch.rotation !== undefined &&
         patch.rotation !== 0 &&
@@ -2120,7 +2162,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       if (patch.label !== undefined && typeof patch.label !== 'string') {
         return;
       }
-      let nextPatch: ComponentPropsPatch = patch;
+      let cleanParams: ComponentParams | undefined;
       if (patch.params !== undefined) {
         if (
           typeof patch.params !== 'object' ||
@@ -2130,7 +2172,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           return;
         }
         const rawParams = patch.params;
-        const cleanParams: {
+        const validatedParams: {
           defaultState?: LogicLevel;
           halfPeriodTicks?: number;
           color?: LedColor;
@@ -2138,57 +2180,111 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           radix?: DisplayRadix;
           signed?: boolean;
           activeLow?: boolean;
+          width?: number;
+          height?: number;
+          lineStyle?: AnnotationLineStyle;
+          fontSize?: AnnotationFontSize;
         } = {};
         if (rawParams.defaultState !== undefined) {
           if (!isLogicLevel(rawParams.defaultState)) {
             return;
           }
-          cleanParams.defaultState = rawParams.defaultState === 0 ? 0 : 1;
+          validatedParams.defaultState = rawParams.defaultState === 0 ? 0 : 1;
         }
         if (rawParams.halfPeriodTicks !== undefined) {
           const ticks = rawParams.halfPeriodTicks;
           if (typeof ticks !== 'number' || !Number.isSafeInteger(ticks) || ticks < 1) {
             return;
           }
-          cleanParams.halfPeriodTicks = ticks;
+          validatedParams.halfPeriodTicks = ticks;
         }
         if (rawParams.color !== undefined) {
           if (typeof rawParams.color !== 'string' || !VALID_LED_COLORS.has(rawParams.color)) {
             return;
           }
-          cleanParams.color = rawParams.color;
+          validatedParams.color = rawParams.color;
         }
         if (rawParams.value !== undefined) {
           const val = rawParams.value;
           if (typeof val !== 'number' || !Number.isSafeInteger(val) || val < 0 || val > 255) {
             return;
           }
-          cleanParams.value = val === 0 ? 0 : val;
+          validatedParams.value = val === 0 ? 0 : val;
         }
         if (rawParams.radix !== undefined) {
           if (typeof rawParams.radix !== 'string' || !VALID_DISPLAY_RADICES.has(rawParams.radix)) {
             return;
           }
-          cleanParams.radix = rawParams.radix;
+          validatedParams.radix = rawParams.radix;
         }
         if (rawParams.signed !== undefined) {
           if (typeof rawParams.signed !== 'boolean') {
             return;
           }
-          cleanParams.signed = rawParams.signed;
+          validatedParams.signed = rawParams.signed;
         }
         if (rawParams.activeLow !== undefined) {
           if (typeof rawParams.activeLow !== 'boolean') {
             return;
           }
-          cleanParams.activeLow = rawParams.activeLow;
+          validatedParams.activeLow = rawParams.activeLow;
         }
-        nextPatch = {
-          ...(patch.label !== undefined ? { label: patch.label } : {}),
-          ...(patch.rotation !== undefined ? { rotation: patch.rotation } : {}),
-          params: cleanParams,
-        };
+        if (rawParams.width !== undefined) {
+          const w = rawParams.width;
+          if (typeof w !== 'number' || !Number.isSafeInteger(w) || w < 2 || w > 100) {
+            return;
+          }
+          validatedParams.width = w;
+        }
+        if (rawParams.height !== undefined) {
+          const h = rawParams.height;
+          if (typeof h !== 'number' || !Number.isSafeInteger(h) || h < 2 || h > 100) {
+            return;
+          }
+          validatedParams.height = h;
+        }
+        if (rawParams.lineStyle !== undefined) {
+          if (
+            typeof rawParams.lineStyle !== 'string' ||
+            !VALID_ANNOTATION_LINE_STYLES.has(rawParams.lineStyle)
+          ) {
+            return;
+          }
+          validatedParams.lineStyle = rawParams.lineStyle;
+        }
+        if (rawParams.fontSize !== undefined) {
+          if (
+            typeof rawParams.fontSize !== 'string' ||
+            !VALID_ANNOTATION_FONT_SIZES.has(rawParams.fontSize)
+          ) {
+            return;
+          }
+          validatedParams.fontSize = rawParams.fontSize;
+        }
+        cleanParams = validatedParams;
       }
+      const isAnnotation = isAnnotationTypeId(existing.typeId);
+      const nextRotation = isAnnotation ? undefined : patch.rotation;
+      const effectiveRotation = isAnnotation ? 0 : (nextRotation ?? existing.rotation);
+      const xChanged = cleanX !== undefined && cleanX !== existing.x;
+      const yChanged = cleanY !== undefined && cleanY !== existing.y;
+      const labelChanged = patch.label !== undefined && patch.label !== existing.label;
+      const rotChanged = effectiveRotation !== existing.rotation;
+      const paramsChanged =
+        cleanParams !== undefined &&
+        Object.entries(cleanParams).some(
+          ([key, value]) => (existing.params as Record<string, unknown>)[key] !== value,
+        );
+      if (!xChanged && !yChanged && !labelChanged && !rotChanged && !paramsChanged) {
+        return;
+      }
+      const nextPatch: ComponentPropsPatch = {
+        ...(cleanX !== undefined ? { x: cleanX } : {}),
+        ...(cleanY !== undefined ? { y: cleanY } : {}),
+        ...(patch.label !== undefined ? { label: patch.label } : {}),
+        ...(nextRotation !== undefined ? { rotation: nextRotation } : {}),
+        ...(cleanParams !== undefined ? { params: cleanParams } : {}),
+      };
       if (nextPatch.params?.value !== undefined) {
         pendingByteTargets.delete(componentId);
         preSyncBytePokes.delete(componentId);

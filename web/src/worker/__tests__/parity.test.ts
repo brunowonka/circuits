@@ -615,4 +615,251 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
     expect(readByteFromNodes(snap, 0)).toBe(12);
     expect(readByteFromNodes(snap, 8)).toBe(0x55);
   });
+
+  it('matches SimEngine and MockSimEngine clock global-Tick(0) synchronization across live creation, type-swap, period edit, downstream propagation, large bigint ticks, and Reset', () => {
+    const h = makeHarness();
+
+    // 1. Start with clockA (id=1, H=10, node 0) + io_led (id=10) and advance to T=13 (High, rem=7)
+    const net1: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 7,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [pin(0)],
+          params: { halfPeriodTicks: 10 },
+        },
+        {
+          id: asComponentId(10),
+          typeId: 'io_led',
+          inputs: [pin(0)],
+          outputs: [],
+          params: {},
+        },
+      ],
+    };
+    h.load(net1, 'coldReset');
+    h.advanceTicks(13n, 'advance to T=13');
+    expect(h.snapshotWasm()[0]).toBe(1);
+
+    // 2. PreserveState at T=13: add clockB (id=2, H=10, node 1), gate_not(clkB -> node 2),
+    // switch(id=5, default=1 -> node 3), ff_d(d=switch, clk=clkB -> q=4, q_bar=5), and gate_and(clkB, sw -> node 6)
+    const net2: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 2,
+      nodeCount: 7,
+      components: [
+        ...net1.components,
+        {
+          id: asComponentId(2),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [pin(1)],
+          params: { halfPeriodTicks: 10 },
+        },
+        {
+          id: asComponentId(3),
+          typeId: 'gate_not',
+          inputs: [pin(1)],
+          outputs: [pin(2)],
+          params: {},
+        },
+        {
+          id: asComponentId(5),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(3)],
+          params: { defaultState: 1 },
+        },
+        {
+          id: asComponentId(4),
+          typeId: 'ff_d',
+          inputs: [pin(3), pin(1)],
+          outputs: [pin(4), pin(5)],
+          params: {},
+        },
+        {
+          id: asComponentId(6),
+          typeId: 'gate_and',
+          inputs: [pin(1), pin(3)],
+          outputs: [pin(6)],
+          params: {},
+        },
+      ],
+    };
+    h.load(net2, 'preserveState');
+    expect(h.snapshotWasm()[1]).toBe(1); // clockB immediately High
+
+    h.stepTick('downstream propagation at T=14');
+    let snap = h.snapshotWasm();
+    expect(snap[2]).toBe(0); // gate_not(1) = 0
+    expect(snap[4]).toBe(1); // ff_d captured D=1
+    expect(snap[6]).toBe(1); // gate_and(1, 1) = 1
+
+    // Step to next edge T=20: both clockA and clockB fall 1->0 simultaneously
+    h.stepClockEdge(100n, 'edge at T=20');
+    snap = h.snapshotWasm();
+    expect(h.wasm.getCurrentTick()).toBe(20n);
+    expect(snap[0]).toBe(0);
+    expect(snap[1]).toBe(0);
+
+    // 3. Advance to T=25 (even half-cycle -> Low), type-swap switch id=5 -> io_clock(H=10, node 3)
+    h.advanceTicks(5n, 'advance to T=25');
+    const net3: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 3,
+      nodeCount: 7,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [pin(0)],
+          params: { halfPeriodTicks: 10 },
+        },
+        {
+          id: asComponentId(2),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [pin(1)],
+          params: { halfPeriodTicks: 10 },
+        },
+        {
+          id: asComponentId(5),
+          typeId: 'io_clock',
+          inputs: [],
+          outputs: [pin(3)],
+          params: { halfPeriodTicks: 10 },
+        },
+      ],
+    };
+    h.load(net3, 'preserveState');
+    expect(h.snapshotWasm()[3]).toBe(0);
+    h.stepClockEdge(100n, 'rising edge at T=30');
+    snap = h.snapshotWasm();
+    expect(snap[0]).toBe(1);
+    expect(snap[1]).toBe(1);
+    expect(snap[3]).toBe(1);
+
+    // 4. Delete clockB (id=2) at T=32, advance to T=42, edit surviving clockA (10 -> 3) AND undo-restore clockB (H=10) at T=47
+    h.advanceTicks(2n, 'advance to T=32');
+    h.load(
+      {
+        schemaVersion: 1,
+        netlistGeneration: 4,
+        nodeCount: 7,
+        components: net3.components.filter((c) => c.id !== asComponentId(2)),
+      },
+      'preserveState',
+    );
+    h.advanceTicks(10n, 'advance to T=42');
+    // Shorten surviving clockA (H=10 -> 3, keeps Low, clamps rem=8 -> 3)
+    h.load(
+      {
+        schemaVersion: 1,
+        netlistGeneration: 5,
+        nodeCount: 7,
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [pin(0)],
+            params: { halfPeriodTicks: 3 },
+          },
+          {
+            id: asComponentId(5),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [pin(3)],
+            params: { halfPeriodTicks: 10 },
+          },
+        ],
+      },
+      'preserveState',
+    );
+    h.advanceTicks(5n, 'advance to T=47');
+    // Undo-restore clockB (id=2, H=10) at T=47 -> 47/10=4 (Low), rem=3 -> edge at T=50
+    h.load(
+      {
+        schemaVersion: 1,
+        netlistGeneration: 6,
+        nodeCount: 7,
+        components: [
+          {
+            id: asComponentId(1),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [pin(0)],
+            params: { halfPeriodTicks: 3 },
+          },
+          {
+            id: asComponentId(2),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [pin(1)],
+            params: { halfPeriodTicks: 10 },
+          },
+          {
+            id: asComponentId(5),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [pin(3)],
+            params: { halfPeriodTicks: 10 },
+          },
+        ],
+      },
+      'preserveState',
+    );
+    for (let i = 0; i < 6; i++) {
+      h.stepClockEdge(100n, `edge ${i}`);
+      h.stepTick(`settle ${i}`);
+    }
+
+    // Reset aligns all clocks to Tick(0) identically
+    h.reset([], 'cold reset');
+    for (let i = 0; i < 12; i++) {
+      h.stepTick(`post-reset ${i}`);
+    }
+
+    // 5. Large bigint/u64 tick jump (> Number.MAX_SAFE_INTEGER) before preserveState clock insertion
+    const emptyNet: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 7,
+      nodeCount: 2,
+      components: [],
+    };
+    h.load(emptyNet, 'coldReset');
+    h.advanceTicks(9_007_199_254_741_003n, 'big jump > 2^53');
+    h.load(
+      {
+        schemaVersion: 1,
+        netlistGeneration: 8,
+        nodeCount: 2,
+        components: [
+          {
+            id: asComponentId(70),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [pin(0)],
+            params: { halfPeriodTicks: 10 },
+          },
+          {
+            id: asComponentId(71),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [pin(1)],
+            params: { halfPeriodTicks: 11 },
+          },
+        ],
+      },
+      'preserveState',
+    );
+    for (let i = 0; i < 15; i++) {
+      h.stepTick(`post-big-jump ${i}`);
+    }
+  });
 });

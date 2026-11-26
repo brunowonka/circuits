@@ -19,6 +19,7 @@ import {
   type SchematicDocument,
   type WireSegment,
   getMaxComponentId,
+  isAnnotationTypeId,
   isBuiltinComponentTypeId,
   isCustomComponentTypeId,
   isPortMarkerTypeId,
@@ -422,6 +423,9 @@ export function compileSchematic(
           message: `Unknown component type "${comp.typeId}" for component #${comp.id}.`,
           componentId: comp.id,
         });
+        continue;
+      }
+      if (isAnnotationTypeId(comp.typeId)) {
         continue;
       }
       const pins = getComponentPinWorldPositions(comp, customIcs);

@@ -94,6 +94,13 @@ export interface SchematicRendererCallbacks {
   readonly onReleaseAllButtons: () => void;
   readonly onToggleSwitch: (componentId: ComponentId) => void;
   readonly onStepByteInput?: (componentId: ComponentId, delta: 1 | -1) => void;
+  readonly onResizeAnnotationBox?: (
+    componentId: ComponentId,
+    x: GridX,
+    y: GridY,
+    width: number,
+    height: number,
+  ) => void;
 }
 
 export interface PixiApplicationLike {
@@ -543,6 +550,15 @@ export class PixiSchematicRenderer {
         case 'step-byte-input':
           this.callbacks.onStepByteInput?.(eff.componentId, eff.delta);
           break;
+        case 'resize-annotation-box':
+          this.callbacks.onResizeAnnotationBox?.(
+            eff.componentId,
+            eff.x,
+            eff.y,
+            eff.width,
+            eff.height,
+          );
+          break;
       }
     }
   }
@@ -641,6 +657,7 @@ export class PixiSchematicRenderer {
         prevSnap.marqueeRect !== null ||
         nextSnap.dragPreview !== null ||
         prevSnap.dragPreview !== null ||
+        (nextSnap.resizePreview ?? null) !== (prevSnap.resizePreview ?? null) ||
         nextSnap.wiringPreview !== prevSnap.wiringPreview ||
         nextSnap.pressedActuator !== prevSnap.pressedActuator
       ) {

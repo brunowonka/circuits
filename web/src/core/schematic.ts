@@ -3,9 +3,19 @@ import type { BuiltinComponentTypeId } from './netlist';
 
 export type PortMarkerTypeId = 'port_input' | 'port_output';
 
+export type AnnotationTypeId = 'anno_box' | 'anno_label';
+
+export type AnnotationLineStyle = 'dashed' | 'solid';
+
+export type AnnotationFontSize = 'sm' | 'md' | 'lg';
+
 export type CustomComponentTypeId = `custom_${string}`;
 
-export type ComponentTypeId = BuiltinComponentTypeId | PortMarkerTypeId | CustomComponentTypeId;
+export type ComponentTypeId =
+  | BuiltinComponentTypeId
+  | PortMarkerTypeId
+  | AnnotationTypeId
+  | CustomComponentTypeId;
 
 export type RotationDeg = 0 | 90 | 180 | 270;
 
@@ -23,6 +33,10 @@ export interface ComponentParams {
   readonly radix?: DisplayRadix;
   readonly signed?: boolean;
   readonly activeLow?: boolean;
+  readonly width?: number;
+  readonly height?: number;
+  readonly lineStyle?: AnnotationLineStyle;
+  readonly fontSize?: AnnotationFontSize;
 }
 
 export interface PlacedComponent {
@@ -113,6 +127,10 @@ export function isBuiltinComponentTypeId(typeId: string): typeId is BuiltinCompo
 
 export function isPortMarkerTypeId(typeId: string): typeId is PortMarkerTypeId {
   return typeId === 'port_input' || typeId === 'port_output';
+}
+
+export function isAnnotationTypeId(typeId: string): typeId is AnnotationTypeId {
+  return typeId === 'anno_box' || typeId === 'anno_label';
 }
 
 export function isCustomComponentTypeId(typeId: string): typeId is CustomComponentTypeId {

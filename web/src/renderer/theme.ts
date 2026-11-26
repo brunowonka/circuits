@@ -102,6 +102,12 @@ export const RENDERER_COLORS = {
   oledWellFill: 0x0d1117,
   badgeBg: 0x1c2128,
   scopePipOff: 0x484f58,
+  // Visual organizational annotations (`REQ-EDIT-009`, `08-visual-annotations.md`)
+  annoBoxFill: 0x161b22,
+  annoBoxStroke: 0x6e7681,
+  annoLabelDefault: 0xe6edf3,
+  annoLabelSelected: 0x93c5fd,
+  annoLabelPlaceholder: 0x8b949e,
 } as const;
 
 /** Alpha float tokens matching `docs/wireframes/05-renderer-theme-and-canvas-spec.md`. */
@@ -133,6 +139,9 @@ export const RENDERER_ALPHAS = {
   ledHaloUnlit: 0.0,
   ledSpecularLit: 0.85,
   ledSpecularUnlit: 0.25,
+  annoBoxFill: 0.25,
+  annoLabelPlaceholder: 0.65,
+  annoResizePreviewFill: 0.08,
 } as const;
 
 /** Stroke, dash, and screen-space clamping constants (`05-renderer-theme-and-canvas-spec.md`). */
@@ -166,6 +175,9 @@ export const RENDERER_STROKES = {
   clkChevronStrokePx: 1.75,
   selectionHandleMinScreenPx: 5,
   pinSnapMinScreenPx: 10,
+  annoBoxStrokePx: 1.5,
+  annoBoxDash: [6, 4] as readonly [number, number],
+  annoBoxCornerRadiusPx: 4,
 } as const;
 
 export interface RendererLedColorPair {
@@ -199,4 +211,11 @@ export const RENDERER_TYPOGRAPHY = {
   labelMarginDefaultPx: 8,
   labelMarginSelectedPx: 12,
   labelMarginLedPx: 14,
+  annoBoxHeaderSizePx: 11,
+  annoBoxHeaderWeight: '600',
+  annoLabelSizes: {
+    sm: 12,
+    md: 14,
+    lg: 18,
+  } as const,
 } as const;

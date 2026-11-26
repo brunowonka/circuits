@@ -989,4 +989,194 @@ describe('interaction.ts', () => {
       },
     ]);
   });
+
+  it('supports 4-corner anno_box resize with 1u snapping, [2..100] clamping, stationary opposite corner, cursors, and cancel guards', () => {
+    const box: PlacedComponent = {
+      id: asComponentId(10),
+      typeId: 'anno_box',
+      x: asGridX(10),
+      y: asGridY(10),
+      rotation: 0,
+      label: 'Stage',
+      params: { width: 8, height: 6, lineStyle: 'dashed' },
+    };
+    const schematic: SchematicDocument = { components: [box], wires: [] };
+    const ctrl = createCanvasInteractionController(
+      makeCtx({ schematic, selectedComponentIds: [box.id] }),
+    );
+
+    // Corner handle world coords (outset = 6px):
+    // NW=(234, 234), NE=(438, 234), SW=(234, 390), SE=(438, 390)
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 234, screenY: 234 });
+    expect(ctrl.getSnapshot().hover).toEqual({
+      kind: 'resize-handle',
+      componentId: box.id,
+      corner: 'nw',
+    });
+    expect(ctrl.getSnapshot().cursor).toBe('nwse-resize');
+
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 438, screenY: 234 });
+    expect(ctrl.getSnapshot().cursor).toBe('nesw-resize');
+
+    // Drag NW handle up-left by 2u (-48px) and test clamping to min 2u without drifting anchor (18, 16)
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 234, screenY: 234 });
+    expect(ctrl.getSnapshot().mode).toBe('resizing-annotation');
+    expect(ctrl.getSnapshot().cursor).toBe('nwse-resize');
+
+    ctrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 234 - 2 * UNIT_PX,
+      screenY: 234 - 1 * UNIT_PX,
+    });
+    expect(ctrl.getSnapshot().resizePreview).toEqual({
+      componentId: box.id,
+      corner: 'nw',
+      x: 8,
+      y: 9,
+      width: 10,
+      height: 7,
+    });
+
+    // Drag NW far past SE anchor (+20u) -> clamps to width=2, height=2, anchor (18,16) stays at (16+2, 14+2)
+    ctrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 234 + 20 * UNIT_PX,
+      screenY: 234 + 20 * UNIT_PX,
+    });
+    expect(ctrl.getSnapshot().resizePreview).toEqual({
+      componentId: box.id,
+      corner: 'nw',
+      x: 16,
+      y: 14,
+      width: 2,
+      height: 2,
+    });
+
+    expect(
+      ctrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 234 + 20 * UNIT_PX,
+        screenY: 234 + 20 * UNIT_PX,
+      }),
+    ).toEqual([
+      {
+        type: 'resize-annotation-box',
+        componentId: box.id,
+        x: asGridX(16),
+        y: asGridY(14),
+        width: 2,
+        height: 2,
+      },
+    ]);
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+    expect(ctrl.getSnapshot().resizePreview).toBeNull();
+
+    // SE drag clamps max to 100u and no-op release emits nothing
+    ctrl.handlePointerDown({ pointerId: 2, button: 0, screenX: 438, screenY: 390 });
+    ctrl.handlePointerMove({
+      pointerId: 2,
+      button: 0,
+      screenX: 438 + 200 * UNIT_PX,
+      screenY: 390 + 200 * UNIT_PX,
+    });
+    expect(ctrl.getSnapshot().resizePreview).toEqual({
+      componentId: box.id,
+      corner: 'se',
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 100,
+    });
+    // Cancel with Escape -> no effect emitted
+    ctrl.handleKeyDown({ key: 'Escape' });
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+    expect(ctrl.handlePointerUp({ pointerId: 2, button: 0, screenX: 438, screenY: 390 })).toEqual(
+      [],
+    );
+
+    // Right-click, pointercancel, and handleWindowBlur abort resize cleanly
+    ctrl.handlePointerDown({ pointerId: 3, button: 0, screenX: 438, screenY: 234 });
+    ctrl.handlePointerMove({ pointerId: 3, button: 0, screenX: 486, screenY: 210 });
+    expect(ctrl.getSnapshot().mode).toBe('resizing-annotation');
+    ctrl.handlePointerDown({ pointerId: 4, button: 2, screenX: 486, screenY: 210 });
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+
+    ctrl.handlePointerDown({ pointerId: 5, button: 0, screenX: 234, screenY: 390 });
+    ctrl.handlePointerMove({ pointerId: 5, button: 0, screenX: 210, screenY: 414 });
+    expect(ctrl.getSnapshot().mode).toBe('resizing-annotation');
+    ctrl.handlePointerCancel({ pointerId: 5, button: 0, screenX: 210, screenY: 414 });
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+
+    ctrl.handlePointerDown({ pointerId: 6, button: 0, screenX: 234, screenY: 390 });
+    ctrl.handlePointerMove({ pointerId: 6, button: 0, screenX: 210, screenY: 414 });
+    ctrl.handleWindowBlur();
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+  });
+
+  it('locks armed annotation ghost preview to upright 0° and allows hollow-interior marquee + border drag', () => {
+    const box: PlacedComponent = {
+      id: asComponentId(1),
+      typeId: 'anno_box',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'Stage',
+      params: { width: 10, height: 8, lineStyle: 'dashed' },
+    }; // [48..288, 48..240]
+    const gate = makeComp(2, 'gate_not', 5, 4); // [120..168, 96..144]
+    const label: PlacedComponent = {
+      id: asComponentId(3),
+      typeId: 'anno_label',
+      x: asGridX(5),
+      y: asGridY(7),
+      rotation: 0,
+      label: 'Clock Path',
+      params: { fontSize: 'md' },
+    };
+
+    // Armed anno_box ignores ghostRotation=90 and stays 0°
+    const ghostCtrl = createCanvasInteractionController(
+      makeCtx({ armedComponentTypeId: 'anno_box', ghostRotation: 90 }),
+    );
+    ghostCtrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 200, screenY: 200 });
+    expect(ghostCtrl.getSnapshot().ghostPreview?.rotation).toBe(0);
+    const placeEffects = ghostCtrl.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 200,
+      screenY: 200,
+    });
+    expect(placeEffects[0]).toMatchObject({
+      type: 'place-component',
+      typeId: 'anno_box',
+      rotation: 0,
+    });
+
+    // Marquee inside hollow interior selects gate + label, skips anno_box
+    const ctrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [box, gate, label], wires: [] } }),
+    );
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 110, screenY: 90 });
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 220, screenY: 200 });
+    expect(ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 220, screenY: 200 })).toEqual([
+      { type: 'select', componentIds: [gate.id, label.id], wireIds: [] },
+    ]);
+
+    // Dragging anno_box by its border moves it
+    ctrl.handlePointerDown({ pointerId: 2, button: 0, screenX: 160, screenY: 48 });
+    ctrl.handlePointerMove({ pointerId: 2, button: 0, screenX: 160 + 48, screenY: 48 + 24 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 2, button: 0, screenX: 160 + 48, screenY: 48 + 24 }),
+    ).toEqual([
+      {
+        type: 'move-components-rubberband',
+        componentIds: [box.id],
+        dx: 2,
+        dy: 1,
+      },
+    ]);
+  });
 });

@@ -1,7 +1,7 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`97` tracked items)
+- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`98` tracked items)
 - [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
@@ -9,7 +9,7 @@
 
 ## Current Focus
 
-- **Active Phase**: **Phase 5 — Component Library Expansion (`COMP-011`–`COMP-021`) — Complete** (`96/97` requirements `[x]` verified; only future `REQ-REND-004` remains `[ ]`)
+- **Active Phase**: **Phase 6 — Clock Synchronization & Visual Organizational Components — Complete** (`97/98` tracked requirements `[x]`; only future extension `REQ-REND-004` remains `[ ]`)
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -34,7 +34,13 @@
       - **5C (Rust `sim-core`, `sim-wasm` & Worker IPC)**: Implemented multi-pin `EvalUnitRuntime` evaluation & `LoadMode::PreserveState` for `COMP-011`–`021` + `InputKind::ByteSet` in `crates/sim-core/src/{types,netlist,engine}.rs`, updated `crates/sim-wasm/src/{dto,lib}.rs`, rebuilt Wasm (`./scripts/build-wasm.sh`), and synced `web/src/worker/{protocol,arena,wasmEngine,sim.worker,client,mockSimEngine}.ts` (`parity.test.ts`).
       - **5D (PixiJS v8 Renderer & Svelte 5 UI)**: Added cached geometry, additive 7-seg & RGB332 halos, dirty-checked byte readouts, dual `▲`/`▼` hit-zones (`web/src/renderer/{theme,assets,hitTest,interaction,SchematicScene,PixiSchematicRenderer}.ts`), and expanded palette/inspector controls (`PartsPalette.svelte`, `PropertyInspector.svelte`, `inspectorHelpers.ts`, `workspaceLogic.ts`).
       - **5E (E2E Tiers 1–5, Adversarial Hardening & Closure)**: Verified `web/src/e2e/phase5_t{1..5}_*.test.ts` (`148/148` Phase 5 E2E tests), resolved `BUG-M4-01..07`, updated [STATUS.md](STATUS.md) (`96/97 [x]`, `COMP-*` `21/21`), and passed all verification gates (`59/59` Rust tests, `776/776` web tests across `47` files, `vite build` `922` modules, `audit-codebase.sh`, `audit-status.sh`, `validate-wireframes.py`).
-- **Next Actionable Step**: All MVP + Phase 5 built-in library expansion work (`COMP-001`–`COMP-021`) is complete (`96/97 [x]`). Only future extension `REQ-REND-004` (Crisp Pixel-Screen Scaling) remains open for a future phase if a pixel-screen peripheral is added.
+  12. **Phase 6 Complete — Milestones M1–M5 (`REQ-SIM-007`, `REQ-SIM-011`, `REQ-EDIT-009`, `COMP-009`)**:
+      - **M1 (Specs, Decision Log & Wireframes)**: Encoded global `Tick(0)` `io_clock` synchronization contracts (`A1–A3`) and zero-simulation `anno_box`/`anno_label` specifications (`B1–B6`, `REQ-EDIT-009`) in [decision-log/006-clock-sync-and-visual-annotations.md](decision-log/006-clock-sync-and-visual-annotations.md), [REQUIREMENTS.md](REQUIREMENTS.md), [IPC_PROTOCOL.md](IPC_PROTOCOL.md), [COMPONENTS.md](COMPONENTS.md), and [docs/wireframes/08-visual-annotations.md](docs/wireframes/08-visual-annotations.md).
+      - **M2 (Clock Sync Engine & Worker Parity)**: Synchronized un-migrated `io_clock` instances to global `Tick(0)` phase (`(T / H) % 2`, `H - (T % H)`) in `crates/sim-core/src/engine.rs`, `NaiveOracle` (`engine_proptest.rs`), and `web/src/worker/mockSimEngine.ts` while preserving surviving clock `halfPeriodTicks` clamping, and rebuilt `web/src/wasm-pkg/` (`./scripts/build-wasm.sh`).
+      - **M3 (Visual Annotations Core & Storage)**: Added `AnnotationTypeId` (`anno_box`, `anno_label`), `ANNOTATION_CATALOG`, `isAnnotationTypeId`, `ComponentParams` (`width`, `height`, `lineStyle`, `fontSize`), `RotateComponentsCommand` `0°` lock, resize/props Undo/Redo, `compileSchematic` exclusion (`web/src/core/`), and `schemaVersion: 1` validation (`web/src/storage/codec.ts`).
+      - **M4 (Visual Annotations Renderer & UI)**: Added `annotationBackLayer` before `wireLayer` (`SchematicScene.ts`), `anno_label` in `labelLayer`, hollow-interior perimeter/header hit-testing & marquee, 4-corner `anno_box` resize handles (`bounds.ts`, `hitTest.ts`, `interaction.ts`), `'Annotations'` palette category, contextual Inspector controls (`PartsPalette.svelte`, `PropertyInspector.svelte`, `PixiCanvas.svelte`), and `workspaceLogic.updateComponentProps` no-op/`rotation` guard fix.
+      - **M5 (E2E Tiers 1–5 & Closure)**: Verified `59/59` Phase 6 E2E tests across `5` files (`web/src/e2e/phase6_t1..t5_*.test.ts`, incl. `9/9` Tier 5 adversarial tests in `phase6_t5_adversarial.test.ts`), `854/854` total Vitest tests across `52` files, `64/64` Rust tests (`49` `sim-core` + `15` `sim-wasm`), updated [STATUS.md](STATUS.md) (`97/98 [x]`, `REQ-EDIT-009` `[x]`), and marked **Phase 6 Complete** (ready for final gate).
+- **Next Actionable Step**: **Phase 6 Complete** (ready for final gate: `./scripts/check.sh`, `audit-status.sh`, `audit-codebase.sh`, `validate-wireframes.py`, and `cd web && npm run build`). Only optional future extension `REQ-REND-004` (framebuffer pixel-screen nearest-neighbor scaling) remains `[ ]` for a future phase.
 
 ---
 
@@ -47,6 +53,7 @@ We build **outside-in from a rock-solid boundary contract**:
 3. **Phase 3 — Build the PixiJS v8 Renderer, Interactive Canvas Wiring & Rubber-Banding** *(Completed — M4 Phases 1 & 2 E2E Tiers 1–5 Complete)*
 4. **Phase 4 — Build the Rust/Wasm Simulation Engine & End-to-End Integration** *(Completed)*
 5. **Phase 5 — Component Library Expansion (`COMP-011`–`COMP-021`)** *(Completed — Milestones 5A–5E Complete)*
+6. **Phase 6 — Clock Synchronization & Visual Organizational Components** *(Completed — Milestones M1–M5 Complete)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -201,3 +208,36 @@ We build **outside-in from a rock-solid boundary contract**:
 #### Exit Criteria *(Met)*
 - All `COMP-011`–`COMP-021` rows `[x]` across `Catalog`, `Render/UX`, and `Sim Engine` in [STATUS.md](STATUS.md) (`96/97 [x]`, `COMP-*` `21/21`).
 - `bash .agents/skills/pm/scripts/audit-status.sh` exits `0` (`100%` parity, `97/96/0/1`), `validate-wireframes.py` passes, `audit-codebase.sh` passes, and `./scripts/check.sh` passes (`59/59` Rust + `776/776` web tests, `0` errors/warnings).
+
+---
+
+### Phase 6: Clock Synchronization & Visual Organizational Components *(Completed — Milestones M1–M5 Complete)*
+**Objective**: Automatically synchronize newly inserted, pasted, duplicated, undo-restored, or type-swapped `io_clock` (`COMP-009`) sources to global `Tick(0)` phase in both `SimEngine` and `MockSimEngine`, and introduce two non-simulation visual organizational annotations (`anno_box` and `anno_label`, `REQ-EDIT-009`) with back-layer rendering, hollow-interior hit-testing/marquee, 4-corner resizing, Undo/Redo, and `schemaVersion: 1` persistence.
+
+#### Milestones
+1. **Milestone M1 — Specifications, Decision Log & Wireframes** *(Completed)*:
+   - Authored [decision-log/006-clock-sync-and-visual-annotations.md](decision-log/006-clock-sync-and-visual-annotations.md) and indexed in [decision-log/README.md](decision-log/README.md).
+   - Updated [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-EDIT-009`, `REQ-SIM-007`, `REQ-SIM-011`), [IPC_PROTOCOL.md](IPC_PROTOCOL.md) (`§3.4.B`), [COMPONENTS.md](COMPONENTS.md) (`§6 Non-Simulation Schematic Annotations`), [STATUS.md](STATUS.md) (`98` items), and [PLAN.md](PLAN.md).
+   - Authored low-fi wireframes in [docs/wireframes/08-visual-annotations.md](docs/wireframes/08-visual-annotations.md) and `docs/wireframes/assets/08-visual-annotations.svg`, updated [docs/wireframes/README.md](docs/wireframes/README.md), and updated `.agents/skills/designer/scripts/validate-wireframes.py` (`48/48` core IDs).
+2. **Milestone M2 — Clock Synchronization Engine & Worker Parity** *(Completed)*:
+   - Synchronized un-migrated `io_clock` instances to global `Tick(0)` phase (`(T / H) % 2`, `H - (T % H)`) in `crates/sim-core/src/engine.rs`, `crates/sim-core/tests/engine_proptest.rs` (`NaiveOracle`), and `web/src/worker/mockSimEngine.ts` while preserving surviving clock `halfPeriodTicks` clamping (`crates/sim-core/tests/engine_simulation.rs`).
+   - Rebuilt `web/src/wasm-pkg/` via `./scripts/build-wasm.sh` and added Rust + Worker parity tests (`engine_simulation.rs`, `engine_proptest.rs`, `worker/__tests__/parity.test.ts`, `worker/__tests__/mockSimEngine.test.ts`).
+3. **Milestone M3 — Visual Annotations Core & Storage** *(Completed)*:
+   - Added `AnnotationTypeId = 'anno_box' | 'anno_label'`, `ANNOTATION_CATALOG` (`'Annotations'` category), `isAnnotationTypeId`, `ComponentParams` (`width`, `height`, `lineStyle`, `fontSize`), `RotateComponentsCommand` upright `0°` handling, `UpdateComponentPropsCommand` resize support, and `compileSchematic` exclusion in `web/src/core/`.
+   - Extended `web/src/storage/codec.ts` `schemaVersion: 1` validation/serialization for annotations.
+4. **Milestone M4 — Visual Annotations Renderer & UI** *(Completed)*:
+   - Added `annotationBackLayer` before `wireLayer` in `web/src/renderer/SchematicScene.ts`, `anno_label` in `labelLayer`, hollow-interior perimeter/header hit-testing & marquee selection, and 4-corner `anno_box` resize handles in `bounds.ts` / `hitTest.ts` / `interaction.ts`.
+   - Integrated `'Annotations'` palette category + glyphs in `PartsPalette.svelte`, contextual controls in `PropertyInspector.svelte` (hiding `Rotation` and `LIVE PINS & NETS`), and resize/update wiring in `PixiCanvas.svelte` / `workspaceLogic.ts` (incl. `workspaceLogic.updateComponentProps` no-op/`rotation` guard fix).
+5. **Milestone M5 — E2E Verification, Tier 5 Hardening & Gate Closure** *(Completed)*:
+   - Passed `59/59` Phase 6 E2E tests across `5` files (`web/src/e2e/phase6_t1_features.test.ts` through `phase6_t5_adversarial.test.ts`), `854/854` total Vitest tests across `52` files, and `64/64` Rust tests (`49` `sim-core` + `15` `sim-wasm`).
+   - Transitioned `REQ-EDIT-009` to `[x]` and updated `REQ-SIM-007`/`REQ-SIM-011` clock-sync evidence + `Summary Rollup` (`97/98 [x]`) in [STATUS.md](STATUS.md), updated [PLAN.md](PLAN.md) (`Phase 6 Complete` / ready for final gate), and verified `./scripts/check.sh` & `audit-status.sh`.
+
+#### Targeted Requirements
+- `REQ-EDIT-009` *(Verified `[x]`)*
+- `REQ-SIM-007`, `REQ-SIM-011`, `COMP-009` *(Clock sync behavior — Verified `[x]`)*
+- `ARCH-003`, `ARCH-005`, `REQ-EDIT-003`, `REQ-EDIT-008`, `REQ-REND-001`, `REQ-UI-001`, `REQ-UI-003`, `REQ-STOR-003`, `STYLE-*` *(Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- All newly created/pasted/duplicated/undo-restored/type-swapped `io_clock` components synchronize to global `Tick(0)` phase in both `SimEngine` and `MockSimEngine`.
+- `anno_box` and `anno_label` render, resize, persist, undo/redo, and exclude cleanly from simulation compilation (`REQ-EDIT-009` marked `[x]` in [STATUS.md](STATUS.md)).
+- `59/59` Phase 6 E2E tests across `5` files (`phase6_t1..t5`), `854/854` total Vitest tests across `52` files, and `64/64` Rust tests pass; `bash .agents/skills/pm/scripts/audit-status.sh` (`98` items, `97` `[x]`, `0` `[~]`, `1` `[ ]` future `REQ-REND-004`) and `./scripts/check.sh` pass with `0` errors/warnings (`Phase 6 Complete` / ready for final gate).

@@ -1615,7 +1615,7 @@ describe('Tier 5 Phase 3: Rendering, Routing, Rubber-Banding & Viewport Adversar
       for (const cb of canvasListeners.get('pointermove') ?? []) {
         cb({ pointerId: 1, button: 0, clientX: 350, clientY: 350, detail: 1 });
       }
-      const overlayLayer = stage.children[1]?.children[4] as Container;
+      const overlayLayer = stage.children[1]?.children[5] as Container;
       const interactiveOverlayGfx = overlayLayer.children[3] as Graphics;
       expect(interactiveOverlayGfx.getBounds().width).toBeGreaterThan(50);
 

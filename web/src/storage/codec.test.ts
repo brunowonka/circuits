@@ -368,4 +368,186 @@ describe('storage/codec', () => {
       expectBadParams({ activeLow: badBool });
     }
   });
+
+  it('round-trips anno_box and anno_label in root and custom ICs and rejects invalid annotation params', () => {
+    const base = createEmptyProject('p-anno', 'Annotations', '2026-11-25T00:00:00.000Z');
+    const ha = makeHalfAdderIc('ic-anno', 'custom_anno_ic', 'Annotated IC');
+    const annotatedIc = {
+      ...ha,
+      schematic: {
+        ...ha.schematic,
+        components: [
+          ...ha.schematic.components,
+          makeComponent(10, 'anno_box', 0, 0, 'Inner Group', {
+            width: 6,
+            height: 4,
+            lineStyle: 'solid',
+          }),
+          makeComponent(11, 'anno_label', 2, 2, 'Inner Note', { fontSize: 'sm' }),
+        ],
+      },
+    };
+
+    const project = {
+      ...base,
+      schematic: {
+        components: [
+          makeComponent(1, 'anno_box', 0, 0, 'Min Box', {
+            width: 2,
+            height: 2,
+            lineStyle: 'dashed',
+          }),
+          makeComponent(2, 'anno_box', 10, 10, 'Max Box', {
+            width: 100,
+            height: 100,
+            lineStyle: 'solid',
+          }),
+          makeComponent(3, 'anno_label', 4, 4, 'Small', { fontSize: 'sm' }),
+          makeComponent(4, 'anno_label', 4, 6, 'Medium', { fontSize: 'md' }),
+          makeComponent(5, 'anno_label', 4, 8, 'Large', { fontSize: 'lg' }),
+          makeComponent(6, 'anno_label', 4, 10, 'Empty Params', {}),
+        ],
+        wires: [],
+      },
+      customIcs: [annotatedIc],
+    };
+
+    const parsed = parseProjectDocument(JSON.parse(JSON.stringify(project)));
+    expect(parsed).toEqual(project);
+    expect(parsed.schemaVersion).toBe(1);
+
+    // Undefined keys stripped and structuredClone-safe
+    const plain = toPlainProjectDocument({
+      ...base,
+      schematic: {
+        components: [
+          {
+            ...makeComponent(1, 'anno_box', 0, 0, 'Group'),
+            params: {
+              width: 8,
+              height: undefined,
+              lineStyle: undefined,
+              fontSize: undefined,
+            },
+          },
+        ],
+        wires: [],
+      },
+    } as unknown as Parameters<typeof toPlainProjectDocument>[0]);
+    const comp0 = plain.schematic.components[0];
+    expect(comp0?.params).toEqual({ width: 8 });
+    expect(Object.hasOwn(comp0?.params ?? {}, 'height')).toBe(false);
+    expect(Object.hasOwn(comp0?.params ?? {}, 'lineStyle')).toBe(false);
+    expect(Object.hasOwn(comp0?.params ?? {}, 'fontSize')).toBe(false);
+    expect(() => structuredClone(plain)).not.toThrow();
+
+    // Unknown anno_* typeId rejected with StorageError('INVALID_PROJECT_DATA')
+    try {
+      parseProjectDocument({
+        ...base,
+        schematic: {
+          components: [
+            { id: 1, typeId: 'anno_circle', x: 0, y: 0, rotation: 0, label: '', params: {} },
+          ],
+          wires: [],
+        },
+      });
+      throw new Error('Expected unknown annotation typeId to throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(StorageError);
+      expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+    }
+
+    const expectBadAnnoParams = (typeId: 'anno_box' | 'anno_label', params: unknown) => {
+      try {
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [{ id: 1, typeId, x: 0, y: 0, rotation: 0, label: '', params }],
+            wires: [],
+          },
+        });
+        throw new Error(`Expected invalid params ${JSON.stringify(params)} to throw`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(StorageError);
+        expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+      }
+    };
+
+    for (const badDim of [1, 0, -4, 101, 4.5, Number.NaN, '8', null]) {
+      expectBadAnnoParams('anno_box', { width: badDim });
+      expectBadAnnoParams('anno_box', { height: badDim });
+    }
+    for (const badLineStyle of ['dotted', 'DOUBLE', '', 123, null]) {
+      expectBadAnnoParams('anno_box', { lineStyle: badLineStyle });
+    }
+    for (const badFontSize of ['xl', 'xs', 14, '', null]) {
+      expectBadAnnoParams('anno_label', { fontSize: badFontSize });
+    }
+
+    // Upright 0 deg invariant: non-zero rotations rejected for annotations in root and Custom ICs
+    for (const typeId of ['anno_box', 'anno_label'] as const) {
+      const validParams =
+        typeId === 'anno_box'
+          ? { width: 8, height: 6, lineStyle: 'dashed' as const }
+          : { fontSize: 'md' as const };
+      for (const badRotation of [90, 180, 270] as const) {
+        try {
+          parseProjectDocument({
+            ...base,
+            schematic: {
+              components: [
+                {
+                  id: 1,
+                  typeId,
+                  x: 0,
+                  y: 0,
+                  rotation: badRotation,
+                  label: 'A',
+                  params: validParams,
+                },
+              ],
+              wires: [],
+            },
+          });
+          throw new Error(`Expected root ${typeId} rotation ${badRotation} to throw`);
+        } catch (err) {
+          expect(err).toBeInstanceOf(StorageError);
+          expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+        }
+
+        try {
+          parseProjectDocument({
+            ...base,
+            customIcs: [
+              {
+                ...ha,
+                id: asSubcircuitId(`ic-rot-${typeId}-${badRotation}`),
+                typeId: `custom_rot_${typeId}_${badRotation}`,
+                schematic: {
+                  ...ha.schematic,
+                  components: [
+                    ...ha.schematic.components,
+                    {
+                      id: 10,
+                      typeId,
+                      x: 0,
+                      y: 0,
+                      rotation: badRotation,
+                      label: 'A',
+                      params: validParams,
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+          throw new Error(`Expected Custom IC ${typeId} rotation ${badRotation} to throw`);
+        } catch (err) {
+          expect(err).toBeInstanceOf(StorageError);
+          expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+        }
+      }
+    }
+  });
 });

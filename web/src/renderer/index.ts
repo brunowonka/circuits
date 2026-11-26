@@ -46,7 +46,12 @@ export {
 } from './camera';
 
 export {
+  clampAnnotationBoxDim,
   distanceToSegment,
+  estimateAnnotationLabelWidthPx,
+  getAnnotationBoxGridSize,
+  getAnnotationBoxHeaderRect,
+  getAnnotationResizeHandles,
   getComponentLabelAnchor,
   getComponentWorldBounds,
   getInnerActuatorBounds,
@@ -63,9 +68,12 @@ export {
   transformLocalPoint,
   type ActuatorHitZone,
   type ActuatorZoneId,
+  type AnnotationResizeHandle,
   type CanvasHitResult,
   type ComponentLabelAnchor,
+  type HitTestOptions,
   type MarqueeSelectionResult,
+  type ResizeCorner,
   type TaggedActuatorHitZone,
   type WireSnapTarget,
 } from './hitTest';
@@ -103,6 +111,7 @@ export {
   type KeyInputEvent,
   type PointerInputEvent,
   type RendererToolMode,
+  type ResizePreviewState,
   type WheelInputEvent,
   type WiringPreviewState,
 } from './interaction';

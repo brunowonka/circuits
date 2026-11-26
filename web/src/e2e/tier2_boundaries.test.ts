@@ -1463,7 +1463,7 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
       expect(h.workspace.preferences.paletteCollapsed).toBe(true);
       expect(h.workspace.paletteSearchQuery).toBe('and');
       h.workspace.setPaletteSearchQuery('');
-      expect(h.workspace.filteredCatalog).toHaveLength(23);
+      expect(h.workspace.filteredCatalog).toHaveLength(25);
     });
 
     it('T2-F11-05: placeComponent guards unknown typeIds and invalid NaN grid coordinates cleanly', async () => {

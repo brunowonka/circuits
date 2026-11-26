@@ -1,5 +1,7 @@
 <script lang="ts">
 import {
+  type AnnotationFontSize,
+  type AnnotationLineStyle,
   type ComponentId,
   type DisplayRadix,
   LED_COLOR_TOKENS,
@@ -8,6 +10,7 @@ import {
   type RotationDeg,
   formatByteValue,
   getComponentDescriptor,
+  isAnnotationTypeId,
   rgb332ToRgb,
 } from '../../core';
 import {
@@ -21,6 +24,7 @@ import {
   SCOPE8_PIN_NAMES,
   formatInput8EditValue,
   formatRgbHex,
+  parseAnnotationDimension,
   parseInput8Value,
   readBitGroup,
 } from '../state/inspectorHelpers';
@@ -51,6 +55,21 @@ const INPUT8_PRESETS: readonly {
   { value: 0, label: '0 (0x00)' },
   { value: 128, label: '128 (0x80)' },
   { value: 255, label: '255 (0xFF)' },
+];
+const LINE_STYLE_OPTIONS: readonly {
+  readonly value: AnnotationLineStyle;
+  readonly label: string;
+}[] = [
+  { value: 'dashed', label: 'Dashed' },
+  { value: 'solid', label: 'Solid' },
+];
+const FONT_SIZE_OPTIONS: readonly {
+  readonly value: AnnotationFontSize;
+  readonly label: string;
+}[] = [
+  { value: 'sm', label: 'S (12px)' },
+  { value: 'md', label: 'M (14px)' },
+  { value: 'lg', label: 'L (18px)' },
 ];
 
 const FF_RULES: Readonly<Record<string, { readonly name: string; readonly summary: string }>> = {
@@ -93,9 +112,20 @@ let input8ValidationErrorState = $state<{
   message: string;
 } | null>(null);
 let input8ValueEl: HTMLInputElement | undefined = $state(undefined);
+let boxDimensionErrorState = $state<{
+  compId: ComponentId;
+  field: 'width' | 'height';
+  message: string;
+} | null>(null);
+let boxWidthEl: HTMLInputElement | undefined = $state(undefined);
+let boxHeightEl: HTMLInputElement | undefined = $state(undefined);
 
 const selectedComp = $derived(
   workspace.inspectorMode === 'single' ? (workspace.selectedComponents[0] ?? null) : null,
+);
+
+const isSelectedAnnotation = $derived(
+  selectedComp !== null && isAnnotationTypeId(selectedComp.typeId),
 );
 
 const clockValidationError = $derived(
@@ -114,6 +144,14 @@ const input8ValidationError = $derived(
     : null,
 );
 
+const boxDimensionError = $derived(
+  selectedComp !== null &&
+    selectedComp.typeId === 'anno_box' &&
+    boxDimensionErrorState?.compId === selectedComp.id
+    ? boxDimensionErrorState.message
+    : null,
+);
+
 $effect(() => {
   const activeId = selectedComp?.id ?? null;
   if (clockValidationErrorState !== null && clockValidationErrorState.compId !== activeId) {
@@ -121,6 +159,9 @@ $effect(() => {
   }
   if (input8ValidationErrorState !== null && input8ValidationErrorState.compId !== activeId) {
     input8ValidationErrorState = null;
+  }
+  if (boxDimensionErrorState !== null && boxDimensionErrorState.compId !== activeId) {
+    boxDimensionErrorState = null;
   }
 });
 
@@ -132,6 +173,10 @@ const selectedDesc = $derived(
 
 const totalSelectedCount = $derived(
   workspace.selectedComponentIds.length + workspace.selectedWireIds.length,
+);
+
+const hasRotatableSelection = $derived(
+  workspace.selectedComponents.some((c) => !isAnnotationTypeId(c.typeId)),
 );
 
 const multiSelectionBreakdown = $derived.by(() => {
@@ -242,6 +287,51 @@ function commitInput8Value(comp: PlacedComponent, nextVal: number): void {
   workspace.updateComponentProps(comp.id, { params: { value: clamped } });
 }
 
+function handleBoxDimensionCommit(
+  comp: PlacedComponent,
+  field: 'width' | 'height',
+  event: Event,
+): void {
+  const input = event.currentTarget as HTMLInputElement;
+  const currentVal = field === 'width' ? (comp.params.width ?? 8) : (comp.params.height ?? 6);
+  if (workspace.activePeekIc !== null) {
+    input.value = String(currentVal);
+    return;
+  }
+  const parsed = parseAnnotationDimension(input.value);
+  if (parsed === null) {
+    input.value = String(currentVal);
+    boxDimensionErrorState = {
+      compId: comp.id,
+      field,
+      message: `${field === 'width' ? 'Width' : 'Height'} must be an integer 2..100u.`,
+    };
+    return;
+  }
+  boxDimensionErrorState = null;
+  input.value = String(parsed);
+  workspace.updateComponentProps(comp.id, {
+    params: field === 'width' ? { width: parsed } : { height: parsed },
+  });
+}
+
+function commitBoxDimension(
+  comp: PlacedComponent,
+  field: 'width' | 'height',
+  nextVal: number,
+): void {
+  if (workspace.activePeekIc !== null) return;
+  const clamped = Math.max(2, Math.min(100, Math.round(nextVal)));
+  boxDimensionErrorState = null;
+  const el = field === 'width' ? boxWidthEl : boxHeightEl;
+  if (el !== undefined) {
+    el.value = String(clamped);
+  }
+  workspace.updateComponentProps(comp.id, {
+    params: field === 'width' ? { width: clamped } : { height: clamped },
+  });
+}
+
 function handleInputEnter(event: KeyboardEvent): void {
   if (event.key === 'Enter') {
     (event.currentTarget as HTMLInputElement).blur();
@@ -339,6 +429,14 @@ function handleInputEnter(event: KeyboardEvent): void {
   {:else if workspace.inspectorMode === 'single' && selectedComp !== null}
     {@const pinNodes = workspace.getComponentPinNodes(selectedComp.id)}
     {@const pinStates = workspace.getComponentPinStates(selectedComp.id)}
+    {@const displayWidth =
+      selectedComp.typeId === 'anno_box'
+        ? (selectedComp.params.width ?? selectedDesc?.gridWidth ?? 8)
+        : (selectedDesc?.gridWidth ?? 2)}
+    {@const displayHeight =
+      selectedComp.typeId === 'anno_box'
+        ? (selectedComp.params.height ?? selectedDesc?.gridHeight ?? 6)
+        : (selectedDesc?.gridHeight ?? 2)}
     <div class="panel-header single-header">
       <h2 class="panel-title">PROPERTY INSPECTOR</h2>
       <code class="type-badge">{selectedComp.typeId}</code>
@@ -353,38 +451,46 @@ function handleInputEnter(event: KeyboardEvent): void {
           <span class="mono-val">#{selectedComp.id} ({selectedDesc?.name ?? selectedComp.typeId})</span>
         </div>
 
-        <label class="field-label" for="inspector-comp-label">Label (REQ-COMP-004)</label>
+        <label class="field-label" for="inspector-comp-label">
+          {selectedComp.typeId === 'anno_label' ? 'Text' : 'Label (REQ-COMP-004)'}
+        </label>
         <input
           id="inspector-comp-label"
           class="text-input"
           type="text"
-          placeholder="e.g. SW_EN, CLK, U1"
+          placeholder={selectedComp.typeId === 'anno_label'
+            ? 'e.g. Data Path'
+            : isSelectedAnnotation
+              ? 'e.g. ALU Stage'
+              : 'e.g. SW_EN, CLK, U1'}
           value={selectedComp.label}
           disabled={workspace.activePeekIc !== null}
           onchange={(e) => handleLabelCommit(selectedComp, e)}
           onkeydown={handleInputEnter}
         />
 
-        <span class="field-label">Rotation (R)</span>
-        <div class="segmented">
-          {#each ROTATIONS as deg (deg)}
-            <button
-              type="button"
-              class="seg-btn"
-              class:active={selectedComp.rotation === deg}
-              disabled={workspace.activePeekIc !== null}
-              onclick={() => workspace.updateComponentProps(selectedComp.id, { rotation: deg })}
-            >
-              {deg}°
-            </button>
-          {/each}
-        </div>
+        {#if !isSelectedAnnotation}
+          <span class="field-label">Rotation (R)</span>
+          <div class="segmented">
+            {#each ROTATIONS as deg (deg)}
+              <button
+                type="button"
+                class="seg-btn"
+                class:active={selectedComp.rotation === deg}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() => workspace.updateComponentProps(selectedComp.id, { rotation: deg })}
+              >
+                {deg}°
+              </button>
+            {/each}
+          </div>
+        {/if}
 
         <div class="kv-row">
           <span>Grid Pos</span>
           <span class="mono-val">
-            ({selectedComp.x}, {selectedComp.y}) &bull; Footprint: {selectedDesc?.gridWidth ?? 2} &times;
-            {selectedDesc?.gridHeight ?? 2}u
+            ({selectedComp.x}, {selectedComp.y}) &bull; Footprint: {displayWidth} &times;
+            {displayHeight}u
           </span>
         </div>
       </section>
@@ -766,6 +872,153 @@ function handleInputEnter(event: KeyboardEvent): void {
               <div class="muted-note">Exposed IC pin: <strong>{selectedComp.label.trim()}</strong></div>
             {/if}
           </div>
+        {:else if selectedComp.typeId === 'anno_box'}
+          {@const boxWidth = selectedComp.params.width ?? 8}
+          {@const boxHeight = selectedComp.params.height ?? 6}
+          {@const activeLineStyle = selectedComp.params.lineStyle ?? 'dashed'}
+          <label class="field-label" for="anno-box-width">Width (u)</label>
+          <div class="stepper-row">
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Decrement box width"
+              disabled={workspace.activePeekIc !== null || boxWidth <= 2}
+              onclick={() => commitBoxDimension(selectedComp, 'width', boxWidth - 1)}
+            >
+              &minus;
+            </button>
+            {#key `${selectedComp.id}-w-${boxWidth}`}
+              <input
+                bind:this={boxWidthEl}
+                id="anno-box-width"
+                class="text-input mono-input"
+                type="number"
+                min="2"
+                max="100"
+                step="1"
+                value={boxWidth}
+                disabled={workspace.activePeekIc !== null}
+                oninput={() => {
+                  if (
+                    boxDimensionErrorState?.compId === selectedComp.id &&
+                    boxDimensionErrorState.field === 'width'
+                  ) {
+                    boxDimensionErrorState = null;
+                  }
+                }}
+                onchange={(e) => handleBoxDimensionCommit(selectedComp, 'width', e)}
+                onkeydown={handleInputEnter}
+              />
+            {/key}
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Increment box width"
+              disabled={workspace.activePeekIc !== null || boxWidth >= 100}
+              onclick={() => commitBoxDimension(selectedComp, 'width', boxWidth + 1)}
+            >
+              +
+            </button>
+          </div>
+
+          <label class="field-label" for="anno-box-height">Height (u)</label>
+          <div class="stepper-row">
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Decrement box height"
+              disabled={workspace.activePeekIc !== null || boxHeight <= 2}
+              onclick={() => commitBoxDimension(selectedComp, 'height', boxHeight - 1)}
+            >
+              &minus;
+            </button>
+            {#key `${selectedComp.id}-h-${boxHeight}`}
+              <input
+                bind:this={boxHeightEl}
+                id="anno-box-height"
+                class="text-input mono-input"
+                type="number"
+                min="2"
+                max="100"
+                step="1"
+                value={boxHeight}
+                disabled={workspace.activePeekIc !== null}
+                oninput={() => {
+                  if (
+                    boxDimensionErrorState?.compId === selectedComp.id &&
+                    boxDimensionErrorState.field === 'height'
+                  ) {
+                    boxDimensionErrorState = null;
+                  }
+                }}
+                onchange={(e) => handleBoxDimensionCommit(selectedComp, 'height', e)}
+                onkeydown={handleInputEnter}
+              />
+            {/key}
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Increment box height"
+              disabled={workspace.activePeekIc !== null || boxHeight >= 100}
+              onclick={() => commitBoxDimension(selectedComp, 'height', boxHeight + 1)}
+            >
+              +
+            </button>
+          </div>
+          <p class="muted-note">Integer grid dimensions clamped to 2..100u</p>
+          {#if boxDimensionError}
+            <p class="validation-error">{boxDimensionError}</p>
+          {/if}
+
+          <span class="field-label">Line Style</span>
+          <div class="segmented">
+            {#each LINE_STYLE_OPTIONS as opt (opt.value)}
+              <button
+                type="button"
+                class="seg-btn"
+                class:active={activeLineStyle === opt.value}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() =>
+                  workspace.updateComponentProps(selectedComp.id, {
+                    params: { lineStyle: opt.value },
+                  })}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+
+          <div class="info-box">
+            <div class="muted-note">
+              Zero simulation effect; draws in back behind wires &amp; parts; drag corners to
+              resize.
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'anno_label'}
+          {@const activeFontSize = selectedComp.params.fontSize ?? 'md'}
+          <span class="field-label">Text Size</span>
+          <div class="segmented">
+            {#each FONT_SIZE_OPTIONS as opt (opt.value)}
+              <button
+                type="button"
+                class="seg-btn"
+                class:active={activeFontSize === opt.value}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() =>
+                  workspace.updateComponentProps(selectedComp.id, {
+                    params: { fontSize: opt.value },
+                  })}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+
+          <div class="info-box">
+            <div class="muted-note">
+              Zero simulation effect; upright 0&deg; floating label rendered in labelLayer.
+            </div>
+          </div>
         {:else}
           {@const customDef = workspace.project.customIcs.find(
             (ic) => ic.typeId === selectedComp.typeId,
@@ -790,25 +1043,27 @@ function handleInputEnter(event: KeyboardEvent): void {
         {/if}
       </section>
 
-      <section class="section">
-        <h3 class="section-title">LIVE PINS &amp; NETS (1-BIT)</h3>
-        {#if selectedDesc}
-          <div class="pins-table">
-            {#each [...selectedDesc.inputs, ...selectedDesc.outputs] as pin (`${pin.direction}-${pin.name}`)}
-              {@const nodeId = pinNodes?.[pin.name]}
-              {@const level = pinStates[pin.name] ?? 0}
-              <div class="pin-row">
-                <span class="pin-dir">{pin.direction === 'input' ? 'IN' : 'OUT'}</span>
-                <span class="pin-name">{pin.name}</span>
-                <span class="pin-node">{nodeId !== undefined ? `Node #${nodeId}` : 'Uncompiled'}</span>
-                <span class="pin-level" class:high={level === 1}>
-                  {level === 1 ? 'HIGH (1)' : 'LOW (0)'}
-                </span>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </section>
+      {#if !isSelectedAnnotation}
+        <section class="section">
+          <h3 class="section-title">LIVE PINS &amp; NETS (1-BIT)</h3>
+          {#if selectedDesc}
+            <div class="pins-table">
+              {#each [...selectedDesc.inputs, ...selectedDesc.outputs] as pin (`${pin.direction}-${pin.name}`)}
+                {@const nodeId = pinNodes?.[pin.name]}
+                {@const level = pinStates[pin.name] ?? 0}
+                <div class="pin-row">
+                  <span class="pin-dir">{pin.direction === 'input' ? 'IN' : 'OUT'}</span>
+                  <span class="pin-name">{pin.name}</span>
+                  <span class="pin-node">{nodeId !== undefined ? `Node #${nodeId}` : 'Uncompiled'}</span>
+                  <span class="pin-level" class:high={level === 1}>
+                    {level === 1 ? 'HIGH (1)' : 'LOW (0)'}
+                  </span>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {/if}
 
       <section class="section actions-footer">
         <button
@@ -857,7 +1112,7 @@ function handleInputEnter(event: KeyboardEvent): void {
           <button
             type="button"
             class="action-btn"
-            disabled={workspace.selectedComponentIds.length === 0 || workspace.activePeekIc !== null}
+            disabled={!hasRotatableSelection || workspace.activePeekIc !== null}
             onclick={() => workspace.rotateComponents(workspace.selectedComponentIds, 90)}
           >
             Rotate Selection +90° (R)

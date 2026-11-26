@@ -76,6 +76,10 @@ describe('assets.ts', () => {
     }
     expect(assets.byteReadoutStyle.fontSize).toBe(12);
     expect(assets.badgeMicroStyle.fontSize).toBe(8);
+    expect(assets.annoBoxHeaderStyle.fontSize).toBe(11);
+    expect(assets.annoLabelStyles.sm.fontSize).toBe(12);
+    expect(assets.annoLabelStyles.md.fontSize).toBe(14);
+    expect(assets.annoLabelStyles.lg.fontSize).toBe(18);
 
     // Custom IC body cache reuses identical height contexts
     const ic3a = getOrCreateCustomIcBodyContext(assets, 3);

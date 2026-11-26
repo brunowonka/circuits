@@ -2402,3 +2402,341 @@ fn t5_rs_01_cross_type_preserve_state_id_swaps_and_idle_clock_edge() -> Result<(
     assert_eq!(read_byte_nodes(&eng, 29), 0);
     Ok(())
 }
+
+#[test]
+fn mid_run_clock_creation_syncs_across_all_phase_regions_and_harmonics() -> Result<(), String> {
+    // Reference clock id=1 (H=10) running from Tick(0) on node 0.
+    let mut eng = SimEngine::new();
+    let net0 = build_netlist(1, 5, vec![clock_comp(1, 0, 10)])?;
+    eng.load_netlist(net0, LoadMode::ColdReset, &[]);
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+
+    // T = 4 (< H=10): insert clk_a id=2 (H=10, node 1) -> Low, remaining = 6.
+    assert_eq!(eng.advance_ticks(TickCount(4)), Tick(4));
+    let net1 = build_netlist(2, 5, vec![clock_comp(1, 0, 10), clock_comp(2, 1, 10)])?;
+    eng.load_netlist(net1, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::Low));
+
+    // T = 10 (== H=10): both ref and clk_a toggle High; insert clk_b id=3 (H=10, node 2) -> High, rem = 10.
+    assert_eq!(eng.advance_ticks(TickCount(6)), Tick(10));
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::High));
+    let net2 = build_netlist(
+        3,
+        5,
+        vec![
+            clock_comp(1, 0, 10),
+            clock_comp(2, 1, 10),
+            clock_comp(3, 2, 10),
+        ],
+    )?;
+    eng.load_netlist(net2, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
+
+    // T = 15 (H < T < 2H): insert clk_c id=4 (H=10, node 3) -> High, rem = 5.
+    assert_eq!(eng.advance_ticks(TickCount(5)), Tick(15));
+    let net3 = build_netlist(
+        4,
+        5,
+        vec![
+            clock_comp(1, 0, 10),
+            clock_comp(2, 1, 10),
+            clock_comp(3, 2, 10),
+            clock_comp(4, 3, 10),
+        ],
+    )?;
+    eng.load_netlist(net3, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::High));
+
+    // T = 20: all four clocks fall High -> Low simultaneously!
+    assert_eq!(eng.advance_ticks(TickCount(5)), Tick(20));
+    for n in 0..4 {
+        assert_eq!(eng.node_state(NodeId(n)), Some(LogicLevel::Low));
+    }
+
+    // T = 23 (T > 2H): insert clk_d id=5 (H=10, node 4) -> Low, rem = 7.
+    assert_eq!(eng.advance_ticks(TickCount(3)), Tick(23));
+    let net4 = build_netlist(
+        5,
+        5,
+        vec![
+            clock_comp(1, 0, 10),
+            clock_comp(2, 1, 10),
+            clock_comp(3, 2, 10),
+            clock_comp(4, 3, 10),
+            clock_comp(5, 4, 10),
+        ],
+    )?;
+    eng.load_netlist(net4, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::Low));
+
+    // T = 30: all five clocks rise Low -> High simultaneously, then T = 40 fall High -> Low.
+    assert_eq!(eng.advance_ticks(TickCount(7)), Tick(30));
+    for n in 0..5 {
+        assert_eq!(eng.node_state(NodeId(n)), Some(LogicLevel::High));
+    }
+    assert_eq!(eng.advance_ticks(TickCount(10)), Tick(40));
+    for n in 0..5 {
+        assert_eq!(eng.node_state(NodeId(n)), Some(LogicLevel::Low));
+    }
+
+    // Test H=1 at even (T=6 -> Low) and odd (T=7 -> High), plus harmonic clocks (H=5 & H=10) at T=13.
+    let mut h1_eng = SimEngine::new();
+    h1_eng.load_netlist(build_netlist(1, 2, vec![])?, LoadMode::ColdReset, &[]);
+    assert_eq!(h1_eng.advance_ticks(TickCount(6)), Tick(6));
+    h1_eng.load_netlist(
+        build_netlist(2, 2, vec![clock_comp(10, 0, 1)])?,
+        LoadMode::PreserveState,
+        &[],
+    );
+    assert_eq!(h1_eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+    assert_eq!(h1_eng.step_single_tick(), Tick(7));
+    assert_eq!(h1_eng.node_state(NodeId(0)), Some(LogicLevel::High));
+
+    h1_eng.load_netlist(
+        build_netlist(3, 2, vec![clock_comp(10, 0, 1), clock_comp(11, 1, 1)])?,
+        LoadMode::PreserveState,
+        &[],
+    );
+    assert_eq!(h1_eng.node_state(NodeId(1)), Some(LogicLevel::High));
+    assert_eq!(h1_eng.step_single_tick(), Tick(8));
+    assert_eq!(h1_eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+    assert_eq!(h1_eng.node_state(NodeId(1)), Some(LogicLevel::Low));
+
+    // Harmonic clocks H=5 & H=10 inserted at T=13 match a ColdReset engine advanced 13 ticks.
+    let harmonic_net = build_netlist(1, 2, vec![clock_comp(20, 0, 5), clock_comp(21, 1, 10)])?;
+    let mut live_harm = SimEngine::new();
+    live_harm.load_netlist(build_netlist(1, 2, vec![])?, LoadMode::ColdReset, &[]);
+    assert_eq!(live_harm.advance_ticks(TickCount(13)), Tick(13));
+    live_harm.load_netlist(harmonic_net.clone(), LoadMode::PreserveState, &[]);
+
+    let mut cold_harm = SimEngine::new();
+    cold_harm.load_netlist(harmonic_net, LoadMode::ColdReset, &[]);
+    assert_eq!(cold_harm.advance_ticks(TickCount(13)), Tick(13));
+
+    for _ in 0..30 {
+        assert_eq!(
+            live_harm.node_state(NodeId(0)),
+            cold_harm.node_state(NodeId(0))
+        );
+        assert_eq!(
+            live_harm.node_state(NodeId(1)),
+            cold_harm.node_state(NodeId(1))
+        );
+        live_harm.step_single_tick();
+        cold_harm.step_single_tick();
+    }
+    Ok(())
+}
+
+#[test]
+fn mid_run_high_clock_propagates_to_downstream_gates_sequential_and_observers() -> Result<(), String>
+{
+    // Node map:
+    // 0: existing switch (1), 1: existing gate_not(clk -> out, initially undriven->High),
+    // 2: new io_clock(H=10) out, 3: gate_not(clk), 4: gate_and(clk, sw), 5: gate_or(clk, low=6),
+    // 6: undriven low, 7: ff_d.q, 8: ff_d.q_bar, 9..=16: seq_counter_8 q0..q7
+    let pre_net = build_netlist(
+        1,
+        17,
+        vec![
+            switch_comp(1, 0, 1),
+            gate1_comp(2, "gate_not", 2, 1), // node 2 initially undriven Low -> node 1 settles High at Tick(1)
+        ],
+    )?;
+    let mut eng = SimEngine::new();
+    eng.load_netlist(pre_net, LoadMode::ColdReset, &[]);
+    assert_eq!(eng.advance_ticks(TickCount(15)), Tick(15));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::High));
+
+    // At T=15, H=10 -> (15/10)%2 == 1 -> High, remaining = 5 (next edge at T=20).
+    // Connect new io_clock (id=3) to existing gate_not (id=2), io_led (id=4), new gate_not (id=5),
+    // gate_and (id=6), gate_or (id=7), ff_d (id=8), and seq_counter_8 (id=9).
+    let live_net = build_netlist(
+        2,
+        17,
+        vec![
+            switch_comp(1, 0, 1),
+            gate1_comp(2, "gate_not", 2, 1),
+            clock_comp(3, 2, 10),
+            led_comp(4, 2),
+            gate1_comp(5, "gate_not", 2, 3),
+            gate2_comp(6, "gate_and", 2, 0, 4),
+            gate2_comp(7, "gate_or", 2, 6, 5),
+            comp(
+                8,
+                "ff_d",
+                vec![pin(0), pin(2)],
+                vec![pin(7), pin(8)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                9,
+                "seq_counter_8",
+                vec![pin(2), pin(6)],
+                pins(9, 8),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(live_net, LoadMode::PreserveState, &[]);
+
+    // Immediately at T=15: io_clock output node 2 (also feeding io_led) is High.
+    assert_eq!(eng.current_tick(), Tick(15));
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
+
+    // step_clock_edge with budget=100 must execute the pending T=16 evaluation first before
+    // fast-forwarding to the next clock edge at T=20 (5 ticks total).
+    assert_eq!(
+        eng.step_clock_edge(TickCount(100)),
+        (StepClockOutcome::ClockEdgeReached, TickCount(5), Tick(20))
+    );
+    // At T=20, clock just toggled High -> Low, while downstream gates/FF/counter hold the High-clock
+    // values evaluated during T=16..19. Verify intermediate T=16 directly on a fresh clone too.
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::Low)); // existing gate_not saw clk=High
+    assert_eq!(eng.node_state(NodeId(3)), Some(LogicLevel::Low)); // new gate_not saw clk=High
+    assert_eq!(eng.node_state(NodeId(4)), Some(LogicLevel::High)); // gate_and saw clk=High & sw=High
+    assert_eq!(eng.node_state(NodeId(5)), Some(LogicLevel::High)); // gate_or saw clk=High
+    assert_eq!(eng.node_state(NodeId(7)), Some(LogicLevel::High)); // ff_d captured D=1
+    assert_eq!(eng.node_state(NodeId(8)), Some(LogicLevel::Low));
+    assert_eq!(read_byte_nodes(&eng, 9), 1); // seq_counter_8 incremented on rising edge
+
+    // Also verify single-tick propagation immediately at T=16 from a fresh T=15 insertion.
+    let mut eng_tick = SimEngine::new();
+    eng_tick.load_netlist(
+        build_netlist(
+            1,
+            17,
+            vec![switch_comp(1, 0, 1), gate1_comp(2, "gate_not", 2, 1)],
+        )?,
+        LoadMode::ColdReset,
+        &[],
+    );
+    assert_eq!(eng_tick.advance_ticks(TickCount(15)), Tick(15));
+    eng_tick.load_netlist(
+        build_netlist(
+            2,
+            17,
+            vec![
+                switch_comp(1, 0, 1),
+                gate1_comp(2, "gate_not", 2, 1),
+                clock_comp(3, 2, 10),
+                led_comp(4, 2),
+                gate1_comp(5, "gate_not", 2, 3),
+                gate2_comp(6, "gate_and", 2, 0, 4),
+                gate2_comp(7, "gate_or", 2, 6, 5),
+                comp(
+                    8,
+                    "ff_d",
+                    vec![pin(0), pin(2)],
+                    vec![pin(7), pin(8)],
+                    RawComponentParams::default(),
+                ),
+                comp(
+                    9,
+                    "seq_counter_8",
+                    vec![pin(2), pin(6)],
+                    pins(9, 8),
+                    RawComponentParams::default(),
+                ),
+            ],
+        )?,
+        LoadMode::PreserveState,
+        &[],
+    );
+    assert_eq!(eng_tick.step_single_tick(), Tick(16));
+    assert_eq!(eng_tick.node_state(NodeId(2)), Some(LogicLevel::High));
+    assert_eq!(eng_tick.node_state(NodeId(1)), Some(LogicLevel::Low));
+    assert_eq!(eng_tick.node_state(NodeId(3)), Some(LogicLevel::Low));
+    assert_eq!(eng_tick.node_state(NodeId(4)), Some(LogicLevel::High));
+    assert_eq!(eng_tick.node_state(NodeId(5)), Some(LogicLevel::High));
+    assert_eq!(eng_tick.node_state(NodeId(7)), Some(LogicLevel::High));
+    assert_eq!(read_byte_nodes(&eng_tick, 9), 1);
+    Ok(())
+}
+
+#[test]
+fn mid_run_clock_type_swap_undo_restore_duplicate_period_edit_and_reset_equivalence(
+) -> Result<(), String> {
+    let mut eng = SimEngine::new();
+    // Start with switch id=1 (node 0) and clock id=2 (H=10, node 1).
+    let net_start = build_netlist(1, 4, vec![switch_comp(1, 0, 1), clock_comp(2, 1, 10)])?;
+    eng.load_netlist(net_start, LoadMode::ColdReset, &[]);
+
+    // Delete clock id=2 at T=13 (when it is High).
+    assert_eq!(eng.advance_ticks(TickCount(13)), Tick(13));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::High));
+    let net_deleted = build_netlist(2, 4, vec![switch_comp(1, 0, 1)])?;
+    eng.load_netlist(net_deleted, LoadMode::PreserveState, &[]);
+
+    // Advance to T=15, then:
+    // - type-swap id=1 from io_switch -> io_clock(H=10) on node 0 -> High, rem=5
+    // - undo-restore same ComponentId(2) io_clock(H=10) on node 1 -> High, rem=5
+    // - duplicate/paste new ComponentId(3) io_clock(H=10) on node 2 -> High, rem=5
+    assert_eq!(eng.advance_ticks(TickCount(2)), Tick(15));
+    let net_restored = build_netlist(
+        3,
+        4,
+        vec![
+            clock_comp(1, 0, 10),
+            clock_comp(2, 1, 10),
+            clock_comp(3, 2, 10),
+        ],
+    )?;
+    eng.load_netlist(net_restored, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::High));
+
+    // All three clocks fall High -> Low together at T=20 (rem=5).
+    assert_eq!(
+        eng.step_clock_edge(TickCount(10)),
+        (StepClockOutcome::ClockEdgeReached, TickCount(5), Tick(20))
+    );
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(2)), Some(LogicLevel::Low));
+
+    // Surviving clock half_period edit clamping vs newly created clock global sync:
+    // Reset to T=0 with surviving id=1 (H=20), advance to T=5 (Low, rem=15).
+    let net_surv = build_netlist(4, 2, vec![clock_comp(1, 0, 20)])?;
+    eng.load_netlist(net_surv, LoadMode::ColdReset, &[]);
+    assert_eq!(eng.advance_ticks(TickCount(5)), Tick(5));
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+
+    // At T=5, shorten surviving id=1 from H=20 -> H=8 (keeps Low, clamps rem=15 -> 8 -> edge at T=13)
+    // AND create new id=4 with H=8 (syncs to T=5 -> Low, rem = 8 - (5 % 8) = 3 -> edge at T=8).
+    let net_mixed = build_netlist(5, 2, vec![clock_comp(1, 0, 8), clock_comp(4, 1, 8)])?;
+    eng.load_netlist(net_mixed, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::Low));
+
+    assert_eq!(eng.advance_ticks(TickCount(3)), Tick(8));
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low)); // surviving id=1 hasn't toggled yet
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::High)); // new id=4 toggled at T=8
+
+    assert_eq!(eng.advance_ticks(TickCount(5)), Tick(13));
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::High)); // surviving id=1 toggled at T=5+8=13
+
+    // reset() restores Tick(0) and aligns both clocks identically to ColdReset.
+    eng.reset(&[]);
+    assert_eq!(eng.current_tick(), Tick(0));
+    assert_eq!(eng.node_state(NodeId(0)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(1)), Some(LogicLevel::Low));
+
+    let mut cold_ref = SimEngine::new();
+    cold_ref.load_netlist(
+        build_netlist(5, 2, vec![clock_comp(1, 0, 8), clock_comp(4, 1, 8)])?,
+        LoadMode::ColdReset,
+        &[],
+    );
+    for _ in 0..24 {
+        assert_eq!(eng.node_state(NodeId(0)), cold_ref.node_state(NodeId(0)));
+        assert_eq!(eng.node_state(NodeId(1)), cold_ref.node_state(NodeId(1)));
+        eng.step_single_tick();
+        cold_ref.step_single_tick();
+    }
+    Ok(())
+}

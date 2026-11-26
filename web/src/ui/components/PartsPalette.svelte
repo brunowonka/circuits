@@ -15,6 +15,7 @@ const CATEGORIES: readonly PaletteCategory[] = [
   'Inputs & Sources',
   'Indicators & Displays',
   'Subcircuit Ports',
+  'Annotations',
   'Custom ICs',
 ];
 
@@ -210,6 +211,42 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                             &#8674;
                           {:else if item.typeId === 'port_output'}
                             &#8672;
+                          {:else if item.typeId === 'anno_box'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              aria-hidden="true"
+                            >
+                              <rect
+                                x="2"
+                                y="3"
+                                width="12"
+                                height="10"
+                                rx="1.5"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.5"
+                                stroke-dasharray="3 2"
+                              />
+                            </svg>
+                          {:else if item.typeId === 'anno_label'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              aria-hidden="true"
+                            >
+                              <path
+                                d="M3 4h10M8 4v9M6 13h4"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="1.6"
+                                stroke-linecap="round"
+                              />
+                            </svg>
                           {:else}
                             &#9635;
                           {/if}
@@ -450,6 +487,13 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
     color: var(--text-muted);
     font-size: 12px;
     flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .part-glyph-svg {
+    display: block;
   }
 
   .part-chip:hover:not(:disabled),

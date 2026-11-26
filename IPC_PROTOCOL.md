@@ -387,12 +387,19 @@ State migration is keyed **strictly by `(ComponentId, ComponentKindDiscriminant)
      - Stored `default_state` **always** updates to `params.defaultState` (taking effect on future `Reset`).
      - If `!switch.has_been_actuated && current_tick == Tick(0)` (initial schematic setup before advancing ticks or manually clicking the switch), `switch.current_output` **also** updates immediately to `params.defaultState` (updating its output node at `Tick(0)` and re-checking downstream fanout gates for `Tick(1)`).
      - If `current_tick > Tick(0)` or `switch.has_been_actuated == true`, live `switch.current_output` is preserved unchanged until `Reset` or manual toggle.
-4. **`io_clock.halfPeriodTicks` Live Inspector Edit Rule (`REQ-UI-003`, `COMP-009`)**:
+4. **`io_clock` Synchronization & `halfPeriodTicks` Live Inspector Edit Rule (`REQ-SIM-007`, `REQ-SIM-011`, `REQ-UI-003`, `COMP-009`)**:
    - Each `io_clock` stores `{ current_output: LogicLevel, half_period: HalfPeriodTicks, ticks_until_next_edge: u64 }` (`>= 1`).
-   - On `preserveState` for a matching `(ComponentId, IoClock)`:
+   - **Matching `(ComponentId, IoClock)` (Surviving Clock)**:
      - `current_output` is preserved.
      - If `new_half_period == old_half_period`, `ticks_until_next_edge` is preserved unchanged.
      - If `new_half_period != old_half_period`, `ticks_until_next_edge = ticks_until_next_edge.min(new_half_period.0.get()).max(1)` so shortening a long period takes effect within at most `new_half_period` ticks without underflow or panics.
+   - **New / Un-Migrated `io_clock` (`prev_ref` absent or non-`IoClock` — live creation, paste, duplicate, undo-restore, or type-swap)**:
+     - Synchronizes to the global `Tick(0)` phase at `T = current_tick` with `H = new_half_period.0.get()` (`>= 1`):
+       - `half_cycles = T / H`
+       - `current_output = if (half_cycles % 2) == 0 { LogicLevel::Low } else { LogicLevel::High }`
+       - `ticks_until_next_edge = H - (T % H)` (always in `1..=H`)
+     - At `T = 0` (and on `coldReset`), this yields `(LogicLevel::Low, H)`.
+     - Writes `current_output` into `next_node_states[output]` so the post-restore `needs_tick_work(&node_states)` scan schedules downstream gates/sequential units for `current_tick + 1` whenever `current_output == High`.
 5. **`io_input_8.value` Live Inspector Edit Rule (`REQ-UI-003`, `COMP-018`)**:
    - Each `io_input_8` stores `{ current_value: ByteValue, default_value: ByteValue, has_been_actuated: bool }`.
    - On `preserveState` for a matching `(ComponentId, IoInput8)`:

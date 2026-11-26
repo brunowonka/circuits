@@ -682,6 +682,18 @@ struct NaiveOracle {
     current_tick: Tick,
 }
 
+const fn oracle_sync_clock(current_tick: Tick, half_period: HalfPeriodTicks) -> (LogicLevel, u64) {
+    let h = half_period.get();
+    let t = current_tick.0;
+    let current_output = if (t / h) % 2 == 0 {
+        LogicLevel::Low
+    } else {
+        LogicLevel::High
+    };
+    let ticks_until_next_edge = h - (t % h);
+    (current_output, ticks_until_next_edge)
+}
+
 impl NaiveOracle {
     fn new() -> Self {
         Self {
@@ -939,7 +951,7 @@ impl NaiveOracle {
                             };
                             (*current_output, rem)
                         }
-                        _ => (LogicLevel::Low, half_period.get()),
+                        _ => oracle_sync_clock(self.current_tick, half_period),
                     };
                     Self::write_node(&mut next_nodes, output, out);
                     OracleComp::Clock {
@@ -1585,5 +1597,116 @@ fn prop_differential_parity_against_naive_full_scan_oracle() -> Result<(), Strin
         })
         .map_err(|err| {
             format!("prop_differential_parity_against_naive_full_scan_oracle failed: {err}")
+        })
+}
+
+#[test]
+fn prop_mid_run_clock_sync_matches_cold_start_reference() -> Result<(), String> {
+    let mut runner = TestRunner::new(Config::default());
+    let strategy = (
+        arb_circuit(1),
+        prop::collection::vec(arb_sim_op(), 0..=10),
+        0_u64..=120_u64,
+        1_u64..=50_u64,
+        1_u64..=150_u64,
+    );
+    runner
+        .run(
+            &strategy,
+            |(base_circuit, setup_ops, pre_advance, half_period, follow_steps)| {
+                let mut live_engine = SimEngine::new();
+                live_engine.load_netlist(base_circuit.netlist, LoadMode::ColdReset, &[]);
+                let mut active_ids = base_circuit.comp_ids;
+                for op in &setup_ops {
+                    apply_op_on_engine(&mut live_engine, &mut active_ids, op);
+                }
+                live_engine.advance_ticks(TickCount(pre_advance));
+                let insert_tick = live_engine.current_tick();
+
+                // IDs 9001..=9004 are disjoint from arb_circuit IDs (1..=24), so io_clock 9001 is un-migrated.
+                let sync_netlist = ValidatedNetlist::try_from(RawNetlist {
+                    schema_version: 1,
+                    netlist_generation: 99,
+                    node_count: 4,
+                    components: vec![
+                        RawComponent {
+                            id: 9001,
+                            type_id: "io_clock".to_string(),
+                            inputs: vec![],
+                            outputs: vec![pin(0)],
+                            params: RawComponentParams {
+                                default_state: None,
+                                half_period_ticks: Some(half_period),
+                                value: None,
+                            },
+                        },
+                        RawComponent {
+                            id: 9002,
+                            type_id: "gate_not".to_string(),
+                            inputs: vec![pin(0)],
+                            outputs: vec![pin(1)],
+                            params: RawComponentParams::default(),
+                        },
+                        RawComponent {
+                            id: 9003,
+                            type_id: "io_switch".to_string(),
+                            inputs: vec![],
+                            outputs: vec![pin(2)],
+                            params: RawComponentParams {
+                                default_state: Some(1),
+                                half_period_ticks: None,
+                                value: None,
+                            },
+                        },
+                        RawComponent {
+                            id: 9004,
+                            type_id: "gate_and".to_string(),
+                            inputs: vec![pin(0), pin(2)],
+                            outputs: vec![pin(3)],
+                            params: RawComponentParams::default(),
+                        },
+                    ],
+                })
+                .map_err(|err| TestCaseError::fail(err.to_string()))?;
+
+                live_engine.load_netlist(sync_netlist.clone(), LoadMode::PreserveState, &[]);
+
+                let mut cold_engine = SimEngine::new();
+                cold_engine.load_netlist(sync_netlist, LoadMode::ColdReset, &[]);
+                cold_engine.advance_ticks(TickCount(insert_tick.0));
+
+                prop_assert_eq!(live_engine.current_tick(), cold_engine.current_tick());
+                prop_assert_eq!(
+                    live_engine.node_state(NodeId(0)),
+                    cold_engine.node_state(NodeId(0))
+                );
+
+                for _ in 0..follow_steps {
+                    let live_t = live_engine.step_single_tick();
+                    let cold_t = cold_engine.step_single_tick();
+                    prop_assert_eq!(live_t, cold_t);
+                    prop_assert_eq!(
+                        live_engine.node_state(NodeId(0)),
+                        cold_engine.node_state(NodeId(0))
+                    );
+                    prop_assert_eq!(
+                        live_engine.node_state(NodeId(1)),
+                        cold_engine.node_state(NodeId(1))
+                    );
+                    prop_assert_eq!(
+                        live_engine.node_state(NodeId(3)),
+                        cold_engine.node_state(NodeId(3))
+                    );
+                }
+
+                let live_edge = live_engine.step_clock_edge(TickCount(200));
+                let cold_edge = cold_engine.step_clock_edge(TickCount(200));
+                prop_assert_eq!(live_edge, cold_edge);
+                prop_assert_eq!(snapshot_nodes(&live_engine), snapshot_nodes(&cold_engine));
+                Ok(())
+            },
+        )
+        .map_err(|err| {
+            format!("prop_mid_run_clock_sync_matches_cold_start_reference failed: {err}")
         })
 }

@@ -790,8 +790,8 @@ export class MockSimEngine {
       } else if (comp.typeId === 'io_clock') {
         const outNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
         const newHalf = BigInt(comp.params.halfPeriodTicks);
-        let currentOutput: LogicLevel = 0;
-        let ticksUntilNextEdge = newHalf;
+        let currentOutput: LogicLevel;
+        let ticksUntilNextEdge: bigint;
 
         if (mode === 'preserveState' && sameType && prev.kind === 'io_clock') {
           currentOutput = prev.currentOutput;
@@ -801,6 +801,10 @@ export class MockSimEngine {
             const minVal = prev.ticksUntilNextEdge < newHalf ? prev.ticksUntilNextEdge : newHalf;
             ticksUntilNextEdge = minVal >= 1n ? minVal : 1n;
           }
+        } else {
+          const halfCycles = this.currentTick / newHalf;
+          currentOutput = halfCycles % 2n === 0n ? 0 : 1;
+          ticksUntilNextEdge = newHalf - (this.currentTick % newHalf);
         }
 
         nextNodeStates[outNode] = currentOutput;

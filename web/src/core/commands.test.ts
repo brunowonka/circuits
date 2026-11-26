@@ -13,6 +13,7 @@ import {
   createDuplicateComponentsCommand,
   createMoveWithRubberBandCommand,
   createPlaceComponentCommand,
+  mergeComponentParams,
 } from './commands';
 import { compileSchematic } from './compiler';
 import {
@@ -24,6 +25,7 @@ import {
   asWireId,
 } from './ids';
 import {
+  type ComponentParams,
   type ProjectDocument,
   type SubcircuitDefinition,
   type WireSegment,
@@ -836,5 +838,247 @@ describe('core commands & bounded CommandHistory', () => {
     expect(proj.schematic.components[1]?.params).toEqual({ color: 'red', activeLow: false });
     proj = history.undo(proj) as ProjectDocument;
     expect(proj.schematic.components[0]?.params).toEqual({ value: 12, radix: 'dec' });
+  });
+
+  it('places, moves, duplicates, deletes, keeps upright (0 deg), and resizes/updates anno_box and anno_label with full Undo/Redo', () => {
+    const allocator = new ComponentIdAllocator();
+    const history = new CommandHistory();
+    let wireSeq = 0;
+    const nextWireId = () => asWireId(`anno-w-${++wireSeq}`);
+
+    let project = createEmptyProject('p-anno', 'Annotations', '2026-11-25T00:00:00Z');
+
+    // Place anno_box with omitted label/params and non-zero rotation -> forces 0 deg, defaultLabel 'Group', defaultParams
+    const placeBox = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_box',
+      x: asGridX(4),
+      y: asGridY(6),
+      rotation: 90,
+    });
+    expect(placeBox.component).toMatchObject({
+      typeId: 'anno_box',
+      x: 4,
+      y: 6,
+      rotation: 0,
+      label: 'Group',
+      params: { width: 8, height: 6, lineStyle: 'dashed' },
+    });
+    project = history.execute(placeBox, project);
+
+    // Place anno_label with omitted label/params and rotation 180 -> forces 0 deg, defaultLabel 'Label', defaultParams
+    const placeLabel = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_label',
+      x: asGridX(10),
+      y: asGridY(2),
+      rotation: 180,
+    });
+    expect(placeLabel.component).toMatchObject({
+      typeId: 'anno_label',
+      x: 10,
+      y: 2,
+      rotation: 0,
+      label: 'Label',
+      params: { fontSize: 'md' },
+    });
+    project = history.execute(placeLabel, project);
+
+    // Place an active gate alongside annotations for mixed rotation & rubber-banding tests
+    const placeGate = createPlaceComponentCommand(allocator, {
+      typeId: 'gate_not',
+      x: asGridX(20),
+      y: asGridY(10),
+    });
+    project = history.execute(placeGate, project);
+
+    const boxId = placeBox.component.id;
+    const labelId = placeLabel.component.id;
+    const gateId = placeGate.component.id;
+
+    // Mixed RotateComponentsCommand: gate_not rotates 0 -> 90, annotations remain strictly at 0
+    project = history.execute(new RotateComponentsCommand([gateId, boxId, labelId], 90), project);
+    expect(project.schematic.components.find((c) => c.id === gateId)?.rotation).toBe(90);
+    expect(project.schematic.components.find((c) => c.id === boxId)?.rotation).toBe(0);
+    expect(project.schematic.components.find((c) => c.id === labelId)?.rotation).toBe(0);
+
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === gateId)?.rotation).toBe(0);
+    expect(project.schematic.components.find((c) => c.id === boxId)?.rotation).toBe(0);
+    expect(project.schematic.components.find((c) => c.id === labelId)?.rotation).toBe(0);
+
+    // Annotation-only RotateComponentsCommand is a no-op
+    project = history.execute(new RotateComponentsCommand([boxId, labelId], 90), project);
+    expect(project.schematic.components.find((c) => c.id === boxId)?.rotation).toBe(0);
+    expect(project.schematic.components.find((c) => c.id === labelId)?.rotation).toBe(0);
+    project = history.undo(project) as ProjectDocument;
+
+    // UpdateComponentPropsCommand: atomic corner resize (x, y, width, height) + lineStyle + rotation guard
+    project = history.execute(
+      new UpdateComponentPropsCommand(boxId, {
+        x: asGridX(2),
+        y: asGridY(4),
+        label: 'ALU Block',
+        rotation: 270,
+        params: { width: 10, height: 8, lineStyle: 'solid' },
+      }),
+      project,
+    );
+    expect(project.schematic.components.find((c) => c.id === boxId)).toMatchObject({
+      x: 2,
+      y: 4,
+      rotation: 0,
+      label: 'ALU Block',
+      params: { width: 10, height: 8, lineStyle: 'solid' },
+    });
+
+    // Undo restores original x, y, label, and params atomically
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === boxId)).toMatchObject({
+      x: 4,
+      y: 6,
+      rotation: 0,
+      label: 'Group',
+      params: { width: 8, height: 6, lineStyle: 'dashed' },
+    });
+
+    // Redo re-applies resize & props
+    project = history.redo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === boxId)).toMatchObject({
+      x: 2,
+      y: 4,
+      label: 'ALU Block',
+      params: { width: 10, height: 8, lineStyle: 'solid' },
+    });
+
+    // Update anno_label fontSize & undefined omission
+    project = history.execute(
+      new UpdateComponentPropsCommand(labelId, {
+        label: 'Clock Domain',
+        params: { fontSize: 'lg' },
+      }),
+      project,
+    );
+    expect(project.schematic.components.find((c) => c.id === labelId)).toMatchObject({
+      label: 'Clock Domain',
+      params: { fontSize: 'lg' },
+    });
+
+    const mergedClean = mergeComponentParams(
+      { width: 8, height: 6, lineStyle: 'dashed' },
+      { lineStyle: undefined as unknown as 'solid', fontSize: undefined as unknown as 'lg' },
+    );
+    expect(mergedClean).toEqual({ width: 8, height: 6 });
+    expect(Object.hasOwn(mergedClean, 'lineStyle')).toBe(false);
+    expect(Object.hasOwn(mergedClean, 'fontSize')).toBe(false);
+
+    // MoveComponentsCommand & MoveWithRubberBandCommand with pinless annotations
+    project = history.execute(new MoveComponentsCommand([boxId, labelId], 3, -1), project);
+    expect(project.schematic.components.find((c) => c.id === boxId)).toMatchObject({ x: 5, y: 3 });
+    expect(project.schematic.components.find((c) => c.id === labelId)).toMatchObject({
+      x: 13,
+      y: 1,
+    });
+    project = history.undo(project) as ProjectDocument;
+
+    const rbMove = createMoveWithRubberBandCommand(
+      project.schematic,
+      [boxId, labelId],
+      2,
+      2,
+      undefined,
+      nextWireId,
+    );
+    project = history.execute(rbMove, project);
+    expect(project.schematic.components.find((c) => c.id === boxId)).toMatchObject({ x: 4, y: 6 });
+    expect(project.schematic.components.find((c) => c.id === labelId)).toMatchObject({
+      x: 12,
+      y: 4,
+    });
+
+    // DuplicateComponentsCommand clones params and keeps rotation 0
+    const dupCmd = createDuplicateComponentsCommand(
+      project.schematic,
+      [boxId, labelId],
+      allocator,
+      nextWireId,
+      { offsetX: 4, offsetY: 4 },
+    );
+    project = history.execute(dupCmd, project);
+    expect(project.schematic.components).toHaveLength(5);
+    const dupBox = project.schematic.components[3];
+    const dupLabel = project.schematic.components[4];
+    expect(dupBox).toMatchObject({
+      typeId: 'anno_box',
+      x: 8,
+      y: 10,
+      rotation: 0,
+      label: 'ALU Block',
+      params: { width: 10, height: 8, lineStyle: 'solid' },
+    });
+    expect(dupBox?.params).not.toBe(
+      project.schematic.components.find((c) => c.id === boxId)?.params,
+    );
+    expect(dupLabel).toMatchObject({
+      typeId: 'anno_label',
+      x: 16,
+      y: 8,
+      rotation: 0,
+      label: 'Clock Domain',
+      params: { fontSize: 'lg' },
+    });
+
+    // DeleteComponentsCommand & undo
+    if (dupBox === undefined || dupLabel === undefined)
+      throw new Error('expected duplicated items');
+    project = history.execute(new DeleteComponentsCommand([dupBox.id, dupLabel.id]), project);
+    expect(project.schematic.components).toHaveLength(3);
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components).toHaveLength(5);
+  });
+
+  it('mergeComponentParams whitelists ComponentParams keys against __proto__/extra keys and createPlaceComponentCommand strips undefined param keys', () => {
+    const jsonPatch = JSON.parse(
+      '{"__proto__": {"polluted": true}, "extra": 1, "width": 10}',
+    ) as ComponentParams;
+    const mergedFromJson = mergeComponentParams({ width: 8 }, jsonPatch);
+    expect(mergedFromJson).toEqual({ width: 10 });
+    expect((mergedFromJson as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.hasOwn(mergedFromJson, 'extra')).toBe(false);
+    expect(Object.hasOwn(mergedFromJson, '__proto__')).toBe(false);
+    expect(() => structuredClone(mergedFromJson)).not.toThrow();
+
+    const jsonBase = JSON.parse(
+      '{"__proto__": {"pollutedBase": true}, "unknownBase": "x", "height": 6}',
+    ) as ComponentParams;
+    const mergedBase = mergeComponentParams(jsonBase, { width: 12 });
+    expect(mergedBase).toEqual({ width: 12, height: 6 });
+    expect((mergedBase as Record<string, unknown>).pollutedBase).toBeUndefined();
+    expect(Object.hasOwn(mergedBase, 'unknownBase')).toBe(false);
+
+    const allocator = new ComponentIdAllocator();
+    const boxPartial = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_box',
+      x: asGridX(5),
+      y: asGridY(6),
+      params: { width: 12, height: undefined as unknown as number },
+    });
+    expect(boxPartial.component.params).toEqual({ width: 12 });
+    expect(Object.hasOwn(boxPartial.component.params, 'height')).toBe(false);
+
+    const boxJsonParams = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_box',
+      x: asGridX(7),
+      y: asGridY(8),
+      params: jsonPatch,
+    });
+    expect(boxJsonParams.component.params).toEqual({ width: 10 });
+    expect((boxJsonParams.component.params as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.hasOwn(boxJsonParams.component.params, 'extra')).toBe(false);
+
+    const boxOmitted = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_box',
+      x: asGridX(1),
+      y: asGridY(2),
+    });
+    expect(boxOmitted.component.params).toEqual({ width: 8, height: 6, lineStyle: 'dashed' });
   });
 });

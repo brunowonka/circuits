@@ -112,4 +112,19 @@ describe('theme.ts', () => {
     expect(RENDERER_TYPOGRAPHY.byteReadoutSizePx).toBe(12);
     expect(RENDERER_TYPOGRAPHY.badgeMicroSizePx).toBe(8);
   });
+
+  it('defines canonical visual annotation tokens matching 08-visual-annotations spec', () => {
+    expect(RENDERER_COLORS.annoBoxFill).toBe(0x161b22);
+    expect(RENDERER_COLORS.annoBoxStroke).toBe(0x6e7681);
+    expect(RENDERER_COLORS.annoLabelDefault).toBe(0xe6edf3);
+    expect(RENDERER_COLORS.annoLabelSelected).toBe(0x93c5fd);
+    expect(RENDERER_COLORS.annoLabelPlaceholder).toBe(0x8b949e);
+    expect(RENDERER_ALPHAS.annoBoxFill).toBe(0.25);
+    expect(RENDERER_ALPHAS.annoLabelPlaceholder).toBe(0.65);
+    expect(RENDERER_STROKES.annoBoxStrokePx).toBe(1.5);
+    expect(RENDERER_STROKES.annoBoxDash).toEqual([6, 4]);
+    expect(RENDERER_STROKES.annoBoxCornerRadiusPx).toBe(4);
+    expect(RENDERER_TYPOGRAPHY.annoBoxHeaderSizePx).toBe(11);
+    expect(RENDERER_TYPOGRAPHY.annoLabelSizes).toEqual({ sm: 12, md: 14, lg: 18 });
+  });
 });

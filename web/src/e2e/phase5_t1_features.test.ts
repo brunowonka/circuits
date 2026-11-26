@@ -347,14 +347,14 @@ function collectTexts(root: DisplayNodeLike): string[] {
 
 function getComponentLayerNodes(stage: DisplayNodeLike): readonly DisplayNodeLike[] {
   const worldContainer = stage.children?.[1];
-  // SchematicScene layers inside worldContainer: wires (0), junctions (1), components (2), labels (3)
-  const componentLayer = worldContainer?.children?.[2];
+  // SchematicScene layers inside worldContainer: annotationBack (0), wires (1), junctions (2), components (3), labels (4)
+  const componentLayer = worldContainer?.children?.[3];
   return componentLayer?.children ?? [];
 }
 
 function getLabelLayerNodes(stage: DisplayNodeLike): readonly DisplayNodeLike[] {
   const worldContainer = stage.children?.[1];
-  const labelLayer = worldContainer?.children?.[3];
+  const labelLayer = worldContainer?.children?.[4];
   return labelLayer?.children ?? [];
 }
 

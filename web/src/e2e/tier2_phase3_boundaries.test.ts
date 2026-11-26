@@ -853,7 +853,7 @@ describe('Tier 2 — Phase 3 Boundaries, Edge Cases & Error Handling', () => {
           getPendingSwitchLevel: () => undefined,
         });
 
-        const wireCore = (stage.children[1] as Container).children[0]?.children[0]?.children[1];
+        const wireCore = (stage.children[1] as Container).children[1]?.children[0]?.children[1];
         expect(wireCore?.tint).toBe(RENDERER_COLORS.signalHigh);
       } finally {
         renderer.destroy();

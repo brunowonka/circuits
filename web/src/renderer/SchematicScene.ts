@@ -1,5 +1,6 @@
 import { Container, Graphics, type GraphicsContext, Sprite, Text, TilingSprite } from 'pixi.js';
 import {
+  type AnnotationFontSize,
   type CompilerDiagnostic,
   type ComponentId,
   type CustomIcRegistry,
@@ -30,6 +31,7 @@ import {
   worldToScreen,
 } from './camera';
 import {
+  getAnnotationBoxGridSize,
   getComponentLabelAnchor,
   getComponentWorldBounds,
   getRotatedFootprint,
@@ -39,6 +41,7 @@ import type {
   DragPreviewState,
   GhostPreviewState,
   InteractionSnapshot,
+  ResizePreviewState,
   WiringPreviewState,
 } from './interaction';
 import {
@@ -275,10 +278,12 @@ interface SceneComponentEntry {
   readonly hasError: boolean;
   readonly outerContainer: Container;
   readonly bodyContainer: Container;
+  readonly bodyLayer: Container | null;
   readonly labelContainer: Container;
   readonly primaryLabelText: Text | null;
   readonly primaryLabelIsWarning: boolean;
   readonly warningPillGfx: Graphics | null;
+  readonly ownedAnnoBoxGfx: Graphics | null;
   readonly microObjects: readonly Container[];
   readonly pinEntries: readonly ScenePinEntry[];
   readonly ledLensGfx: Graphics | null;
@@ -334,6 +339,7 @@ export class SchematicScene {
   readonly stage: Container;
   readonly gridLayer: Container;
   readonly worldContainer: Container;
+  readonly annotationBackLayer: Container;
   readonly wireLayer: Container;
   readonly junctionLayer: Container;
   readonly componentLayer: Container;
@@ -391,6 +397,7 @@ export class SchematicScene {
     this.gridLayer.addChild(this.gridMinorDots, this.gridMajorLines);
 
     this.worldContainer = new Container();
+    this.annotationBackLayer = new Container();
     this.wireLayer = new Container();
     this.junctionLayer = new Container();
     this.componentLayer = new Container();
@@ -419,6 +426,7 @@ export class SchematicScene {
     );
 
     this.worldContainer.addChild(
+      this.annotationBackLayer,
       this.wireLayer,
       this.junctionLayer,
       this.componentLayer,
@@ -895,6 +903,9 @@ export class SchematicScene {
       if (c.warningPillGfx !== null && !c.warningPillGfx.destroyed) {
         c.warningPillGfx.destroy({ context: true });
       }
+      if (c.ownedAnnoBoxGfx !== null && !c.ownedAnnoBoxGfx.destroyed) {
+        c.ownedAnnoBoxGfx.destroy({ context: true });
+      }
     }
 
     this.gridMajorLines.destroy({ context: true });
@@ -1179,7 +1190,7 @@ export class SchematicScene {
               .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
               .map(([k, v]) => `${k}=${v}`)
               .join(',');
-      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${isSelected}|${hasError}|${customFp}|${pinSig}`;
+      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${comp.params.width ?? ''}|${comp.params.height ?? ''}|${comp.params.lineStyle ?? ''}|${comp.params.fontSize ?? ''}|${isSelected}|${hasError}|${customFp}|${pinSig}`;
 
       const existing = this.componentMap.get(comp.id);
       if (existing !== undefined && existing.signature === sig) {
@@ -1208,10 +1219,15 @@ export class SchematicScene {
   }
 
   private removeComponentEntry(entry: SceneComponentEntry): void {
-    this.componentLayer.removeChild(entry.outerContainer);
+    if (entry.bodyLayer !== null) {
+      entry.bodyLayer.removeChild(entry.outerContainer);
+    }
     this.labelLayer.removeChild(entry.labelContainer);
     if (entry.warningPillGfx !== null && !entry.warningPillGfx.destroyed) {
       entry.warningPillGfx.destroy({ context: true });
+    }
+    if (entry.ownedAnnoBoxGfx !== null && !entry.ownedAnnoBoxGfx.destroyed) {
+      entry.ownedAnnoBoxGfx.destroy({ context: true });
     }
     entry.outerContainer.destroy({ children: true });
     entry.labelContainer.destroy({ children: true });
@@ -1236,11 +1252,20 @@ export class SchematicScene {
     outerContainer.position.set(baseX, baseY);
 
     const bodyContainer = new Container();
-    applyTopLeftRotationTransform(bodyContainer, baseW * UNIT_PX, baseH * UNIT_PX, comp.rotation);
+    if (comp.typeId !== 'anno_box' && comp.typeId !== 'anno_label') {
+      applyTopLeftRotationTransform(bodyContainer, baseW * UNIT_PX, baseH * UNIT_PX, comp.rotation);
+    }
     outerContainer.addChild(bodyContainer);
 
     const labelContainer = new Container();
-    this.componentLayer.addChild(outerContainer);
+    let bodyLayer: Container | null = null;
+    if (comp.typeId === 'anno_box') {
+      bodyLayer = this.annotationBackLayer;
+      this.annotationBackLayer.addChild(outerContainer);
+    } else if (comp.typeId !== 'anno_label') {
+      bodyLayer = this.componentLayer;
+      this.componentLayer.addChild(outerContainer);
+    }
     this.labelLayer.addChild(labelContainer);
 
     const microObjects: Container[] = [];
@@ -1277,6 +1302,11 @@ export class SchematicScene {
     let buttonZoneGfx: Graphics | null = null;
     let clockWaveGfx: Graphics | null = null;
     let portOutlineGfx: Graphics | null = null;
+    let ownedAnnoBoxGfx: Graphics | null = null;
+    let primaryLabelText: Text | null = null;
+    let primaryLabelIsWarning = false;
+    let warningPillGfx: Graphics | null = null;
+    const trimmedLabel = comp.label.trim();
 
     const bw = baseW * UNIT_PX;
     const bh = baseH * UNIT_PX;
@@ -1786,6 +1816,82 @@ export class SchematicScene {
         labelContainer.addChild(pinLabel);
         microObjects.push(pinLabel);
       }
+    } else if (comp.typeId === 'anno_box') {
+      const boxGrid = getAnnotationBoxGridSize(comp);
+      const boxW = boxGrid.width * UNIT_PX;
+      const boxH = boxGrid.height * UNIT_PX;
+      const rx = RENDERER_STROKES.annoBoxCornerRadiusPx;
+      const strokeColor = isSelected ? RENDERER_COLORS.accentBright : RENDERER_COLORS.annoBoxStroke;
+      const annoBoxGfx = new Graphics().roundRect(0, 0, boxW, boxH, rx).fill({
+        color: RENDERER_COLORS.annoBoxFill,
+        alpha: RENDERER_ALPHAS.annoBoxFill,
+      });
+      if (comp.params.lineStyle === 'solid') {
+        annoBoxGfx.roundRect(0, 0, boxW, boxH, rx).stroke({
+          width: RENDERER_STROKES.annoBoxStrokePx,
+          color: strokeColor,
+        });
+      } else {
+        const [dash, gap] = RENDERER_STROKES.annoBoxDash;
+        drawDashedLine(annoBoxGfx, rx, 0, boxW - rx, 0, dash, gap);
+        drawDashedLine(annoBoxGfx, boxW, rx, boxW, boxH - rx, dash, gap);
+        drawDashedLine(annoBoxGfx, boxW - rx, boxH, rx, boxH, dash, gap);
+        drawDashedLine(annoBoxGfx, 0, boxH - rx, 0, rx, dash, gap);
+        annoBoxGfx.moveTo(0, rx).arc(rx, rx, rx, Math.PI, -Math.PI / 2);
+        annoBoxGfx.moveTo(boxW - rx, 0).arc(boxW - rx, rx, rx, -Math.PI / 2, 0);
+        annoBoxGfx.moveTo(boxW, boxH - rx).arc(boxW - rx, boxH - rx, rx, 0, Math.PI / 2);
+        annoBoxGfx.moveTo(rx, boxH).arc(rx, boxH - rx, rx, Math.PI / 2, Math.PI);
+        annoBoxGfx.stroke({
+          width: RENDERER_STROKES.annoBoxStrokePx,
+          color: strokeColor,
+          cap: 'butt',
+        });
+      }
+      bodyContainer.addChild(annoBoxGfx);
+      ownedAnnoBoxGfx = annoBoxGfx;
+
+      if (trimmedLabel.length > 0) {
+        const headerText = new Text({
+          text: trimmedLabel,
+          style: this.assets.annoBoxHeaderStyle,
+          anchor: { x: 0, y: 0 },
+        });
+        headerText.position.set(8, 6);
+        headerText.tint = isSelected
+          ? RENDERER_COLORS.annoLabelSelected
+          : RENDERER_COLORS.labelSecondary;
+        bodyContainer.addChild(headerText);
+        primaryLabelText = headerText;
+      }
+    } else if (comp.typeId === 'anno_label') {
+      const fontSize: AnnotationFontSize =
+        comp.params.fontSize === 'sm' || comp.params.fontSize === 'lg'
+          ? comp.params.fontSize
+          : 'md';
+      if (trimmedLabel.length > 0) {
+        const labelText = new Text({
+          text: trimmedLabel,
+          style: this.assets.annoLabelStyles[fontSize],
+          anchor: { x: 0, y: 0.5 },
+        });
+        labelText.position.set(baseX + 4, baseY + UNIT_PX / 2);
+        labelText.tint = isSelected
+          ? RENDERER_COLORS.annoLabelSelected
+          : RENDERER_COLORS.annoLabelDefault;
+        labelContainer.addChild(labelText);
+        primaryLabelText = labelText;
+      } else if (isSelected) {
+        const placeholder = new Text({
+          text: '[Empty Label]',
+          style: this.assets.annoLabelStyles[fontSize],
+          anchor: { x: 0, y: 0.5 },
+        });
+        placeholder.position.set(baseX + 4, baseY + UNIT_PX / 2);
+        placeholder.tint = RENDERER_COLORS.annoLabelPlaceholder;
+        placeholder.alpha = RENDERER_ALPHAS.annoLabelPlaceholder;
+        labelContainer.addChild(placeholder);
+        primaryLabelText = placeholder;
+      }
     } else {
       bodyContainer.addChild(new Graphics(this.assets.unknownFallback));
     }
@@ -1824,51 +1930,49 @@ export class SchematicScene {
     }
 
     // 3. Primary upright 0-deg label or empty-port warning pill
-    let primaryLabelText: Text | null = null;
-    let primaryLabelIsWarning = false;
-    let warningPillGfx: Graphics | null = null;
-    const trimmedLabel = comp.label.trim();
     const isPort = comp.typeId === 'port_input' || comp.typeId === 'port_output';
 
-    if (trimmedLabel.length > 0) {
-      const anchor = getComponentLabelAnchor(comp, isSelected, customIcs);
-      primaryLabelText = new Text({
-        text: trimmedLabel,
-        style: this.assets.labelStyle,
-        anchor: { x: anchor.anchorX, y: anchor.anchorY },
-      });
-      primaryLabelText.position.set(anchor.x, anchor.y);
-      primaryLabelText.tint = isSelected
-        ? RENDERER_COLORS.labelSelected
-        : RENDERER_COLORS.labelPrimary;
-      labelContainer.addChild(primaryLabelText);
-    } else if (isPort) {
-      primaryLabelIsWarning = true;
-      const anchor = getComponentLabelAnchor(comp, isSelected, customIcs);
-      const pillW = 82;
-      const pillH = 16;
-      const pillX = anchor.anchorX === 0.5 ? anchor.x - pillW / 2 : anchor.x;
-      const pillY = anchor.anchorY === 1.0 ? anchor.y - pillH : anchor.y - pillH / 2;
-
-      warningPillGfx = new Graphics()
-        .roundRect(pillX, pillY, pillW, pillH, RENDERER_STROKES.warningBadgeRxPx)
-        .fill({
-          color: RENDERER_COLORS.warningBase,
-          alpha: RENDERER_ALPHAS.warningBadgeFill,
-        })
-        .stroke({
-          width: RENDERER_STROKES.warningBadgeStrokePx,
-          color: RENDERER_COLORS.warningBright,
+    if (comp.typeId !== 'anno_box' && comp.typeId !== 'anno_label') {
+      if (trimmedLabel.length > 0) {
+        const anchor = getComponentLabelAnchor(comp, isSelected, customIcs);
+        primaryLabelText = new Text({
+          text: trimmedLabel,
+          style: this.assets.labelStyle,
+          anchor: { x: anchor.anchorX, y: anchor.anchorY },
         });
-      labelContainer.addChild(warningPillGfx);
+        primaryLabelText.position.set(anchor.x, anchor.y);
+        primaryLabelText.tint = isSelected
+          ? RENDERER_COLORS.labelSelected
+          : RENDERER_COLORS.labelPrimary;
+        labelContainer.addChild(primaryLabelText);
+      } else if (isPort) {
+        primaryLabelIsWarning = true;
+        const anchor = getComponentLabelAnchor(comp, isSelected, customIcs);
+        const pillW = 82;
+        const pillH = 16;
+        const pillX = anchor.anchorX === 0.5 ? anchor.x - pillW / 2 : anchor.x;
+        const pillY = anchor.anchorY === 1.0 ? anchor.y - pillH : anchor.y - pillH / 2;
 
-      primaryLabelText = new Text({
-        text: '! Needs label',
-        style: this.assets.warningBadgeStyle,
-        anchor: { x: 0.5, y: 0.5 },
-      });
-      primaryLabelText.position.set(pillX + pillW / 2, pillY + pillH / 2);
-      labelContainer.addChild(primaryLabelText);
+        warningPillGfx = new Graphics()
+          .roundRect(pillX, pillY, pillW, pillH, RENDERER_STROKES.warningBadgeRxPx)
+          .fill({
+            color: RENDERER_COLORS.warningBase,
+            alpha: RENDERER_ALPHAS.warningBadgeFill,
+          })
+          .stroke({
+            width: RENDERER_STROKES.warningBadgeStrokePx,
+            color: RENDERER_COLORS.warningBright,
+          });
+        labelContainer.addChild(warningPillGfx);
+
+        primaryLabelText = new Text({
+          text: '! Needs label',
+          style: this.assets.warningBadgeStyle,
+          anchor: { x: 0.5, y: 0.5 },
+        });
+        primaryLabelText.position.set(pillX + pillW / 2, pillY + pillH / 2);
+        labelContainer.addChild(primaryLabelText);
+      }
     }
 
     return {
@@ -1882,10 +1986,12 @@ export class SchematicScene {
       hasError,
       outerContainer,
       bodyContainer,
+      bodyLayer,
       labelContainer,
       primaryLabelText,
       primaryLabelIsWarning,
       warningPillGfx,
+      ownedAnnoBoxGfx,
       microObjects,
       pinEntries,
       ledLensGfx,
@@ -2514,7 +2620,13 @@ export class SchematicScene {
       this.drawGhostPreview(snapshot.ghostPreview);
     }
 
-    // 4. Marquee selection box
+    // 4. Annotation box live resize preview
+    const resizePreview = snapshot.resizePreview ?? null;
+    if (resizePreview !== null) {
+      this.drawResizePreview(resizePreview);
+    }
+
+    // 5. Marquee selection box
     if (snapshot.marqueeRect !== null) {
       const r = snapshot.marqueeRect;
       this.interactiveOverlayGfx
@@ -2633,6 +2745,43 @@ export class SchematicScene {
       color: RENDERER_COLORS.accentBright,
       alpha: RENDERER_ALPHAS.ghostStroke,
     });
+  }
+
+  private drawResizePreview(rp: ResizePreviewState): void {
+    const x = rp.x * UNIT_PX;
+    const y = rp.y * UNIT_PX;
+    const w = rp.width * UNIT_PX;
+    const h = rp.height * UNIT_PX;
+
+    this.interactiveOverlayGfx.rect(x, y, w, h).fill({
+      color: RENDERER_COLORS.accentBright,
+      alpha: RENDERER_ALPHAS.annoResizePreviewFill,
+    });
+    drawDashedRect(
+      this.interactiveOverlayGfx,
+      x,
+      y,
+      w,
+      h,
+      RENDERER_STROKES.ghostDash[0],
+      RENDERER_STROKES.ghostDash[1],
+    );
+    this.interactiveOverlayGfx.stroke({
+      width: RENDERER_STROKES.ghostStrokePx,
+      color: RENDERER_COLORS.accentText,
+      alpha: RENDERER_ALPHAS.ghostStroke,
+    });
+
+    const handleX = rp.corner === 'ne' || rp.corner === 'se' ? x + w : x;
+    const handleY = rp.corner === 'sw' || rp.corner === 'se' ? y + h : y;
+    const half = (RENDERER_METRICS.selectionCornerSizePx + 1) / 2;
+    this.interactiveOverlayGfx
+      .rect(handleX - half, handleY - half, half * 2, half * 2)
+      .fill(RENDERER_COLORS.accentText)
+      .stroke({
+        width: RENDERER_STROKES.selectionHandleBorderPx,
+        color: RENDERER_COLORS.selectionHandleBorder,
+      });
   }
 }
 

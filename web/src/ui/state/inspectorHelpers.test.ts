@@ -4,6 +4,7 @@ import {
   INPUT8_PIN_NAMES,
   formatInput8EditValue,
   formatRgbHex,
+  parseAnnotationDimension,
   parseInput8Value,
   readBitGroup,
 } from './inspectorHelpers';
@@ -61,5 +62,22 @@ describe('inspectorHelpers', () => {
       readBitGroup({ b0: 1, b1: 1, g0: 0, g1: 0, g2: 0, r0: 1, r1: 1, r2: 1 }, COLOR_LED_PIN_NAMES),
     ).toBe(0xe3);
     expect(formatRgbHex(255, 0, 170)).toBe('#FF00AA');
+  });
+
+  it('validates anno_box grid dimensions strictly within integer range 2..100', () => {
+    expect(parseAnnotationDimension('2')).toBe(2);
+    expect(parseAnnotationDimension('100')).toBe(100);
+    expect(parseAnnotationDimension(' 12 ')).toBe(12);
+    expect(parseAnnotationDimension('08')).toBe(8);
+
+    expect(parseAnnotationDimension('')).toBeNull();
+    expect(parseAnnotationDimension('   ')).toBeNull();
+    expect(parseAnnotationDimension('1')).toBeNull();
+    expect(parseAnnotationDimension('0')).toBeNull();
+    expect(parseAnnotationDimension('-1')).toBeNull();
+    expect(parseAnnotationDimension('101')).toBeNull();
+    expect(parseAnnotationDimension('4.5')).toBeNull();
+    expect(parseAnnotationDimension('1e2')).toBeNull();
+    expect(parseAnnotationDimension('abc')).toBeNull();
   });
 });

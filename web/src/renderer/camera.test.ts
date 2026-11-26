@@ -238,4 +238,35 @@ describe('camera.ts', () => {
     expect(getClampedHandleWorldSize(6, 0.25) * 0.25).toBeCloseTo(5, 9);
     expect(getClampedHandleWorldSize(6, 1.0)).toBe(6);
   });
+
+  it('frames dynamic anno_box (20x12) and long-text anno_label bounds in computeFitCamera', () => {
+    const bigBox: PlacedComponent = {
+      id: asComponentId(1),
+      typeId: 'anno_box',
+      x: asGridX(2),
+      y: asGridY(3),
+      rotation: 0,
+      label: 'Datapath',
+      params: { width: 20, height: 12, lineStyle: 'dashed' },
+    };
+    const longLabel: PlacedComponent = {
+      id: asComponentId(2),
+      typeId: 'anno_label',
+      x: asGridX(25),
+      y: asGridY(4),
+      rotation: 0,
+      label: 'Very Long Floating Annotation Label Text',
+      params: { fontSize: 'lg' },
+    };
+
+    const fit = computeFitCamera(
+      { components: [bigBox, longLabel], wires: [] },
+      { width: 900, height: 600 },
+    );
+    // Box right edge = (2 + 20) * 24 = 528; longLabel extends well past x=25*24=600
+    const boxBottomScreen = worldToScreen(22 * UNIT_PX + 16, 15 * UNIT_PX + 16, fit);
+    const labelRightScreen = worldToScreen(25 * UNIT_PX + 400 + 16, 5 * UNIT_PX + 16, fit);
+    expect(boxBottomScreen.y).toBeLessThanOrEqual(600 - 68 + 1e-6);
+    expect(labelRightScreen.x).toBeLessThanOrEqual(900 - 48 + 1e-6);
+  });
 });

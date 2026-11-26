@@ -16,6 +16,7 @@ import {
   buildManhattanPath,
   computeRubberBandPlan,
   getComponentDescriptor,
+  isAnnotationTypeId,
 } from '../core';
 import {
   type CameraState,
@@ -30,7 +31,10 @@ import {
 } from './camera';
 import {
   type ActuatorZoneId,
+  type ResizeCorner,
   type WireSnapTarget,
+  clampAnnotationBoxDim,
+  getAnnotationBoxGridSize,
   getRotatedFootprint,
   hitTestCanvasPoint,
   marqueeSelect,
@@ -52,11 +56,20 @@ export type InteractionMode =
   | 'panning'
   | 'marquee'
   | 'dragging-components'
+  | 'resizing-annotation'
   | 'wiring'
   | 'pressing-button'
   | 'placing-ghost';
 
-export type InteractionCursor = 'default' | 'pointer' | 'grab' | 'grabbing' | 'crosshair' | 'move';
+export type InteractionCursor =
+  | 'default'
+  | 'pointer'
+  | 'grab'
+  | 'grabbing'
+  | 'crosshair'
+  | 'move'
+  | 'nwse-resize'
+  | 'nesw-resize';
 
 export interface InteractionContext {
   readonly schematic: SchematicDocument;
@@ -132,16 +145,25 @@ export type InteractionEffect =
       readonly type: 'step-byte-input';
       readonly componentId: ComponentId;
       readonly delta: 1 | -1;
+    }
+  | {
+      readonly type: 'resize-annotation-box';
+      readonly componentId: ComponentId;
+      readonly x: GridX;
+      readonly y: GridY;
+      readonly width: number;
+      readonly height: number;
     };
 
 export interface InteractionHoverState {
-  readonly kind: 'none' | 'component' | 'pin' | 'wire' | 'inner-actuator';
+  readonly kind: 'none' | 'component' | 'pin' | 'wire' | 'inner-actuator' | 'resize-handle';
   readonly componentId?: ComponentId;
   readonly wireId?: WireId;
   readonly pinName?: string;
   readonly pinWorldX?: number;
   readonly pinWorldY?: number;
   readonly actuatorId?: ActuatorZoneId;
+  readonly corner?: ResizeCorner;
 }
 
 export interface DragPreviewState {
@@ -173,12 +195,22 @@ export interface GhostPreviewState {
   readonly showLandingOutline: boolean;
 }
 
+export interface ResizePreviewState {
+  readonly componentId: ComponentId;
+  readonly corner: ResizeCorner;
+  readonly x: GridX;
+  readonly y: GridY;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface InteractionSnapshot {
   readonly mode: InteractionMode;
   readonly cursor: InteractionCursor;
   readonly hover: InteractionHoverState;
   readonly marqueeRect: WorldRect | null;
   readonly dragPreview: DragPreviewState | null;
+  readonly resizePreview?: ResizePreviewState | null;
   readonly wiringPreview: WiringPreviewState | null;
   readonly ghostPreview: GhostPreviewState | null;
   readonly pressedActuator?: {
@@ -236,6 +268,22 @@ interface InternalWiringState {
   readonly dragMovedBeyondThreshold: boolean;
 }
 
+interface InternalResizeState {
+  readonly pointerId: number;
+  readonly componentId: ComponentId;
+  readonly corner: ResizeCorner;
+  readonly origX: GridX;
+  readonly origY: GridY;
+  readonly origW: number;
+  readonly origH: number;
+  readonly startWorldX: number;
+  readonly startWorldY: number;
+  readonly currentX: GridX;
+  readonly currentY: GridY;
+  readonly currentW: number;
+  readonly currentH: number;
+}
+
 export interface CanvasInteractionController {
   updateContext(nextCtx: InteractionContext): InteractionEffect[];
   handlePointerDown(ev: PointerInputEvent): InteractionEffect[];
@@ -260,6 +308,36 @@ function normalizeZero(n: number): number {
   return n === 0 ? 0 : n;
 }
 
+function resizeCursorForCorner(corner: ResizeCorner): InteractionCursor {
+  return corner === 'nw' || corner === 'se' ? 'nwse-resize' : 'nesw-resize';
+}
+
+function computeResizedBoxGeometry(
+  r: InternalResizeState,
+  gridDx: number,
+  gridDy: number,
+): {
+  readonly x: GridX;
+  readonly y: GridY;
+  readonly width: number;
+  readonly height: number;
+} {
+  const anchorRight = r.origX + r.origW;
+  const anchorBottom = r.origY + r.origH;
+  const deltaW = r.corner === 'ne' || r.corner === 'se' ? gridDx : -gridDx;
+  const deltaH = r.corner === 'sw' || r.corner === 'se' ? gridDy : -gridDy;
+  const width = clampAnnotationBoxDim(r.origW + deltaW, r.origW);
+  const height = clampAnnotationBoxDim(r.origH + deltaH, r.origH);
+  const rawX = r.corner === 'nw' || r.corner === 'sw' ? anchorRight - width : r.origX;
+  const rawY = r.corner === 'nw' || r.corner === 'ne' ? anchorBottom - height : r.origY;
+  return {
+    x: asGridX(normalizeZero(rawX)),
+    y: asGridY(normalizeZero(rawY)),
+    width,
+    height,
+  };
+}
+
 export function createCanvasInteractionController(
   initialContext: InteractionContext,
 ): CanvasInteractionController {
@@ -267,6 +345,7 @@ export function createCanvasInteractionController(
   let panState: InternalPanState | null = null;
   let marqueeState: InternalMarqueeState | null = null;
   let dragState: InternalDragState | null = null;
+  let resizeState: InternalResizeState | null = null;
   let wiringState: InternalWiringState | null = null;
   let suspendedWiringState: InternalWiringState | null = null;
   let pressingButton: {
@@ -310,7 +389,10 @@ export function createCanvasInteractionController(
     }
     const world = screenToWorld(lastPointerScreen.x, lastPointerScreen.y, ctx.camera);
     const desc = getComponentDescriptor(ctx.armedComponentTypeId, ctx.customIcs);
-    const fp = getRotatedFootprint(desc ?? { gridWidth: 2, gridHeight: 2 }, ctx.ghostRotation);
+    const effectiveRotation: RotationDeg = isAnnotationTypeId(ctx.armedComponentTypeId)
+      ? 0
+      : ctx.ghostRotation;
+    const fp = getRotatedFootprint(desc ?? { gridWidth: 2, gridHeight: 2 }, effectiveRotation);
     // Align component center or top-left cleanly so landing grid matches Math.round
     const rawGridX = world.x / UNIT_PX - fp.gridWidth / 2;
     const rawGridY = world.y / UNIT_PX - fp.gridHeight / 2;
@@ -319,7 +401,7 @@ export function createCanvasInteractionController(
 
     return {
       typeId: ctx.armedComponentTypeId,
-      rotation: ctx.ghostRotation,
+      rotation: effectiveRotation,
       visualWorldX: ctx.snapToGrid ? landingGridX * UNIT_PX : rawGridX * UNIT_PX,
       visualWorldY: ctx.snapToGrid ? landingGridY * UNIT_PX : rawGridY * UNIT_PX,
       landingGridX,
@@ -371,9 +453,25 @@ export function createCanvasInteractionController(
       return;
     }
 
-    const hit = hitTestCanvasPoint(world.x, world.y, ctx.schematic, ctx.camera.zoom, ctx.customIcs);
+    const hit = hitTestCanvasPoint(
+      world.x,
+      world.y,
+      ctx.schematic,
+      ctx.camera.zoom,
+      ctx.customIcs,
+      {
+        selectedComponentIds: ctx.selectedComponentIds,
+        readOnly: ctx.readOnly,
+      },
+    );
     if (hit === null) {
       hoverState = NO_HOVER;
+    } else if (hit.kind === 'resize-handle') {
+      hoverState = {
+        kind: 'resize-handle',
+        componentId: hit.component.id,
+        corner: hit.corner,
+      };
     } else if (hit.kind === 'inner-actuator') {
       hoverState = {
         kind: 'inner-actuator',
@@ -398,9 +496,15 @@ export function createCanvasInteractionController(
   const getCursor = (mode: InteractionMode): InteractionCursor => {
     if (mode === 'panning') return 'grabbing';
     if (ctx.readOnly || ctx.toolMode === 'pan') return 'grab';
+    if (mode === 'resizing-annotation' && resizeState !== null) {
+      return resizeCursorForCorner(resizeState.corner);
+    }
     if (mode === 'dragging-components') return 'move';
     if (mode === 'wiring' || mode === 'placing-ghost' || ctx.toolMode === 'wire') {
       return 'crosshair';
+    }
+    if (hoverState.kind === 'resize-handle' && hoverState.corner !== undefined) {
+      return resizeCursorForCorner(hoverState.corner);
     }
     if (hoverState.kind === 'inner-actuator' || hoverState.kind === 'wire') {
       return 'pointer';
@@ -417,6 +521,8 @@ export function createCanvasInteractionController(
       mode = 'panning';
     } else if (pressingButton !== null) {
       mode = 'pressing-button';
+    } else if (resizeState !== null) {
+      mode = 'resizing-annotation';
     } else if (dragState !== null) {
       mode = 'dragging-components';
     } else if (marqueeState !== null) {
@@ -465,12 +571,25 @@ export function createCanvasInteractionController(
           }
         : null;
 
+    const resizePreview: ResizePreviewState | null =
+      resizeState !== null
+        ? {
+            componentId: resizeState.componentId,
+            corner: resizeState.corner,
+            x: resizeState.currentX,
+            y: resizeState.currentY,
+            width: resizeState.currentW,
+            height: resizeState.currentH,
+          }
+        : null;
+
     return {
       mode,
       cursor: getCursor(mode),
       hover: hoverState,
       marqueeRect,
       dragPreview,
+      resizePreview,
       wiringPreview,
       ghostPreview: mode === 'placing-ghost' ? computeGhostPreview() : null,
       pressedActuator:
@@ -521,12 +640,27 @@ export function createCanvasInteractionController(
       if (nextCtx.readOnly) {
         marqueeState = null;
         dragState = null;
+        resizeState = null;
         wiringState = null;
         suspendedWiringState = null;
         pressedActuator = null;
         swallowedPointerId = null;
         hoverState = NO_HOVER;
         return effects;
+      }
+
+      if (resizeState !== null) {
+        const stillValid =
+          nextCtx.toolMode === 'select' &&
+          nextCtx.armedComponentTypeId === null &&
+          nextCtx.selectedComponentIds.length === 1 &&
+          nextCtx.selectedComponentIds[0] === resizeState.componentId &&
+          nextCtx.schematic.components.some(
+            (c) => c.id === resizeState?.componentId && c.typeId === 'anno_box',
+          );
+        if (!stillValid) {
+          resizeState = null;
+        }
       }
 
       if (nextCtx.armedComponentTypeId !== null) {
@@ -572,16 +706,17 @@ export function createCanvasInteractionController(
         return effects;
       }
 
-      // Right click cancels active/suspended wiring, armed placement, drag, or marquee
+      // Right click cancels active/suspended wiring, armed placement, drag, resize, or marquee
       if (ev.button === BUTTON_RIGHT) {
         if (wiringState !== null || suspendedWiringState !== null) {
           wiringState = null;
           suspendedWiringState = null;
           return effects;
         }
-        if (dragState !== null || marqueeState !== null) {
+        if (dragState !== null || marqueeState !== null || resizeState !== null) {
           dragState = null;
           marqueeState = null;
+          resizeState = null;
           return effects;
         }
         if (!ctx.readOnly && ctx.armedComponentTypeId !== null) {
@@ -663,13 +798,17 @@ export function createCanvasInteractionController(
         return effects;
       }
 
-      // Select tool mode: hybrid hit-testing (inner-actuator > pin > component > wire)
+      // Select tool mode: hybrid hit-testing (resize-handle > inner-actuator > pin > component > wire > anno_label > anno_box)
       const hit = hitTestCanvasPoint(
         world.x,
         world.y,
         ctx.schematic,
         ctx.camera.zoom,
         ctx.customIcs,
+        {
+          selectedComponentIds: ctx.selectedComponentIds,
+          readOnly: ctx.readOnly,
+        },
       );
 
       if (hit === null) {
@@ -683,6 +822,26 @@ export function createCanvasInteractionController(
           currentWorldY: world.y,
           thresholdExceeded: false,
           additive: Boolean(ev.shiftKey || ev.ctrlKey || ev.metaKey),
+        };
+        return effects;
+      }
+
+      if (hit.kind === 'resize-handle') {
+        const size = getAnnotationBoxGridSize(hit.component);
+        resizeState = {
+          pointerId: ev.pointerId,
+          componentId: hit.component.id,
+          corner: hit.corner,
+          origX: hit.component.x,
+          origY: hit.component.y,
+          origW: size.width,
+          origH: size.height,
+          startWorldX: world.x,
+          startWorldY: world.y,
+          currentX: hit.component.x,
+          currentY: hit.component.y,
+          currentW: size.width,
+          currentH: size.height,
         };
         return effects;
       }
@@ -816,6 +975,21 @@ export function createCanvasInteractionController(
       }
 
       if (pressingButton !== null || swallowedPointerId === ev.pointerId) {
+        return effects;
+      }
+
+      if (resizeState !== null && resizeState.pointerId === ev.pointerId) {
+        const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+        const gridDx = normalizeZero(Math.round((world.x - resizeState.startWorldX) / UNIT_PX));
+        const gridDy = normalizeZero(Math.round((world.y - resizeState.startWorldY) / UNIT_PX));
+        const nextGeom = computeResizedBoxGeometry(resizeState, gridDx, gridDy);
+        resizeState = {
+          ...resizeState,
+          currentX: nextGeom.x,
+          currentY: nextGeom.y,
+          currentW: nextGeom.width,
+          currentH: nextGeom.height,
+        };
         return effects;
       }
 
@@ -954,6 +1128,28 @@ export function createCanvasInteractionController(
         swallowedPointerId = null;
         if (pressedActuator !== null && pressedActuator.pointerId === ev.pointerId) {
           pressedActuator = null;
+        }
+        updateHoverAtScreen(ev.screenX, ev.screenY);
+        return effects;
+      }
+
+      if (resizeState !== null && resizeState.pointerId === ev.pointerId) {
+        const r = resizeState;
+        resizeState = null;
+        if (
+          r.currentX !== r.origX ||
+          r.currentY !== r.origY ||
+          r.currentW !== r.origW ||
+          r.currentH !== r.origH
+        ) {
+          effects.push({
+            type: 'resize-annotation-box',
+            componentId: r.componentId,
+            x: r.currentX,
+            y: r.currentY,
+            width: r.currentW,
+            height: r.currentH,
+          });
         }
         updateHoverAtScreen(ev.screenX, ev.screenY);
         return effects;
@@ -1101,6 +1297,9 @@ export function createCanvasInteractionController(
       if (dragState !== null && dragState.pointerId === ev.pointerId) {
         dragState = null;
       }
+      if (resizeState !== null && resizeState.pointerId === ev.pointerId) {
+        resizeState = null;
+      }
       if (marqueeState !== null && marqueeState.pointerId === ev.pointerId) {
         marqueeState = null;
       }
@@ -1149,9 +1348,10 @@ export function createCanvasInteractionController(
           suspendedWiringState = null;
           return effects;
         }
-        if (dragState !== null || marqueeState !== null) {
+        if (dragState !== null || marqueeState !== null || resizeState !== null) {
           dragState = null;
           marqueeState = null;
+          resizeState = null;
           return effects;
         }
         if (ctx.armedComponentTypeId !== null) {
@@ -1180,6 +1380,7 @@ export function createCanvasInteractionController(
       panState = null;
       marqueeState = null;
       dragState = null;
+      resizeState = null;
       pressedActuator = null;
       swallowedPointerId = null;
       if (wiringState !== null) {
@@ -1205,6 +1406,7 @@ export function createCanvasInteractionController(
       panState = null;
       marqueeState = null;
       dragState = null;
+      resizeState = null;
       wiringState = null;
       suspendedWiringState = null;
       pressedActuator = null;

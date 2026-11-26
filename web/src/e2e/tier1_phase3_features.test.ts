@@ -1116,7 +1116,7 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
         );
 
         const worldContainer = stage.children[1] as Container;
-        const wireLayer = worldContainer.children[0] as Container;
+        const wireLayer = worldContainer.children[1] as Container;
         const farWireCore = wireLayer.children[0]?.children[1];
         expect(farWireCore?.tint).toBe(RENDERER_COLORS.signalLow);
 
@@ -1191,7 +1191,7 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
           expect(readSabNodeLogicLevel(h, nodeId)).toBe(1);
         }
 
-        const wireCore = (stage.children[1] as Container).children[0]?.children[0]?.children[1];
+        const wireCore = (stage.children[1] as Container).children[1]?.children[0]?.children[1];
         expect(wireCore?.tint).toBe(RENDERER_COLORS.signalHigh);
         expect(h.workspace.getComponentPinStates(led.id).in).toBe(1);
         unreg();

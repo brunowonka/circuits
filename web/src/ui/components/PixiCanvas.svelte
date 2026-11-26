@@ -106,6 +106,13 @@ onMount(() => {
     onReleaseAllButtons: () => workspace.releaseAllButtons(),
     onToggleSwitch: (id) => workspace.toggleSwitch(id),
     onStepByteInput: (id, delta) => workspace.stepByteInput(id, delta),
+    onResizeAnnotationBox: (componentId, x, y, width, height) => {
+      workspace.updateComponentProps(componentId, {
+        x,
+        y,
+        params: { width, height },
+      });
+    },
   });
   rendererRef = renderer;
 

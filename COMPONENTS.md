@@ -1,13 +1,13 @@
 # Component Library Specification (`COMPONENTS.md`)
 
-**Document Status**: Active Specification (`COMP-001`–`COMP-021`)  
+**Document Status**: Active Specification (`COMP-001`–`COMP-021`, plus Non-Simulation Schematic Annotations)  
 **Companion Specifications**:
 - [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Normative functional requirements (`REQ-*`)
 - [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — System architecture & `SharedArrayBuffer` IPC (`ARCH-*`, `IPC-*`)
 
 **Conventions**:
 - Every supported built-in component has a permanent requirement ID (`COMP-NNN`) for implementation and test tracking, and a unique `snake_case` **Code Identifier (`typeId`)** shared across TypeScript schemas, serialized project JSON, and the Rust/Wasm netlist compiler.
-- Built-in Palette Categories are `'Logic Gates'`, `'Sequential'`, `'Arithmetic'`, `'Inputs & Sources'`, `'Indicators & Displays'`, `'Subcircuit Ports'`, and `'Custom ICs'`.
+- Built-in Palette Categories are `'Logic Gates'`, `'Sequential'`, `'Arithmetic'`, `'Inputs & Sources'`, `'Indicators & Displays'`, `'Subcircuit Ports'`, `'Annotations'`, and `'Custom ICs'`.
 - Pin positions and visual orientations are described at default rotation (`0°`), where inputs enter on the **West (left)** edge (`localX = 0`) and outputs exit on the **East (right)** edge (`localX = gridWidth`). All components support `0°`, `90°`, `180°`, and `270°` rotation (**REQ-EDIT-003**) and the common `label: string` property (**REQ-COMP-004**); only component-specific properties are listed under **Configurable Properties** below.
 - All pins in v1 have `bitWidth = 1` (**REQ-NET-003**), carrying binary values `0` or `1` (**REQ-SIM-001**), with undriven inputs defaulting to `0` (**REQ-SIM-002**). Multi-bit ports (`COMP-015`–`COMP-021`) expose discrete 1-bit pins indexed **LSB-first** from top (`bit 0` at `localY = 1`) to bottom (`bit 7` at `localY = 8`) at `0°` rotation.
 
@@ -424,3 +424,46 @@
     $$\text{sum}_i = (\text{total} \gg i) \land 1 \quad (i \in 0..7), \qquad \text{cout} = (\text{total} \gg 8) \land 1$$
   - Undriven inputs default to `0` (**REQ-SIM-002**). Power-on / Reset / Tick `0 → 1` settling with `0` inputs produces `sum0..sum7 = 0`, `cout = 0`.
 - **Configurable Properties**: None.
+
+---
+
+## 6. Non-Simulation Schematic Annotations
+
+The items in this section are **schematic/editor annotations** rather than `COMP-NNN` simulation primitives: they are tracked under **REQ-NET-007** (`port_input`, `port_output`) and **REQ-EDIT-009** (`anno_box`, `anno_label`), and are stripped prior to `FlattenedNetlist` upload (**ARCH-003**) so they never enter `sim-core` or `sim-wasm`.
+
+| Requirement ID | Code Identifier (`typeId`) | Name | Category | Default `W × H` | Pins (`In / Out`) | Rotation |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: |
+| **REQ-NET-007** | `port_input` | Input Port | Subcircuit Ports | `2 × 2` | `0 / 1` (`out`) | `0°`–`270°` |
+| **REQ-NET-007** | `port_output` | Output Port | Subcircuit Ports | `2 × 2` | `1` (`in`) `/ 0` | `0°`–`270°` |
+| **REQ-EDIT-009** | `anno_box` | Box | Annotations | `8 × 6` (`2..100`) | `0 / 0` | Upright `0°` only |
+| **REQ-EDIT-009** | `anno_label` | Label | Annotations | `4 × 1` (dynamic text width) | `0 / 0` | Upright `0°` only |
+
+### Subcircuit Port Markers (`port_input`, `port_output` — `REQ-NET-007`)
+- **Code Identifiers (`typeId`)**: `port_input` (East `out` pin at `(2, 1)`), `port_output` (West `in` pin at `(0, 1)`), `2 × 2` footprint, supporting `0°`/`90°`/`180°`/`270°` rotation (**REQ-EDIT-003**) and required `label` pin naming (**REQ-COMP-004**).
+- **Behavior**: Zero standalone simulation effect; stripped during `compileSchematic` (**ARCH-003**) and aliased with zero tick delay when flattening custom ICs (**REQ-NET-005**).
+
+### Organizational Box (`anno_box` — `REQ-EDIT-009`)
+- **Code Identifier (`typeId`)**: `anno_box` (Palette Category: `'Annotations'`, default `label: 'Group'`).
+- **Visual Style & Layering**:
+  - Semi-transparent rectangular organizational frame (`#161b22` at `alpha = 0.25`, `1.5px` `#6e7681` border in `'dashed'` or `'solid'` style, top-left inside header displaying `label`).
+  - Always rendered in `annotationBackLayer` strictly behind wires, junctions, components, and floating labels.
+  - Always remains upright (`0°` rotation; `RotateComponentsCommand` skips `anno_box`).
+  - Default footprint: `8 × 6` grid units; interactively resizable via 4 corner handles (`NW`, `NE`, `SW`, `SE`) or Inspector steppers.
+- **Inputs & Outputs**: None (`0` inputs, `0` outputs; zero simulation effect).
+- **Hit-Testing & Selection**:
+  - **Hollow interior**: clicking or marquee-dragging strictly inside the box interior selects components/wires inside without selecting the box.
+  - Clicks on the border perimeter (`±hitTol`) or top-left header label rect select/drag the box (`hitTestCanvasPoint` lowest priority after resize handles, actuators, pins, components, wires, and `anno_label`); marquee selects `anno_box` only when intersecting any of its 4 border edges or header label rect.
+- **Configurable Properties**:
+  - `width?: number`: integer `2..100` (default `8`) — box width in grid units.
+  - `height?: number`: integer `2..100` (default `6`) — box height in grid units.
+  - `lineStyle?: 'dashed' | 'solid'` (default `'dashed'`) — border stroke pattern.
+
+### Floating Label (`anno_label` — `REQ-EDIT-009`)
+- **Code Identifier (`typeId`)**: `anno_label` (Palette Category: `'Annotations'`, default `label: 'Label'`).
+- **Visual Style & Layering**:
+  - Borderless floating schematic text rendered in `labelLayer` (above `anno_box` and wires; `#e6edf3` default, `#93c5fd` selected), always upright at `0°` rotation.
+  - Placement footprint `4 × 1` grid units; dynamic canvas hit-box `max(2u, measuredTextWidth) × 1u`.
+- **Inputs & Outputs**: None (`0` inputs, `0` outputs; zero simulation effect).
+- **Configurable Properties**:
+  - `fontSize?: 'sm' | 'md' | 'lg'` (default `'md'`, mapped to `sm = 12px`, `md = 14px`, `lg = 18px`).
+  - Common `label: string` (**REQ-COMP-004**, displayed as **Text** in the Property Inspector).

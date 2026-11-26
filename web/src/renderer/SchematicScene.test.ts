@@ -110,7 +110,7 @@ describe('SchematicScene.ts', () => {
     const scene = new SchematicScene(stage, assets);
 
     expect(stage.children).toHaveLength(2); // gridLayer + worldContainer
-    expect(scene.worldContainer.children).toHaveLength(5); // wire, junction, component, label, overlay
+    expect(scene.worldContainer.children).toHaveLength(6); // annotationBack, wire, junction, component, label, overlay
 
     const customDef: SubcircuitDefinition = {
       id: asSubcircuitId('ic-1'),
@@ -949,6 +949,222 @@ describe('SchematicScene.ts', () => {
     } finally {
       vi.restoreAllMocks();
     }
+
+    scene.destroy();
+    destroyRendererAssets(assets);
+  });
+
+  it('renders anno_box in annotationBackLayer and anno_label in labelLayer with LOD, reconciliation, and resizePreview', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+
+    expect(scene.worldContainer.children).toEqual([
+      scene.annotationBackLayer,
+      scene.wireLayer,
+      scene.junctionLayer,
+      scene.componentLayer,
+      scene.labelLayer,
+      scene.overlayLayer,
+    ]);
+
+    const box: PlacedComponent = {
+      id: asComponentId(201),
+      typeId: 'anno_box',
+      x: asGridX(1),
+      y: asGridY(1),
+      rotation: 0,
+      label: 'ALU Stage',
+      params: { width: 10, height: 8, lineStyle: 'dashed' },
+    };
+    const emptyBox: PlacedComponent = {
+      id: asComponentId(202),
+      typeId: 'anno_box',
+      x: asGridX(14),
+      y: asGridY(1),
+      rotation: 0,
+      label: '',
+      params: { width: 6, height: 4, lineStyle: 'solid' },
+    };
+    const labelTextComp: PlacedComponent = {
+      id: asComponentId(203),
+      typeId: 'anno_label',
+      x: asGridX(2),
+      y: asGridY(10),
+      rotation: 0,
+      label: 'Control Path',
+      params: { fontSize: 'lg' },
+    };
+    const emptyLabelComp: PlacedComponent = {
+      id: asComponentId(204),
+      typeId: 'anno_label',
+      x: asGridX(2),
+      y: asGridY(12),
+      rotation: 0,
+      label: '',
+      params: { fontSize: 'sm' },
+    };
+    const gate = makeComp(205, 'gate_not', 4, 4);
+
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1000, height: 800 });
+    scene.syncState({
+      components: [box, emptyBox, labelTextComp, emptyLabelComp, gate],
+      wires: [],
+      customIcs: createCustomIcRegistry([]),
+      selectedComponentIds: [emptyLabelComp.id],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+
+    // Layer placement: 2 anno_box in annotationBackLayer, 1 gate in componentLayer, 5 labelContainers in labelLayer
+    expect(scene.annotationBackLayer.children).toHaveLength(2);
+    expect(scene.componentLayer.children).toHaveLength(1);
+    expect(scene.labelLayer.children).toHaveLength(5);
+
+    // anno_box inside header text lives in annotationBackLayer (not labelLayer)
+    const boxOuter = scene.annotationBackLayer.children[0] as Container;
+    const boxBody = boxOuter.children[0] as Container;
+    const boxHeaderText = boxBody.children.find((ch): ch is Text => ch instanceof Text);
+    expect(boxHeaderText?.text).toBe('ALU Stage');
+    expect(boxHeaderText?.visible).toBe(true);
+    // Empty anno_box omits header & has zero '! Needs label' warning pill
+    const emptyBoxOuter = scene.annotationBackLayer.children[1] as Container;
+    const emptyBoxBody = emptyBoxOuter.children[0] as Container;
+    expect(emptyBoxBody.children.some((ch) => ch instanceof Text)).toBe(false);
+    const emptyBoxLabelContainer = scene.labelLayer.children[1] as Container;
+    expect(emptyBoxLabelContainer.children).toHaveLength(0);
+
+    // anno_label renders upright text in labelLayer; selected & empty shows '[Empty Label]'
+    const labelContainer3 = scene.labelLayer.children[2] as Container;
+    const ctrlLabel = labelContainer3.children[0] as Text;
+    expect(ctrlLabel.text).toBe('Control Path');
+    expect(ctrlLabel.style.fontSize).toBe(18);
+    expect(ctrlLabel.tint).toBe(RENDERER_COLORS.annoLabelDefault);
+    expect(ctrlLabel.visible).toBe(true);
+
+    const emptyLabelContainer = scene.labelLayer.children[3] as Container;
+    const placeholder = emptyLabelContainer.children[0] as Text;
+    expect(placeholder.text).toBe('[Empty Label]');
+    expect(placeholder.style.fontSize).toBe(12);
+    expect(placeholder.tint).toBe(RENDERER_COLORS.annoLabelPlaceholder);
+    expect(placeholder.alpha).toBe(RENDERER_ALPHAS.annoLabelPlaceholder);
+
+    const findLabelLayerText = (needle: string): Text | undefined => {
+      for (const child of scene.labelLayer.children) {
+        if (child instanceof Container) {
+          const found = child.children.find(
+            (ch): ch is Text => ch instanceof Text && ch.text === needle,
+          );
+          if (found !== undefined) return found;
+        }
+      }
+      return undefined;
+    };
+
+    // Unselected empty anno_label hides placeholder cleanly; selected non-empty highlights #93c5fd
+    scene.syncState({
+      components: [box, emptyBox, labelTextComp, emptyLabelComp, gate],
+      wires: [],
+      customIcs: createCustomIcRegistry([]),
+      selectedComponentIds: [labelTextComp.id],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+    expect(findLabelLayerText('[Empty Label]')).toBeUndefined();
+    const selectedLabel = findLabelLayerText('Control Path');
+    expect(selectedLabel).toBeDefined();
+    expect(selectedLabel?.tint).toBe(RENDERER_COLORS.annoLabelSelected);
+
+    // LOD < 35% hides unselected anno_box header while keeping selected anno_label visible
+    scene.setCamera({ panX: 0, panY: 0, zoom: 0.3 }, { width: 1000, height: 800 });
+    expect(boxHeaderText?.visible).toBe(false);
+    expect(selectedLabel?.visible).toBe(true);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 0.35 }, { width: 1000, height: 800 });
+    expect(boxHeaderText?.visible).toBe(true);
+
+    // Reconciliation rebuilds when width/height/lineStyle/fontSize change
+    const updatedBox: PlacedComponent = {
+      ...box,
+      params: { width: 14, height: 10, lineStyle: 'solid' },
+    };
+    const updatedLabel: PlacedComponent = {
+      ...labelTextComp,
+      params: { fontSize: 'sm' },
+    };
+    scene.syncState({
+      components: [updatedBox, emptyBox, updatedLabel, emptyLabelComp, gate],
+      wires: [],
+      customIcs: createCustomIcRegistry([]),
+      selectedComponentIds: [updatedBox.id],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+    expect(scene.annotationBackLayer.children.includes(boxOuter)).toBe(false);
+    expect(findLabelLayerText('Control Path')?.style.fontSize).toBe(12);
+
+    // Live signals do not throw or mutate annotations
+    expect(() =>
+      scene.updateLiveSignals(
+        new Uint8Array(8),
+        4,
+        new Set(),
+        () => undefined,
+        () => undefined,
+      ),
+    ).not.toThrow();
+
+    // resizePreview and 0-deg ghostPreview render into interactiveOverlayGfx
+    scene.syncInteraction({
+      mode: 'resizing-annotation',
+      cursor: 'nwse-resize',
+      hover: { kind: 'none' },
+      marqueeRect: null,
+      dragPreview: null,
+      resizePreview: {
+        componentId: updatedBox.id,
+        corner: 'se',
+        x: asGridX(1),
+        y: asGridY(1),
+        width: 16,
+        height: 11,
+      },
+      wiringPreview: null,
+      ghostPreview: null,
+    });
+    const overlayGfx = scene.overlayLayer.children[3] as Graphics;
+    expect(overlayGfx.context.instructions.length).toBeGreaterThan(0);
+
+    scene.syncInteraction({
+      mode: 'placing-ghost',
+      cursor: 'crosshair',
+      hover: { kind: 'none' },
+      marqueeRect: null,
+      dragPreview: null,
+      resizePreview: null,
+      wiringPreview: null,
+      ghostPreview: {
+        typeId: 'anno_box',
+        rotation: 0,
+        visualWorldX: 48,
+        visualWorldY: 48,
+        landingGridX: asGridX(2),
+        landingGridY: asGridY(2),
+        showLandingOutline: false,
+      },
+    });
+    expect(overlayGfx.context.instructions.length).toBeGreaterThan(0);
 
     scene.destroy();
     destroyRendererAssets(assets);

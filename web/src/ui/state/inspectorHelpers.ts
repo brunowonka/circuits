@@ -76,3 +76,15 @@ export function formatRgbHex(r: number, g: number, b: number): string {
   const toHex2 = (n: number): string => (n & 0xff).toString(16).toUpperCase().padStart(2, '0');
   return `#${toHex2(r)}${toHex2(g)}${toHex2(b)}`;
 }
+
+export function parseAnnotationDimension(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number.parseInt(trimmed, 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 2 || parsed > 100) {
+    return null;
+  }
+  return parsed;
+}

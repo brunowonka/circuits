@@ -1660,4 +1660,151 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(pixiCanvasSvelteRaw).toContain('onStepByteInput');
     expect(pixiCanvasSvelteRaw).toContain('NO_PENDING_BYTE');
   });
+
+  it('supports anno_box and anno_label placement, validation, undoable resize, upright 0° lock, zero sim effect, and UI template wiring', async () => {
+    const pt = (x: number, y: number) => ({ x: asGridX(x), y: asGridY(y) });
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    // 1. Catalog search matches Annotations category, box, label, and REQ-EDIT-009
+    logic.setPaletteSearchQuery('anno');
+    expect(logic.filteredCatalog.map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
+    logic.setPaletteSearchQuery('REQ-EDIT-009');
+    expect(logic.filteredCatalog.map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
+    logic.setPaletteSearchQuery('');
+
+    // 2. Armed annotation ignores rotateSelectedOrGhost & double-click placement applies defaults
+    logic.armPlacement('anno_box');
+    logic.rotateSelectedOrGhost(90);
+    expect(logic.ghostRotation).toBe(0);
+    logic.armPlacement(null);
+
+    const box = logic.placeComponent('anno_box'); // omitted position -> double-click path
+    const label = logic.placeComponent('anno_label', { x: 12, y: 2 });
+    expect(box).not.toBeNull();
+    expect(label).not.toBeNull();
+    if (box === null || label === null) return;
+
+    expect(box.label).toBe('Group');
+    expect(box.rotation).toBe(0);
+    expect(box.params).toEqual({ width: 8, height: 6, lineStyle: 'dashed' });
+    expect(label.label).toBe('Label');
+    expect(label.rotation).toBe(0);
+    expect(label.params).toEqual({ fontSize: 'md' });
+
+    // Annotation-only schematic compiles to 0 primitives / 0 nodes
+    expect(logic.lastValidPrimitiveCount).toBe(0);
+    expect(logic.lastValidNetlist?.nodeCount).toBe(0);
+    expect(logic.lastValidNetlist?.components).toEqual([]);
+
+    // 3. Pure-annotation rotation is a clean no-op (no undo push, no dirty flag)
+    expect(await logic.saveActiveProject()).toBe(true);
+    expect(logic.isDirty).toBe(false);
+    logic.selectComponents([box.id, label.id]);
+    logic.rotateSelectedOrGhost(90);
+    logic.rotateComponents([box.id], 90);
+    expect(logic.isDirty).toBe(false);
+
+    // 4. updateComponentProps validates x, y, width, height, lineStyle, fontSize & preserves x/y on resize
+    logic.updateComponentProps(box.id, {
+      x: asGridX(-0),
+      y: asGridY(1),
+      params: { width: 20, height: 12, lineStyle: 'solid' },
+    });
+    const resizedBox = logic.activeProject.schematic.components.find((c) => c.id === box.id);
+    expect(Object.is(resizedBox?.x, 0)).toBe(true);
+    expect(resizedBox?.y).toBe(1);
+    expect(resizedBox?.params).toEqual({ width: 20, height: 12, lineStyle: 'solid' });
+
+    // Invalid annotation params are rejected cleanly
+    logic.updateComponentProps(box.id, { params: { width: 1 } });
+    logic.updateComponentProps(box.id, { params: { height: 101 } });
+    logic.updateComponentProps(box.id, { params: { width: 4.5 } });
+    logic.updateComponentProps(box.id, { x: 1.5 as ReturnType<typeof asGridX> });
+    logic.updateComponentProps(box.id, {
+      params: { lineStyle: 'dotted' as 'solid' },
+    });
+    logic.updateComponentProps(label.id, {
+      params: { fontSize: 'xl' as 'lg' },
+    });
+    const afterInvalidBox = logic.activeProject.schematic.components.find((c) => c.id === box.id);
+    expect(afterInvalidBox?.params).toEqual({ width: 20, height: 12, lineStyle: 'solid' });
+
+    // Empty label & valid fontSize update
+    logic.updateComponentProps(label.id, { label: '', params: { fontSize: 'lg' } });
+    const updatedLabel = logic.activeProject.schematic.components.find((c) => c.id === label.id);
+    expect(updatedLabel?.label).toBe('');
+    expect(updatedLabel?.params).toEqual({ fontSize: 'lg' });
+
+    // Undo / Redo restores (x, y, width, height, lineStyle) atomically
+    logic.undo(); // undo label edit
+    logic.undo(); // undo box resize
+    const undoneBox = logic.activeProject.schematic.components.find((c) => c.id === box.id);
+    expect(undoneBox?.x).toBe(box.x);
+    expect(undoneBox?.y).toBe(box.y);
+    expect(undoneBox?.params).toEqual({ width: 8, height: 6, lineStyle: 'dashed' });
+    logic.redo();
+    const redoneBox = logic.activeProject.schematic.components.find((c) => c.id === box.id);
+    expect(redoneBox?.x).toBe(0);
+    expect(redoneBox?.y).toBe(1);
+    expect(redoneBox?.params).toEqual({ width: 20, height: 12, lineStyle: 'solid' });
+
+    // 5. Mixed selection rotates only non-annotations
+    const gate = logic.placeComponent('gate_not', { x: 4, y: 4 });
+    expect(gate).not.toBeNull();
+    if (gate === null) return;
+    logic.selectComponents([box.id, gate.id]);
+    logic.rotateSelectedOrGhost(90);
+    expect(logic.activeProject.schematic.components.find((c) => c.id === gate.id)?.rotation).toBe(
+      90,
+    );
+    expect(logic.activeProject.schematic.components.find((c) => c.id === box.id)?.rotation).toBe(0);
+
+    // 6. Live simulation preservation: editing annotations while clock+not+led runs keeps tick & phase
+    const clk = logic.placeComponent(
+      'io_clock',
+      { x: 0, y: 14 },
+      { params: { halfPeriodTicks: 3 } },
+    );
+    const inv = logic.placeComponent('gate_not', { x: 4, y: 14 });
+    const led = logic.placeComponent('io_led', { x: 8, y: 14 });
+    expect(clk && inv && led).toBeTruthy();
+    if (!clk || !inv || !led) return;
+    logic.commitWireRoute([pt(2, 15), pt(4, 15)]);
+    logic.commitWireRoute([pt(6, 15), pt(8, 15)]);
+    await logic.waitForWorkerSync();
+    await logic.stepTick();
+    await logic.stepTick();
+    const tickBefore = logic.telemetry.tick;
+    const clkOutBefore = logic.getComponentPinStates(clk.id).out;
+
+    logic.updateComponentProps(box.id, { label: 'Live Edit', params: { width: 12 } });
+    logic.moveComponentsWithRubberBand([label.id], 2, 1);
+    await logic.waitForWorkerSync();
+    expect(logic.telemetry.tick).toBe(tickBefore);
+    expect(logic.getComponentPinStates(clk.id).out).toBe(clkOutBefore);
+
+    // 7. Svelte template invariants for PartsPalette, PropertyInspector, and PixiCanvas
+    const subIdx = partsPaletteSvelteRaw.indexOf("'Subcircuit Ports'");
+    const annoIdx = partsPaletteSvelteRaw.indexOf("'Annotations'");
+    const customIdx = partsPaletteSvelteRaw.indexOf("'Custom ICs'");
+    expect(annoIdx).toBeGreaterThan(subIdx);
+    expect(customIdx).toBeGreaterThan(annoIdx);
+    expect(partsPaletteSvelteRaw).toContain("item.typeId === 'anno_box'");
+    expect(partsPaletteSvelteRaw).toContain("item.typeId === 'anno_label'");
+
+    expect(propertyInspectorSvelteRaw).toContain("selectedComp.typeId === 'anno_box'");
+    expect(propertyInspectorSvelteRaw).toContain("selectedComp.typeId === 'anno_label'");
+    expect(propertyInspectorSvelteRaw).toContain('!isSelectedAnnotation');
+    expect(propertyInspectorSvelteRaw).toContain(
+      '!hasRotatableSelection || workspace.activePeekIc !== null',
+    );
+    expect(propertyInspectorSvelteRaw).toContain('Width (u)');
+    expect(propertyInspectorSvelteRaw).toContain('Height (u)');
+    expect(propertyInspectorSvelteRaw).toContain('Line Style');
+    expect(propertyInspectorSvelteRaw).toContain('Text Size');
+
+    expect(pixiCanvasSvelteRaw).toContain('onResizeAnnotationBox');
+  });
 });

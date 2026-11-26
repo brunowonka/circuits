@@ -8,6 +8,10 @@ import {
   createEmptyProject,
   createEmptySchematic,
   getMaxComponentId,
+  isAnnotationTypeId,
+  isBuiltinComponentTypeId,
+  isCustomComponentTypeId,
+  isPortMarkerTypeId,
   rotateRotationDeg,
 } from './schematic';
 
@@ -142,5 +146,19 @@ describe('core schematic helpers & pin rotations', () => {
     expect(maxId).toBe(42);
     expect(rotateRotationDeg(0, -90)).toBe(270);
     expect(rotateRotationDeg(270, 90)).toBe(0);
+  });
+
+  it('classifies anno_box and anno_label exclusively via isAnnotationTypeId', () => {
+    expect(isAnnotationTypeId('anno_box')).toBe(true);
+    expect(isAnnotationTypeId('anno_label')).toBe(true);
+    for (const nonAnnotation of ['gate_not', 'port_input', 'custom_foo', 'anno_unknown', '']) {
+      expect(isAnnotationTypeId(nonAnnotation)).toBe(false);
+    }
+
+    for (const annoType of ['anno_box', 'anno_label'] as const) {
+      expect(isBuiltinComponentTypeId(annoType)).toBe(false);
+      expect(isPortMarkerTypeId(annoType)).toBe(false);
+      expect(isCustomComponentTypeId(annoType)).toBe(false);
+    }
   });
 });
