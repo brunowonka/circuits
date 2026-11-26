@@ -29,3 +29,21 @@ Do not load every specification upfront; read only the documents relevant to you
 | Product & functional requirements (`REQ-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Built-in gates, inputs & indicator specifications (`COMP-*`) | [COMPONENTS.md](COMPONENTS.md) |
 | Rust & TypeScript semantic typing, lint & test rules (`STYLE-*`) | [CODE_STYLE.md](CODE_STYLE.md) |
+
+## Dev Server (Vite on `localhost` Only)
+
+To stand up the Vite dev server from the repository root:
+
+1. **Build Wasm bindings** (required on a fresh checkout/worktree or after Rust changes):
+   ```sh
+   ./scripts/build-wasm.sh
+   ```
+2. **Install frontend dependencies** (required if `web/node_modules/` does not exist; otherwise `./scripts/dev.sh` falls back to `scripts/serve-static.py` instead of Vite):
+   ```sh
+   npm --prefix web install
+   ```
+3. **Start Vite listening on `localhost` only** (COOP/COEP headers for `SharedArrayBuffer` are configured in [web/vite.config.ts](web/vite.config.ts)):
+   ```sh
+   ./scripts/dev.sh --host localhost
+   ```
+   (Equivalent to `npm --prefix web run dev -- --host localhost`. Never pass `--host 0.0.0.0` or bare `--host`.)
