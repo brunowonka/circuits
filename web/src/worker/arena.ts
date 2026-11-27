@@ -1,4 +1,10 @@
-import { type ComponentId, type LogicLevel, type NodeId, asComponentId } from '../core';
+import {
+  type ComponentId,
+  type LogicLevel,
+  MAX_SAFE_COMPONENT_ID,
+  type NodeId,
+  asComponentId,
+} from '../core';
 import {
   INPUT_KIND_BUTTON_SET,
   INPUT_KIND_BYTE_SET,
@@ -50,6 +56,41 @@ export const U32_ACTIVE_VRAM_COUNT = 27;
 export const U32_WRITE_IDX = 32;
 export const U32_COALESCED_OVERFLOW_COUNT = 33;
 export const U32_READ_IDX = 48;
+
+// 32-byte VRAM_DIR entry layout (`IPC_PROTOCOL.md` §5.6)
+export const VRAM_DIR_ENTRY_BYTES = 32 as const;
+export const VRAM_PIXEL_FORMAT_R8_UNORM = 1 as const;
+export const VRAM_PIXEL_FORMAT_RGBA8_UNORM = 2 as const;
+
+export type VramPixelFormat = 1 | 2;
+
+export const VRAM_DIR_U64_COMPONENT_ID_OFFSET = 0 as const; // +0x00 (8B BigUint64Array)
+export const VRAM_DIR_U32_BYTE_OFFSET_OFFSET = 2 as const; // +0x08 (4B Uint32Array)
+export const VRAM_DIR_U32_BYTE_LENGTH_OFFSET = 3 as const; // +0x0C (4B Uint32Array)
+export const VRAM_DIR_U16_WIDTH_OFFSET = 8 as const; // +0x10 (2B Uint16Array)
+export const VRAM_DIR_U16_HEIGHT_OFFSET = 9 as const; // +0x12 (2B Uint16Array)
+export const VRAM_DIR_U16_PIXEL_FORMAT_OFFSET = 10 as const; // +0x14 (2B Uint16Array)
+export const VRAM_DIR_U16_STRIDE_BYTES_OFFSET = 11 as const; // +0x16 (2B Uint16Array)
+export const VRAM_DIR_U32_DIRTY_GENERATION_OFFSET = 6 as const; // +0x18 (4B Atomic Uint32Array)
+export const VRAM_DIR_U32_RESERVED_OFFSET = 7 as const; // +0x1C (4B Uint32Array)
+
+export interface VramDescriptor {
+  readonly slot: number;
+  readonly componentId: ComponentId;
+  readonly byteOffset: number;
+  readonly byteLength: number;
+  readonly width: number;
+  readonly height: number;
+  readonly pixelFormat: VramPixelFormat;
+  readonly strideBytes: number;
+  readonly dirtyGeneration: number;
+}
+
+export interface VramRegionReadResult {
+  readonly descriptor: VramDescriptor;
+  readonly dirtyGeneration: number;
+  readonly data: Uint8Array;
+}
 
 export function alignUp64(byteOffset: number): number {
   return Math.ceil(byteOffset / 64) * 64;
@@ -471,25 +512,31 @@ export class ArenaConsumer {
 
 export class ArenaReader {
   private layout: ArenaLayout;
+  private u16: Uint16Array;
   private u32: Uint32Array;
   private i32: Int32Array;
   private u64: BigUint64Array;
   private nodeStates: Uint8Array;
+  private bytes: Uint8Array;
 
   constructor(sab: SharedArrayBuffer) {
     this.layout = validateArenaHeader(sab);
+    this.u16 = new Uint16Array(sab);
     this.u32 = new Uint32Array(sab);
     this.i32 = new Int32Array(sab);
     this.u64 = new BigUint64Array(sab);
     this.nodeStates = new Uint8Array(sab, this.layout.nodeStatesOffset, this.layout.maxNodes);
+    this.bytes = new Uint8Array(sab);
   }
 
   switchArena(sab: SharedArrayBuffer): void {
     this.layout = validateArenaHeader(sab);
+    this.u16 = new Uint16Array(sab);
     this.u32 = new Uint32Array(sab);
     this.i32 = new Int32Array(sab);
     this.u64 = new BigUint64Array(sab);
     this.nodeStates = new Uint8Array(sab, this.layout.nodeStatesOffset, this.layout.maxNodes);
+    this.bytes = new Uint8Array(sab);
   }
 
   readTelemetry(): TelemetrySnapshot {
@@ -543,6 +590,136 @@ export class ArenaReader {
 
   getMaxNodes(): number {
     return this.layout.maxNodes;
+  }
+
+  getVramDirMaxEntries(): number {
+    return this.layout.vramDirMaxEntries;
+  }
+
+  getVramPoolByteLength(): number {
+    return this.layout.vramPoolByteLength;
+  }
+
+  getVramDirOffset(): number {
+    return this.layout.vramDirOffset;
+  }
+
+  getVramPoolOffset(): number {
+    return this.layout.vramPoolOffset;
+  }
+
+  readVramDirtyGeneration(slot: number): number {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= this.layout.vramDirMaxEntries) {
+      return 0;
+    }
+    const entryBase = this.layout.vramDirOffset + slot * VRAM_DIR_ENTRY_BYTES;
+    return Atomics.load(this.u32, (entryBase >>> 2) + VRAM_DIR_U32_DIRTY_GENERATION_OFFSET);
+  }
+
+  private readDescriptorAtSlot(slot: number): VramDescriptor | null {
+    const entryBase = this.layout.vramDirOffset + slot * VRAM_DIR_ENTRY_BYTES;
+    const dirtyGeneration = Atomics.load(
+      this.u32,
+      (entryBase >>> 2) + VRAM_DIR_U32_DIRTY_GENERATION_OFFSET,
+    );
+    const rawId = Atomics.load(this.u64, (entryBase >>> 3) + VRAM_DIR_U64_COMPONENT_ID_OFFSET);
+    if (rawId < 1n || rawId > BigInt(MAX_SAFE_COMPONENT_ID)) {
+      return null;
+    }
+    const componentId = asComponentId(Number(rawId));
+    const byteOffset = this.u32[(entryBase >>> 2) + VRAM_DIR_U32_BYTE_OFFSET_OFFSET] ?? 0;
+    const byteLength = this.u32[(entryBase >>> 2) + VRAM_DIR_U32_BYTE_LENGTH_OFFSET] ?? 0;
+    const width = this.u16[(entryBase >>> 1) + VRAM_DIR_U16_WIDTH_OFFSET] ?? 0;
+    const height = this.u16[(entryBase >>> 1) + VRAM_DIR_U16_HEIGHT_OFFSET] ?? 0;
+    const rawFormat = this.u16[(entryBase >>> 1) + VRAM_DIR_U16_PIXEL_FORMAT_OFFSET] ?? 0;
+    const strideBytes = this.u16[(entryBase >>> 1) + VRAM_DIR_U16_STRIDE_BYTES_OFFSET] ?? 0;
+
+    if (rawFormat !== VRAM_PIXEL_FORMAT_R8_UNORM && rawFormat !== VRAM_PIXEL_FORMAT_RGBA8_UNORM) {
+      return null;
+    }
+    const poolStart = this.layout.vramPoolOffset;
+    const poolEnd = poolStart + this.layout.vramPoolByteLength;
+    if (
+      byteLength === 0 ||
+      byteOffset % 64 !== 0 ||
+      byteOffset < poolStart ||
+      byteOffset + byteLength > poolEnd
+    ) {
+      return null;
+    }
+
+    return {
+      slot,
+      componentId,
+      byteOffset,
+      byteLength,
+      width,
+      height,
+      pixelFormat: rawFormat,
+      strideBytes,
+      dirtyGeneration,
+    };
+  }
+
+  getVramDescriptors(): VramDescriptor[] {
+    const activeCount = Math.min(
+      Atomics.load(this.u32, U32_ACTIVE_VRAM_COUNT),
+      this.layout.vramDirMaxEntries,
+    );
+    const descriptors: VramDescriptor[] = [];
+    for (let slot = 0; slot < activeCount; slot++) {
+      const desc = this.readDescriptorAtSlot(slot);
+      if (desc !== null) {
+        descriptors.push(desc);
+      }
+    }
+    return descriptors;
+  }
+
+  readVramRegion(componentId: ComponentId, out?: Uint8Array): VramRegionReadResult | null {
+    if (
+      !Number.isSafeInteger(componentId) ||
+      componentId < 1 ||
+      componentId > MAX_SAFE_COMPONENT_ID
+    ) {
+      return null;
+    }
+    const activeCount = Math.min(
+      Atomics.load(this.u32, U32_ACTIVE_VRAM_COUNT),
+      this.layout.vramDirMaxEntries,
+    );
+    for (let slot = 0; slot < activeCount; slot++) {
+      const desc = this.readDescriptorAtSlot(slot);
+      if (desc === null || desc.componentId !== componentId) {
+        continue;
+      }
+      // Re-load DIRTY_GENERATION strictly BEFORE reading pixel bytes (`IPC_PROTOCOL.md` §5.7).
+      const entryBase = this.layout.vramDirOffset + slot * VRAM_DIR_ENTRY_BYTES;
+      const dirtyGeneration = Atomics.load(
+        this.u32,
+        (entryBase >>> 2) + VRAM_DIR_U32_DIRTY_GENERATION_OFFSET,
+      );
+      const isSharedOut =
+        typeof SharedArrayBuffer === 'function' &&
+        out !== undefined &&
+        out.buffer instanceof SharedArrayBuffer;
+      const target =
+        out !== undefined && !isSharedOut && out.byteLength >= desc.byteLength
+          ? out.byteLength === desc.byteLength
+            ? out
+            : out.subarray(0, desc.byteLength)
+          : new Uint8Array(desc.byteLength);
+      target.set(this.bytes.subarray(desc.byteOffset, desc.byteOffset + desc.byteLength), 0);
+      return {
+        descriptor: {
+          ...desc,
+          dirtyGeneration,
+        },
+        dirtyGeneration,
+        data: target,
+      };
+    }
+    return null;
   }
 
   getRingStats(): {

@@ -18,6 +18,18 @@ import {
   U64_ACHIEVED_MILLIHZ,
   U64_CURRENT_TICK,
   U64_TARGET_MILLIHZ,
+  VRAM_DIR_ENTRY_BYTES,
+  VRAM_DIR_U16_HEIGHT_OFFSET,
+  VRAM_DIR_U16_PIXEL_FORMAT_OFFSET,
+  VRAM_DIR_U16_STRIDE_BYTES_OFFSET,
+  VRAM_DIR_U16_WIDTH_OFFSET,
+  VRAM_DIR_U32_BYTE_LENGTH_OFFSET,
+  VRAM_DIR_U32_BYTE_OFFSET_OFFSET,
+  VRAM_DIR_U32_DIRTY_GENERATION_OFFSET,
+  VRAM_DIR_U32_RESERVED_OFFSET,
+  VRAM_DIR_U64_COMPONENT_ID_OFFSET,
+  VRAM_PIXEL_FORMAT_R8_UNORM,
+  VRAM_PIXEL_FORMAT_RGBA8_UNORM,
   allocateArena,
   computeArenaLayout,
   validateArenaHeader,
@@ -251,5 +263,119 @@ describe('SAB arena layout, telemetry & SPSC ring', () => {
     for (const badByte of [-1, 256, 1.5, Number.NaN]) {
       expect(() => producer.enqueue(inputId, INPUT_KIND_BYTE_SET, badByte)).toThrow(RangeError);
     }
+  });
+
+  it('reads 32B VRAM_DIR descriptors, 53-bit ComponentIds, DIRTY_GENERATION, and non-shared pixel copies', () => {
+    const { sab, layout } = allocateArena({
+      arenaGeneration: 1,
+      maxNodes: 128,
+      vramDirMaxEntries: 4,
+      vramPoolByteLength: 512,
+    });
+    const u16 = new Uint16Array(sab);
+    const u32 = new Uint32Array(sab);
+    const u64 = new BigUint64Array(sab);
+    const bytes = new Uint8Array(sab);
+
+    const id0 = asComponentId(2 ** 32 + 99);
+    const id1 = asComponentId(MAX_SAFE_COMPONENT_ID);
+
+    // Slot 0: 25x1 R8_UNORM at poolOffset + 0
+    const base0 = layout.vramDirOffset + 0 * VRAM_DIR_ENTRY_BYTES;
+    const offset0 = layout.vramPoolOffset;
+    Atomics.store(u64, (base0 >>> 3) + VRAM_DIR_U64_COMPONENT_ID_OFFSET, BigInt(id0));
+    u32[(base0 >>> 2) + VRAM_DIR_U32_BYTE_OFFSET_OFFSET] = offset0;
+    u32[(base0 >>> 2) + VRAM_DIR_U32_BYTE_LENGTH_OFFSET] = 25;
+    u16[(base0 >>> 1) + VRAM_DIR_U16_WIDTH_OFFSET] = 25;
+    u16[(base0 >>> 1) + VRAM_DIR_U16_HEIGHT_OFFSET] = 1;
+    u16[(base0 >>> 1) + VRAM_DIR_U16_PIXEL_FORMAT_OFFSET] = VRAM_PIXEL_FORMAT_R8_UNORM;
+    u16[(base0 >>> 1) + VRAM_DIR_U16_STRIDE_BYTES_OFFSET] = 25;
+    u32[(base0 >>> 2) + VRAM_DIR_U32_RESERVED_OFFSET] = 0;
+    for (let i = 0; i < 25; i++) {
+      bytes[offset0 + i] = 0x41 + i;
+    }
+    Atomics.store(u32, (base0 >>> 2) + VRAM_DIR_U32_DIRTY_GENERATION_OFFSET, 7);
+
+    // Slot 1: 8x8 RGBA8_UNORM at poolOffset + 64
+    const base1 = layout.vramDirOffset + 1 * VRAM_DIR_ENTRY_BYTES;
+    const offset1 = layout.vramPoolOffset + 64;
+    Atomics.store(u64, (base1 >>> 3) + VRAM_DIR_U64_COMPONENT_ID_OFFSET, BigInt(id1));
+    u32[(base1 >>> 2) + VRAM_DIR_U32_BYTE_OFFSET_OFFSET] = offset1;
+    u32[(base1 >>> 2) + VRAM_DIR_U32_BYTE_LENGTH_OFFSET] = 256;
+    u16[(base1 >>> 1) + VRAM_DIR_U16_WIDTH_OFFSET] = 8;
+    u16[(base1 >>> 1) + VRAM_DIR_U16_HEIGHT_OFFSET] = 8;
+    u16[(base1 >>> 1) + VRAM_DIR_U16_PIXEL_FORMAT_OFFSET] = VRAM_PIXEL_FORMAT_RGBA8_UNORM;
+    u16[(base1 >>> 1) + VRAM_DIR_U16_STRIDE_BYTES_OFFSET] = 32;
+    bytes[offset1] = 0xde;
+    bytes[offset1 + 255] = 0xad;
+    Atomics.store(u32, (base1 >>> 2) + VRAM_DIR_U32_DIRTY_GENERATION_OFFSET, 12);
+
+    // Slot 2: corrupted unaligned byteOffset (should be skipped safely)
+    const base2 = layout.vramDirOffset + 2 * VRAM_DIR_ENTRY_BYTES;
+    Atomics.store(u64, (base2 >>> 3) + VRAM_DIR_U64_COMPONENT_ID_OFFSET, 555n);
+    u32[(base2 >>> 2) + VRAM_DIR_U32_BYTE_OFFSET_OFFSET] = layout.vramPoolOffset + 1;
+    u32[(base2 >>> 2) + VRAM_DIR_U32_BYTE_LENGTH_OFFSET] = 16;
+    u16[(base2 >>> 1) + VRAM_DIR_U16_PIXEL_FORMAT_OFFSET] = VRAM_PIXEL_FORMAT_R8_UNORM;
+
+    Atomics.store(u32, U32_ACTIVE_VRAM_COUNT, 3);
+
+    const reader = new ArenaReader(sab);
+    expect(reader.getVramDirMaxEntries()).toBe(4);
+    expect(reader.getVramPoolByteLength()).toBe(512);
+    expect(reader.getVramDirOffset()).toBe(layout.vramDirOffset);
+    expect(reader.getVramPoolOffset()).toBe(layout.vramPoolOffset);
+    expect(reader.readVramDirtyGeneration(0)).toBe(7);
+    expect(reader.readVramDirtyGeneration(1)).toBe(12);
+    expect(reader.readVramDirtyGeneration(-1)).toBe(0);
+    expect(reader.readVramDirtyGeneration(99)).toBe(0);
+
+    const descs = reader.getVramDescriptors();
+    expect(descs).toEqual([
+      {
+        slot: 0,
+        componentId: id0,
+        byteOffset: offset0,
+        byteLength: 25,
+        width: 25,
+        height: 1,
+        pixelFormat: VRAM_PIXEL_FORMAT_R8_UNORM,
+        strideBytes: 25,
+        dirtyGeneration: 7,
+      },
+      {
+        slot: 1,
+        componentId: id1,
+        byteOffset: offset1,
+        byteLength: 256,
+        width: 8,
+        height: 8,
+        pixelFormat: VRAM_PIXEL_FORMAT_RGBA8_UNORM,
+        strideBytes: 32,
+        dirtyGeneration: 12,
+      },
+    ]);
+
+    const read0 = reader.readVramRegion(id0);
+    expect(read0).not.toBeNull();
+    expect(read0?.dirtyGeneration).toBe(7);
+    expect(read0?.data.buffer).not.toBeInstanceOf(SharedArrayBuffer);
+    expect(read0?.data[0]).toBe(0x41);
+    expect(read0?.data[24]).toBe(0x41 + 24);
+
+    // Reusable non-shared buffer & rejection of SharedArrayBuffer scratch
+    const scratch = new Uint8Array(300);
+    const read1 = reader.readVramRegion(id1, scratch);
+    expect(read1?.data.buffer).toBe(scratch.buffer);
+    expect(read1?.data.byteLength).toBe(256);
+    expect(read1?.data[0]).toBe(0xde);
+    expect(read1?.data[255]).toBe(0xad);
+
+    const sabScratch = new Uint8Array(new SharedArrayBuffer(256));
+    const readNonShared = reader.readVramRegion(id1, sabScratch);
+    expect(readNonShared?.data.buffer).not.toBeInstanceOf(SharedArrayBuffer);
+    expect(readNonShared?.data[0]).toBe(0xde);
+
+    expect(reader.readVramRegion(asComponentId(555))).toBeNull();
+    expect(reader.readVramRegion(asComponentId(999))).toBeNull();
   });
 });

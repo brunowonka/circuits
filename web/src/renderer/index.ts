@@ -92,7 +92,9 @@ export {
   resolveSignalLevel,
   resolveWireVisualState,
   type GridLodState,
+  type ReadVramRegionFn,
   type SceneSyncInput,
+  type VramRegionSnapshot,
   type WireVisualState,
 } from './SchematicScene';
 

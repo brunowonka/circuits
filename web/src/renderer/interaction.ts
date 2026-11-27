@@ -153,7 +153,8 @@ export type InteractionEffect =
       readonly y: GridY;
       readonly width: number;
       readonly height: number;
-    };
+    }
+  | { readonly type: 'open-memory-detail'; readonly componentId: ComponentId };
 
 export interface InteractionHoverState {
   readonly kind: 'none' | 'component' | 'pin' | 'wire' | 'inner-actuator' | 'resize-handle';
@@ -241,6 +242,8 @@ interface InternalMarqueeState {
 interface InternalDragState {
   readonly pointerId: number;
   readonly componentIds: readonly ComponentId[];
+  readonly openableMemoryId: ComponentId | null;
+  readonly interruptedByPan: boolean;
   readonly startScreenX: number;
   readonly startScreenY: number;
   readonly startWorldX: number;
@@ -289,6 +292,7 @@ export interface CanvasInteractionController {
   handlePointerDown(ev: PointerInputEvent): InteractionEffect[];
   handlePointerMove(ev: PointerInputEvent): InteractionEffect[];
   handlePointerUp(ev: PointerInputEvent, outside?: boolean): InteractionEffect[];
+  handleDoubleClick(ev: PointerInputEvent): InteractionEffect[];
   handlePointerCancel(ev: PointerInputEvent): InteractionEffect[];
   handleWheel(ev: WheelInputEvent): InteractionEffect[];
   handleKeyDown(ev: KeyInputEvent): InteractionEffect[];
@@ -358,6 +362,7 @@ export function createCanvasInteractionController(
     readonly actuatorId: ActuatorZoneId;
   } | null = null;
   let swallowedPointerId: number | null = null;
+  let suppressNextDoubleClick = false;
   let preferredOrientation: OrientationPreference = 'horizontal-first';
   let hoverState: InteractionHoverState = NO_HOVER;
   let lastPointerScreen: { readonly x: number; readonly y: number } | null = null;
@@ -416,6 +421,37 @@ export function createCanvasInteractionController(
       pressingButton = null;
       effects.push({ type: 'release-button', componentId: id });
     }
+  };
+
+  const hitMemoryBodyForOpen = (ev: PointerInputEvent): ComponentId | null => {
+    if (
+      ctx.readOnly ||
+      ctx.toolMode !== 'select' ||
+      ctx.armedComponentTypeId !== null ||
+      panState !== null ||
+      ev.button !== BUTTON_LEFT ||
+      Boolean(ev.shiftKey) ||
+      Boolean(ev.ctrlKey) ||
+      Boolean(ev.metaKey)
+    ) {
+      return null;
+    }
+    const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+    const hit = hitTestCanvasPoint(
+      world.x,
+      world.y,
+      ctx.schematic,
+      ctx.camera.zoom,
+      ctx.customIcs,
+      {
+        selectedComponentIds: ctx.selectedComponentIds,
+        readOnly: ctx.readOnly,
+      },
+    );
+    if (hit?.kind === 'component' && hit.component.typeId === 'mem_rw_64k') {
+      return hit.component.id;
+    }
+    return null;
   };
 
   const updateHoverAtScreen = (screenX: number, screenY: number): void => {
@@ -622,7 +658,10 @@ export function createCanvasInteractionController(
           !nextCtx.readOnly &&
           nextCtx.schematic.components.some((c) => c.id === pressingButton?.componentId);
         if (!stillExists) {
+          const orphanPointerId = pressingButton.pointerId;
           releaseActiveButtonIfAny(effects);
+          swallowedPointerId = orphanPointerId;
+          suppressNextDoubleClick = true;
         }
       }
 
@@ -689,6 +728,7 @@ export function createCanvasInteractionController(
 
     handlePointerDown(ev: PointerInputEvent): InteractionEffect[] {
       const effects: InteractionEffect[] = [];
+      suppressNextDoubleClick = false;
       lastPointerScreen = { x: ev.screenX, y: ev.screenY };
 
       // Middle mouse button always pans in any mode, preserving suspended wiring
@@ -696,6 +736,9 @@ export function createCanvasInteractionController(
         if (wiringState !== null && suspendedWiringState === null) {
           suspendedWiringState = wiringState;
           wiringState = null;
+        }
+        if (dragState !== null) {
+          dragState = { ...dragState, interruptedByPan: true };
         }
         panState = {
           pointerId: ev.pointerId,
@@ -711,12 +754,14 @@ export function createCanvasInteractionController(
         if (wiringState !== null || suspendedWiringState !== null) {
           wiringState = null;
           suspendedWiringState = null;
+          suppressNextDoubleClick = true;
           return effects;
         }
         if (dragState !== null || marqueeState !== null || resizeState !== null) {
           dragState = null;
           marqueeState = null;
           resizeState = null;
+          suppressNextDoubleClick = true;
           return effects;
         }
         if (!ctx.readOnly && ctx.armedComponentTypeId !== null) {
@@ -731,11 +776,19 @@ export function createCanvasInteractionController(
       }
 
       if (panState !== null) {
+        suppressNextDoubleClick = true;
         return effects;
       }
 
+      // Clear any stale swallowed pointer/actuator state from a missed pointerup
+      swallowedPointerId = null;
+      pressedActuator = null;
+
       // ReadOnly Mode A2 or Pan tool (including Space-pan) -> left-drag pans
       if (ctx.readOnly || ctx.toolMode === 'pan') {
+        if (dragState !== null) {
+          dragState = { ...dragState, interruptedByPan: true };
+        }
         panState = {
           pointerId: ev.pointerId,
           button: ev.button,
@@ -933,6 +986,8 @@ export function createCanvasInteractionController(
       dragState = {
         pointerId: ev.pointerId,
         componentIds: activeDragIds,
+        openableMemoryId: hitMemoryBodyForOpen(ev),
+        interruptedByPan: false,
         startScreenX: ev.screenX,
         startScreenY: ev.screenY,
         startWorldX: world.x,
@@ -1082,13 +1137,14 @@ export function createCanvasInteractionController(
       return effects;
     },
 
-    handlePointerUp(ev: PointerInputEvent, _outside = false): InteractionEffect[] {
+    handlePointerUp(ev: PointerInputEvent, outside = false): InteractionEffect[] {
       const effects: InteractionEffect[] = [];
       lastPointerScreen = { x: ev.screenX, y: ev.screenY };
 
       if (panState !== null && panState.pointerId === ev.pointerId) {
         if (panState.button === ev.button) {
           panState = null;
+          suppressNextDoubleClick = true;
           if (
             suspendedWiringState !== null &&
             ctx.toolMode === 'wire' &&
@@ -1120,6 +1176,7 @@ export function createCanvasInteractionController(
 
       if (pressingButton !== null && pressingButton.pointerId === ev.pointerId) {
         releaseActiveButtonIfAny(effects);
+        suppressNextDoubleClick = true;
         updateHoverAtScreen(ev.screenX, ev.screenY);
         return effects;
       }
@@ -1129,6 +1186,7 @@ export function createCanvasInteractionController(
         if (pressedActuator !== null && pressedActuator.pointerId === ev.pointerId) {
           pressedActuator = null;
         }
+        suppressNextDoubleClick = true;
         updateHoverAtScreen(ev.screenX, ev.screenY);
         return effects;
       }
@@ -1136,6 +1194,7 @@ export function createCanvasInteractionController(
       if (resizeState !== null && resizeState.pointerId === ev.pointerId) {
         const r = resizeState;
         resizeState = null;
+        suppressNextDoubleClick = true;
         if (
           r.currentX !== r.origX ||
           r.currentY !== r.origY ||
@@ -1159,6 +1218,7 @@ export function createCanvasInteractionController(
         const d = dragState;
         dragState = null;
         if (d.thresholdExceeded) {
+          suppressNextDoubleClick = true;
           if (d.gridDx !== 0 || d.gridDy !== 0) {
             effects.push({
               type: 'move-components-rubberband',
@@ -1168,12 +1228,22 @@ export function createCanvasInteractionController(
             });
           }
         } else if (d.pendingAdditiveDeselectId !== null) {
+          suppressNextDoubleClick = true;
           const removeId = d.pendingAdditiveDeselectId;
           effects.push({
             type: 'select',
             componentIds: ctx.selectedComponentIds.filter((id) => id !== removeId),
             wireIds: ctx.selectedWireIds,
           });
+        } else if (outside || panState !== null || d.interruptedByPan) {
+          suppressNextDoubleClick = true;
+        } else {
+          const releaseMemId = hitMemoryBodyForOpen(ev);
+          if (d.openableMemoryId === null || releaseMemId !== d.openableMemoryId) {
+            suppressNextDoubleClick = true;
+          } else if ((ev.detail ?? 1) >= 2) {
+            effects.push({ type: 'open-memory-detail', componentId: releaseMemId });
+          }
         }
         updateHoverAtScreen(ev.screenX, ev.screenY);
         return effects;
@@ -1182,6 +1252,7 @@ export function createCanvasInteractionController(
       if (marqueeState !== null && marqueeState.pointerId === ev.pointerId) {
         const m = marqueeState;
         marqueeState = null;
+        suppressNextDoubleClick = true;
         if (m.thresholdExceeded) {
           const rect = normalizeWorldRect({
             minX: m.startWorldX,
@@ -1225,6 +1296,7 @@ export function createCanvasInteractionController(
         wiringState !== null &&
         wiringState.activePointerId === ev.pointerId
       ) {
+        suppressNextDoubleClick = true;
         const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
         const snap = resolveWireSnapTarget(
           world.x,
@@ -1265,16 +1337,33 @@ export function createCanvasInteractionController(
             }
           }
         }
+      } else if (panState !== null) {
+        suppressNextDoubleClick = true;
       }
 
       updateHoverAtScreen(ev.screenX, ev.screenY);
       return effects;
     },
 
+    handleDoubleClick(ev: PointerInputEvent): InteractionEffect[] {
+      lastPointerScreen = { x: ev.screenX, y: ev.screenY };
+      if (suppressNextDoubleClick) {
+        suppressNextDoubleClick = false;
+        return [];
+      }
+      const memId = hitMemoryBodyForOpen(ev);
+      if (memId !== null) {
+        return [{ type: 'open-memory-detail', componentId: memId }];
+      }
+      return [];
+    },
+
     handlePointerCancel(ev: PointerInputEvent): InteractionEffect[] {
       const effects: InteractionEffect[] = [];
+      let cancelledGesture = false;
       if (panState !== null && panState.pointerId === ev.pointerId) {
         panState = null;
+        cancelledGesture = true;
         if (
           suspendedWiringState !== null &&
           ctx.toolMode === 'wire' &&
@@ -1287,24 +1376,34 @@ export function createCanvasInteractionController(
       }
       if (pressingButton !== null && pressingButton.pointerId === ev.pointerId) {
         releaseActiveButtonIfAny(effects);
+        cancelledGesture = true;
       }
       if (swallowedPointerId === ev.pointerId) {
         swallowedPointerId = null;
+        cancelledGesture = true;
       }
       if (pressedActuator !== null && pressedActuator.pointerId === ev.pointerId) {
         pressedActuator = null;
+        cancelledGesture = true;
       }
       if (dragState !== null && dragState.pointerId === ev.pointerId) {
         dragState = null;
+        cancelledGesture = true;
       }
       if (resizeState !== null && resizeState.pointerId === ev.pointerId) {
         resizeState = null;
+        cancelledGesture = true;
       }
       if (marqueeState !== null && marqueeState.pointerId === ev.pointerId) {
         marqueeState = null;
+        cancelledGesture = true;
       }
       if (wiringState !== null && wiringState.activePointerId === ev.pointerId) {
         wiringState = { ...wiringState, activePointerId: null };
+        cancelledGesture = true;
+      }
+      if (cancelledGesture) {
+        suppressNextDoubleClick = true;
       }
       return effects;
     },
@@ -1346,12 +1445,14 @@ export function createCanvasInteractionController(
         if (wiringState !== null || suspendedWiringState !== null) {
           wiringState = null;
           suspendedWiringState = null;
+          suppressNextDoubleClick = true;
           return effects;
         }
         if (dragState !== null || marqueeState !== null || resizeState !== null) {
           dragState = null;
           marqueeState = null;
           resizeState = null;
+          suppressNextDoubleClick = true;
           return effects;
         }
         if (ctx.armedComponentTypeId !== null) {
@@ -1376,6 +1477,15 @@ export function createCanvasInteractionController(
 
     handleWindowBlur(): InteractionEffect[] {
       const effects: InteractionEffect[] = [];
+      const cancelledGesture =
+        pressingButton !== null ||
+        panState !== null ||
+        marqueeState !== null ||
+        dragState !== null ||
+        resizeState !== null ||
+        pressedActuator !== null ||
+        swallowedPointerId !== null ||
+        (wiringState !== null && wiringState.activePointerId !== null);
       releaseActiveButtonIfAny(effects);
       panState = null;
       marqueeState = null;
@@ -1397,6 +1507,9 @@ export function createCanvasInteractionController(
           };
         }
       }
+      if (cancelledGesture) {
+        suppressNextDoubleClick = true;
+      }
       return effects;
     },
 
@@ -1411,6 +1524,7 @@ export function createCanvasInteractionController(
       suspendedWiringState = null;
       pressedActuator = null;
       swallowedPointerId = null;
+      suppressNextDoubleClick = false;
       hoverState = NO_HOVER;
       return effects;
     },

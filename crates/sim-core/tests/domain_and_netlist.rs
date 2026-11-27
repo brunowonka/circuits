@@ -4,10 +4,10 @@ use std::error::Error;
 
 use sim_core::{
     BitWidth, ByteValue, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, InputKind,
-    InputPayload, LoadMode, LogicLevel, NetlistError, NetlistGeneration, NodeCount, NodeId,
-    PinDirection, PinIndex, PokeOutcome, RawComponent, RawComponentParams, RawNetlist,
-    RawPinBinding, SchemaVersion, StepClockOutcome, Tick, TickCount, ValidatedNetlist,
-    MAX_SAFE_COMPONENT_ID, SUPPORTED_SCHEMA_VERSION,
+    InputPayload, LoadMode, LogicLevel, MemoryChunk, MemoryOffset, NetlistError, NetlistGeneration,
+    NodeCount, NodeId, PinDirection, PinIndex, PokeOutcome, RawComponent, RawComponentParams,
+    RawMemoryChunk, RawNetlist, RawPinBinding, SchemaVersion, StepClockOutcome, Tick, TickCount,
+    ValidatedNetlist, MAX_COMPONENT_OUTPUTS, MAX_SAFE_COMPONENT_ID, SUPPORTED_SCHEMA_VERSION,
 };
 
 fn pin(node: u32) -> RawPinBinding {
@@ -290,6 +290,151 @@ fn component_kind_id_catalog_metadata_matches_spec() {
             &["in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7"],
             &[],
         ),
+        (
+            "seq_roll_latch_8",
+            ComponentKindId::SeqRollLatch8,
+            14,
+            9,
+            &[
+                "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "load", "dir", "cin", "thru_c",
+                "clk", "rst",
+            ],
+            &["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "cout"],
+        ),
+        (
+            "mux_2to1_1",
+            ComponentKindId::Mux2To1_1,
+            3,
+            1,
+            &["a", "b", "sel"],
+            &["out"],
+        ),
+        (
+            "mux_2to1_4",
+            ComponentKindId::Mux2To1_4,
+            9,
+            4,
+            &["a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3", "sel"],
+            &["out0", "out1", "out2", "out3"],
+        ),
+        (
+            "mux_2to1_8",
+            ComponentKindId::Mux2To1_8,
+            17,
+            8,
+            &[
+                "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "b0", "b1", "b2", "b3", "b4", "b5",
+                "b6", "b7", "sel",
+            ],
+            &[
+                "out0", "out1", "out2", "out3", "out4", "out5", "out6", "out7",
+            ],
+        ),
+        (
+            "mux_4to1_1",
+            ComponentKindId::Mux4To1_1,
+            6,
+            1,
+            &["a", "b", "c", "d", "sel0", "sel1"],
+            &["out"],
+        ),
+        (
+            "mux_4to1_4",
+            ComponentKindId::Mux4To1_4,
+            18,
+            4,
+            &[
+                "a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3", "c0", "c1", "c2", "c3", "d0", "d1",
+                "d2", "d3", "sel0", "sel1",
+            ],
+            &["out0", "out1", "out2", "out3"],
+        ),
+        (
+            "gate_and_4",
+            ComponentKindId::GateAnd4,
+            4,
+            1,
+            &["in0", "in1", "in2", "in3"],
+            &["out"],
+        ),
+        (
+            "gate_and_8",
+            ComponentKindId::GateAnd8,
+            8,
+            1,
+            &["in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7"],
+            &["out"],
+        ),
+        (
+            "gate_nor_4",
+            ComponentKindId::GateNor4,
+            4,
+            1,
+            &["in0", "in1", "in2", "in3"],
+            &["out"],
+        ),
+        (
+            "gate_nor_8",
+            ComponentKindId::GateNor8,
+            8,
+            1,
+            &["in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7"],
+            &["out"],
+        ),
+        (
+            "gate_xnor",
+            ComponentKindId::GateXnor,
+            2,
+            1,
+            &["a", "b"],
+            &["out"],
+        ),
+        (
+            "arith_alu_8",
+            ComponentKindId::ArithAlu8,
+            19,
+            12,
+            &[
+                "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "b0", "b1", "b2", "b3", "b4", "b5",
+                "b6", "b7", "op0", "op1", "op2",
+            ],
+            &[
+                "out0", "out1", "out2", "out3", "out4", "out5", "out6", "out7", "zero", "carry",
+                "neg", "ovf",
+            ],
+        ),
+        (
+            "io_ascii_display",
+            ComponentKindId::IoAsciiDisplay,
+            10,
+            0,
+            &["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "clk", "rst"],
+            &[],
+        ),
+        (
+            "mem_rw_64k",
+            ComponentKindId::MemRw64k,
+            26,
+            8,
+            &[
+                "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "a10", "a11", "a12",
+                "a13", "a14", "a15", "din0", "din1", "din2", "din3", "din4", "din5", "din6",
+                "din7", "rw", "clk",
+            ],
+            &[
+                "dout0", "dout1", "dout2", "dout3", "dout4", "dout5", "dout6", "dout7",
+            ],
+        ),
+        (
+            "io_dot_matrix_16",
+            ComponentKindId::IoDotMatrix16,
+            11,
+            0,
+            &[
+                "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "val", "clk", "rst",
+            ],
+            &[],
+        ),
     ];
 
     for (type_id, expected_id, in_arity, out_arity, in_names, out_names) in cases {
@@ -304,7 +449,7 @@ fn component_kind_id_catalog_metadata_matches_spec() {
     }
 
     assert_eq!(ComponentKindId::from_type_id(""), None);
-    assert_eq!(ComponentKindId::from_type_id("gate_xnor"), None);
+    assert_eq!(ComponentKindId::from_type_id("gate_magic"), None);
     assert_eq!(ComponentKindId::from_type_id("GATE_NOT"), None);
 }
 
@@ -745,7 +890,7 @@ fn validates_all_twenty_one_component_kinds_in_single_netlist() {
         validated.components().iter().zip(expected.iter())
     {
         assert_eq!(actual.id(), *exp_id);
-        assert_eq!(actual.kind(), *exp_kind);
+        assert_eq!(actual.kind(), exp_kind);
         assert_eq!(actual.kind().output_nodes().as_slice(), exp_out.as_slice());
         let mut visited = Vec::new();
         actual.kind().for_each_output_node(|n| visited.push(n));
@@ -792,7 +937,7 @@ fn allows_self_loops_multi_fanout_and_unused_params() {
                 RawComponentParams {
                     default_state: Some(99),
                     half_period_ticks: Some(0),
-                    value: None,
+                    ..RawComponentParams::default()
                 },
             ),
             comp(
@@ -817,7 +962,7 @@ fn allows_self_loops_multi_fanout_and_unused_params() {
                 RawComponentParams {
                     default_state: Some(1),
                     half_period_ticks: Some(0),
-                    value: None,
+                    ..RawComponentParams::default()
                 },
             ),
         ],
@@ -1099,8 +1244,7 @@ fn rejects_all_nine_netlist_error_variants_with_accurate_diagnostics() {
                 vec![pin(0)],
                 RawComponentParams {
                     default_state: Some(0),
-                    half_period_ticks: None,
-                    value: None,
+                    ..RawComponentParams::default()
                 },
             ),
         ],
@@ -1152,8 +1296,7 @@ fn rejects_all_nine_netlist_error_variants_with_accurate_diagnostics() {
                 vec![pin(0)],
                 RawComponentParams {
                     default_state: bad_default,
-                    half_period_ticks: None,
-                    value: None,
+                    ..RawComponentParams::default()
                 },
             )],
         ));
@@ -1178,9 +1321,8 @@ fn rejects_all_nine_netlist_error_variants_with_accurate_diagnostics() {
                 vec![],
                 vec![pin(0)],
                 RawComponentParams {
-                    default_state: None,
                     half_period_ticks: bad_hp,
-                    value: None,
+                    ..RawComponentParams::default()
                 },
             )],
         ));
@@ -1372,7 +1514,7 @@ fn validates_and_rejects_multi_pin_and_io_input_8_edges() {
     };
     assert_eq!(
         ok_net.components()[0].kind(),
-        ComponentKind::IoInput8 {
+        &ComponentKind::IoInput8 {
             outputs: [
                 NodeId(0),
                 NodeId(1),
@@ -1388,7 +1530,7 @@ fn validates_and_rejects_multi_pin_and_io_input_8_edges() {
     );
     assert_eq!(
         ok_net.components()[1].kind(),
-        ComponentKind::IoInput8 {
+        &ComponentKind::IoInput8 {
             outputs: [
                 NodeId(8),
                 NodeId(9),
@@ -1521,4 +1663,367 @@ fn validates_and_rejects_multi_pin_and_io_input_8_edges() {
             node_count: 8,
         })
     );
+}
+
+fn encode_rfc4648_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0];
+        let b1 = chunk.get(1).copied().unwrap_or(0);
+        let b2 = chunk.get(2).copied().unwrap_or(0);
+        out.push(char::from(TABLE[usize::from(b0 >> 2)]));
+        out.push(char::from(
+            TABLE[usize::from(((b0 & 0x03) << 4) | (b1 >> 4))],
+        ));
+        if chunk.len() > 1 {
+            out.push(char::from(
+                TABLE[usize::from(((b1 & 0x0F) << 2) | (b2 >> 6))],
+            ));
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(char::from(TABLE[usize::from(b2 & 0x3F)]));
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[test]
+fn validates_all_fifteen_new_component_kinds_comp_022_to_036() {
+    assert_eq!(MAX_COMPONENT_OUTPUTS, 12);
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+
+    let raw = RawNetlist {
+        schema_version: 1,
+        netlist_generation: 2,
+        node_count: 100,
+        components: vec![
+            comp(
+                22,
+                "seq_roll_latch_8",
+                pins(0, 14),
+                pins(0, 9),
+                RawComponentParams::default(),
+            ),
+            comp(
+                23,
+                "mux_2to1_1",
+                pins(0, 3),
+                pins(9, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                24,
+                "mux_2to1_4",
+                pins(0, 9),
+                pins(10, 4),
+                RawComponentParams::default(),
+            ),
+            comp(
+                25,
+                "mux_2to1_8",
+                pins(0, 17),
+                pins(14, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                26,
+                "mux_4to1_1",
+                pins(0, 6),
+                pins(22, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                27,
+                "mux_4to1_4",
+                pins(0, 18),
+                pins(23, 4),
+                RawComponentParams::default(),
+            ),
+            comp(
+                28,
+                "gate_and_4",
+                pins(0, 4),
+                pins(27, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                29,
+                "gate_and_8",
+                pins(0, 8),
+                pins(28, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                30,
+                "gate_nor_4",
+                pins(0, 4),
+                pins(29, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                31,
+                "gate_nor_8",
+                pins(0, 8),
+                pins(30, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                32,
+                "gate_xnor",
+                pins(0, 2),
+                pins(31, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                33,
+                "arith_alu_8",
+                pins(0, 19),
+                pins(32, 12),
+                RawComponentParams::default(),
+            ),
+            comp(
+                34,
+                "io_ascii_display",
+                pins(0, 10),
+                vec![],
+                RawComponentParams::default(),
+            ),
+            comp(
+                35,
+                "mem_rw_64k",
+                pins(0, 26),
+                pins(44, 8),
+                RawComponentParams {
+                    read_only: Some(true),
+                    initial_chunks: Some(vec![RawMemoryChunk {
+                        offset: 0,
+                        data_b64: "SGVsbG8gV29ybGQgICAgIP8=".to_string(),
+                    }]),
+                    ..RawComponentParams::default()
+                },
+            ),
+            comp(
+                36,
+                "io_dot_matrix_16",
+                pins(0, 11),
+                vec![],
+                RawComponentParams::default(),
+            ),
+        ],
+    };
+
+    let Ok(validated) = ValidatedNetlist::try_from(raw) else {
+        panic!("all 15 new components must validate");
+    };
+    assert_eq!(validated.components().len(), 15);
+
+    for comp in validated.components() {
+        let out_nodes = comp.kind().output_nodes();
+        assert_eq!(
+            out_nodes.len(),
+            usize::from(comp.kind().kind_id().output_arity())
+        );
+        let mut visited = Vec::new();
+        comp.kind().for_each_output_node(|n| visited.push(n));
+        assert_eq!(visited.as_slice(), out_nodes.as_slice());
+    }
+
+    // Verify 12-output ArithAlu8 OutputNodes specifically
+    let alu = &validated.components()[11];
+    assert_eq!(alu.kind().kind_id(), ComponentKindId::ArithAlu8);
+    assert_eq!(
+        alu.kind().output_nodes().as_slice(),
+        &(32_u32..44_u32).map(NodeId).collect::<Vec<_>>()
+    );
+
+    // Verify MemRw64k decoded chunk
+    let mem = &validated.components()[13];
+    if let ComponentKind::MemRw64k {
+        read_only,
+        initial_chunks,
+        ..
+    } = mem.kind()
+    {
+        assert!(*read_only);
+        assert_eq!(initial_chunks.len(), 1);
+        assert_eq!(initial_chunks[0].offset(), MemoryOffset(0));
+        assert_eq!(initial_chunks[0].data(), b"Hello World     \xFF");
+    } else {
+        panic!("expected MemRw64k");
+    }
+}
+
+#[test]
+fn mem_rw_64k_strict_rfc4648_base64_and_initial_chunks_validation() {
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+    let make_mem = |chunks: Option<Vec<RawMemoryChunk>>| {
+        ValidatedNetlist::try_from(base_netlist(
+            34,
+            vec![comp(
+                1,
+                "mem_rw_64k",
+                pins(0, 26),
+                pins(26, 8),
+                RawComponentParams {
+                    initial_chunks: chunks,
+                    ..RawComponentParams::default()
+                },
+            )],
+        ))
+    };
+
+    // Valid: MemoryChunk::new invariants
+    assert!(MemoryChunk::new(MemoryOffset(0), vec![]).is_none());
+    assert!(MemoryChunk::new(MemoryOffset(65_535), vec![1, 2]).is_none());
+    assert!(MemoryChunk::new(MemoryOffset(65_535), vec![1]).is_some());
+    assert!(MemoryChunk::new(MemoryOffset(0), vec![0; 65_536]).is_some());
+
+    // Valid: None, empty [], 1/2/3-byte padding, boundary 65535+1, full 64KiB, disjoint out-of-order
+    assert!(make_mem(None).is_ok());
+    assert!(make_mem(Some(vec![])).is_ok());
+    assert!(make_mem(Some(vec![RawMemoryChunk {
+        offset: 65_535,
+        data_b64: "QQ==".to_string(),
+    }]))
+    .is_ok());
+    assert!(make_mem(Some(vec![RawMemoryChunk {
+        offset: 65_534,
+        data_b64: "QUI=".to_string(),
+    }]))
+    .is_ok());
+    assert!(make_mem(Some(vec![
+        RawMemoryChunk {
+            offset: 100,
+            data_b64: "QUJD".to_string(),
+        },
+        RawMemoryChunk {
+            offset: 0,
+            data_b64: "QQ==".to_string(),
+        },
+    ]))
+    .is_ok());
+    let full_64k = encode_rfc4648_base64(&vec![0xA5_u8; 65_536]);
+    assert!(make_mem(Some(vec![RawMemoryChunk {
+        offset: 0,
+        data_b64: full_64k,
+    }]))
+    .is_ok());
+
+    // Invalid cases
+    let invalid_cases: Vec<Vec<RawMemoryChunk>> = vec![
+        // offset > 65535
+        vec![RawMemoryChunk {
+            offset: 65_536,
+            data_b64: "QQ==".to_string(),
+        }],
+        // offset + len > 65536
+        vec![RawMemoryChunk {
+            offset: 65_535,
+            data_b64: "QUI=".to_string(),
+        }],
+        // empty dataB64
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "".to_string(),
+        }],
+        // length not multiple of 4
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "QQ".to_string(),
+        }],
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "QQ=".to_string(),
+        }],
+        // invalid padding
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "Q=AA".to_string(),
+        }],
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "====".to_string(),
+        }],
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "QQ==QQ==".to_string(),
+        }],
+        // non-canonical trailing pad bits (RFC 4648 §3.5)
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "QR==".to_string(),
+        }],
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "QUJ=".to_string(),
+        }],
+        // invalid characters (base64url '-' / '_', whitespace, non-ASCII)
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "QQ-=".to_string(),
+        }],
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "QQ_=".to_string(),
+        }],
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "QQ==\n".to_string(),
+        }],
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "Q Q=".to_string(),
+        }],
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: "é===".to_string(),
+        }],
+        // decoded > 65536 bytes
+        vec![RawMemoryChunk {
+            offset: 0,
+            data_b64: encode_rfc4648_base64(&vec![0x11_u8; 65_537]),
+        }],
+        // overlapping / duplicate chunks
+        vec![
+            RawMemoryChunk {
+                offset: 10,
+                data_b64: "QUJD".to_string(),
+            },
+            RawMemoryChunk {
+                offset: 12,
+                data_b64: "QQ==".to_string(),
+            },
+        ],
+        vec![
+            RawMemoryChunk {
+                offset: 0,
+                data_b64: "QQ==".to_string(),
+            },
+            RawMemoryChunk {
+                offset: 0,
+                data_b64: "Qg==".to_string(),
+            },
+        ],
+    ];
+
+    for bad_chunks in invalid_cases {
+        let res = make_mem(Some(bad_chunks.clone()));
+        match res {
+            Err(NetlistError::InvalidParam {
+                component_id: Some(ComponentId(1)),
+                param: "initialChunks",
+                ..
+            }) => {}
+            other => panic!("expected InvalidParam for {bad_chunks:?}, got {other:?}"),
+        }
+    }
 }

@@ -1,11 +1,12 @@
 # Curated Sample Circuits Specification (`docs/samples/`)
 
-**Document Status**: Active Specification (`SAMPLE-01`–`SAMPLE-04`)  
+**Document Status**: Active Specification (`SAMPLE-01`–`SAMPLE-06`)  
 **Companion Specifications**:
-- [REQUIREMENTS.md](../../REQUIREMENTS.md) — Normative functional requirements (**REQ-UI-005**, **REQ-STOR-005**, **REQ-STOR-006**, **REQ-EDIT-009**)
-- [COMPONENTS.md](../../COMPONENTS.md) — Built-in component `typeId`s, pinouts, timing, and properties (**COMP-001**–**COMP-021**)
+- [REQUIREMENTS.md](../../REQUIREMENTS.md) — Normative functional requirements (**REQ-UI-005**, **REQ-STOR-005**, **REQ-STOR-006**, **REQ-STOR-008**, **REQ-EDIT-009**)
+- [COMPONENTS.md](../../COMPONENTS.md) — Built-in component `typeId`s, pinouts, timing, and properties (**COMP-001**–**COMP-036**)
 - [decision-log/007-sample-project-picker.md](../../decision-log/007-sample-project-picker.md) — Locked Phase 7 architectural, UX, and digital-logic decisions
-- [PLAN.md](../../PLAN.md) & [STATUS.md](../../STATUS.md) — Phase 7 execution roadmap and live sample verification status
+- [decision-log/008-component-library-expansion-and-samples.md](../../decision-log/008-component-library-expansion-and-samples.md) — Locked Phase 8–9 component expansion & sample decisions (**SAMPLE-05**, **SAMPLE-06**)
+- [PLAN.md](../../PLAN.md) & [STATUS.md](../../STATUS.md) — Execution roadmap and live sample verification status
 
 ---
 
@@ -17,6 +18,8 @@
 | **SAMPLE-02** | `8-bit-counter-with-gates` | 8-Bit Counter with Gates | `/samples/8-bit-counter-with-gates.json` | `io_button`, `gate_not`, `gate_and`, `gate_or`, `gate_xor`, `seq_counter_8`, `io_scope_8` | [8-bit-counter-with-gates.md](./8-bit-counter-with-gates.md) |
 | **SAMPLE-03** | `flip-flops-with-gates` | Flip-Flops with Gates | `/samples/flip-flops-with-gates.json` | `io_button`, `io_switch`, `gate_not`, `gate_and`, `gate_or`, `gate_xor`, `io_led` | [flip-flops-with-gates.md](./flip-flops-with-gates.md) |
 | **SAMPLE-04** | `7-segment-encoder` | 7-Segment Encoder | `/samples/7-segment-encoder.json` | `io_input_8`, `gate_not`, `gate_and`, `gate_nand`, `gate_or`, `gate_xor`, `io_7seg`, `io_led` | [7-segment-encoder.md](./7-segment-encoder.md) |
+| **SAMPLE-05** | `hello-world-memory-display` | Hello World ASCII Memory Loop | `/samples/hello-world-memory-display.json` | `io_clock`, `gate_not`, `seq_counter_8`, `mem_rw_64k`, `gate_and_8`, `io_ascii_display` | [hello-world-memory-display.md](./hello-world-memory-display.md) |
+| **SAMPLE-06** | `dot-matrix-switch-scanner` | 256-Switch 16×16 Dot Matrix Scanner | `/samples/dot-matrix-switch-scanner.json` | `io_switch` (`×256`), `mux_4to1_1` (`×85`), `io_clock`, `gate_not`, `seq_counter_8`, `io_dot_matrix_16` | [dot-matrix-switch-scanner.md](./dot-matrix-switch-scanner.md) |
 
 ---
 
@@ -48,9 +51,9 @@
 
 ## 3. Shared Gate, Pinout & Schematic Layout Rules
 
-All four curated sample circuits **MUST** conform to [COMPONENTS.md](../../COMPONENTS.md) and compiler invariants:
+All six curated sample circuits **MUST** conform to [COMPONENTS.md](../../COMPONENTS.md) and compiler invariants:
 
-1. **Allowed Primitive Gates Only**: Gate-level logic **MUST** use strictly the built-in 1-bit primitives `gate_not` (**COMP-001**), `gate_and` (**COMP-002**), `gate_nand` (**COMP-003**), `gate_or` (**COMP-004**), `gate_nor` (**COMP-005**), and `gate_xor` (**COMP-006**). Neither `gate_xnor` nor $>2$-input gates exist in the catalog.
+1. **Allowed Primitives**: Gate-level sample circuits (**SAMPLE-01**–**SAMPLE-04**) **MUST** build their showcased logic strictly from the basic 1-input/2-input primitives `gate_not` (**COMP-001**), `gate_and` (**COMP-002**), `gate_nand` (**COMP-003**), `gate_or` (**COMP-004**), `gate_nor` (**COMP-005**), and `gate_xor` (**COMP-006**), without using Phase 8 wide/XNOR gates. Expanded Phase 9 system samples (**SAMPLE-05**–**SAMPLE-06**) showcase the Phase 8 primitives (`mem_rw_64k`, `io_ascii_display`, `gate_and_8`, `mux_4to1_1`, `io_dot_matrix_16`) alongside `io_clock`, `seq_counter_8`, `gate_not`, and `io_switch`.
 2. **Stacked 2-Input Gate Spacing (`dy >= 3`)**: All 2-input gates expose `a @(0, 0)` and `b @(0, 2)` at `0°` rotation. Vertically stacked 2-input gates **MUST** be separated by at least `3` grid units (`dy >= 3`) so adjacent input pins never short together.
 3. **Zero Unintended Pin Crossings**: Orthogonal wire segments (`REQ-EDIT-004`) **MUST NOT** pass across unconnected component pin coordinates, and every compiled netlist **MUST** produce zero `MULTI_DRIVER_CONTENTION` errors (**REQ-NET-002**).
 4. **LSB-First Multi-Bit Pin Indexing**: Multi-bit primitives (`io_input_8`, `io_scope_8`, `arith_adder_8`, `seq_counter_8`) expose pins LSB-first (`bit 0` at `localY = 1` through `bit 7` at `localY = 8` at `0°`). `io_7seg` exposes active-high direct segment pins `a, b, c, d, e, f, g, dp` at `(0, 1..8)`.
@@ -58,7 +61,7 @@ All four curated sample circuits **MUST** conform to [COMPONENTS.md](../../COMPO
 
 ---
 
-## 4. Organizational Annotations (`REQ-EDIT-009`, `REQ-STOR-006`)
+## 4. Organizational Annotations (`REQ-EDIT-009`, `REQ-STOR-006`, `REQ-STOR-008`)
 
 Every curated sample circuit **MUST** organize and explain its functional regions using visual organizational annotations (**REQ-EDIT-009**):
 - **`anno_box`**: Frames major functional blocks (e.g., inputs, gate-level stage, reference IC, output indicators) with `width` / `height` in `2..=100`, `rotation: 0`, descriptive inside header `label`, and `'dashed'` or `'solid'` `lineStyle`.
@@ -67,7 +70,7 @@ Every curated sample circuit **MUST** organize and explain its functional region
 
 ---
 
-## 5. E2E Verification Policy (`REQ-STOR-006`)
+## 5. E2E Verification Policy (`REQ-STOR-006`, `REQ-STOR-008`)
 
 Before any curated sample is marked `[x]` in [STATUS.md](../../STATUS.md):
 1. Its `web/public/samples/<slug>.json` bundle **MUST** parse cleanly via `importProjectBundle()` and compile via `compileSchematic()` with zero diagnostics/contention.

@@ -1,4 +1,4 @@
-import { Container, Graphics, type Sprite, Text } from 'pixi.js';
+import { BufferImageSource, Container, Graphics, Sprite, Text } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type CompilerDiagnostic,
@@ -1168,5 +1168,555 @@ describe('SchematicScene.ts', () => {
 
     scene.destroy();
     destroyRendererAssets(assets);
+  });
+
+  it('renders COMP-022..036 across all rotations, keeps labelLayer upright, and keeps mem_rw_64k sig invariant on initialChunks', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 2000, height: 1600 });
+
+    const typeIds: readonly PlacedComponent['typeId'][] = [
+      'seq_roll_latch_8',
+      'mux_2to1_1',
+      'mux_2to1_4',
+      'mux_2to1_8',
+      'mux_4to1_1',
+      'mux_4to1_4',
+      'gate_and_4',
+      'gate_and_8',
+      'gate_nor_4',
+      'gate_nor_8',
+      'gate_xnor',
+      'arith_alu_8',
+      'io_ascii_display',
+      'mem_rw_64k',
+      'io_dot_matrix_16',
+    ];
+    const rotations: readonly PlacedComponent['rotation'][] = [0, 90, 180, 270];
+    const comps: PlacedComponent[] = typeIds.map((typeId, idx) =>
+      makeComp(idx + 1, typeId, idx * 20, 0, {
+        rotation: rotations[idx % rotations.length] ?? 0,
+        label: `C_${typeId}`,
+        params:
+          typeId === 'mem_rw_64k'
+            ? { readOnly: false, initialChunks: [{ offset: 0, dataB64: 'SGVsbG8=' }] }
+            : typeId === 'io_dot_matrix_16'
+              ? { color: 'green' }
+              : {},
+      }),
+    );
+
+    scene.syncState({
+      components: comps,
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+
+    expect(scene.componentLayer.children).toHaveLength(15);
+
+    const collectTexts = (root: Container): string[] => {
+      const out: string[] = [];
+      const walk = (node: Container): void => {
+        if (node instanceof Text) {
+          out.push(node.text);
+        }
+        for (const ch of node.children) {
+          walk(ch);
+        }
+      };
+      walk(root);
+      return out;
+    };
+
+    const compLayerTexts = collectTexts(scene.componentLayer);
+    expect(compLayerTexts).toContain('2:1');
+    expect(compLayerTexts).toContain('4:1');
+    expect(compLayerTexts).toContain('ALU 8b');
+    expect(compLayerTexts).toContain('ADD');
+    expect(compLayerTexts).toContain('ASCII DISPLAY');
+    expect(compLayerTexts).toContain('RAM (R/W)');
+
+    // Every Text node in labelLayer and componentLayer remains upright (rotation === 0)
+    const assertAllTextUpright = (root: Container): void => {
+      for (const ch of root.children) {
+        if (ch instanceof Text) {
+          expect(ch.rotation).toBe(0);
+        }
+        assertAllTextUpright(ch);
+      }
+    };
+    assertAllTextUpright(scene.labelLayer);
+    assertAllTextUpright(scene.componentLayer);
+
+    // Changing only initialChunks on mem_rw_64k must NOT rebuild its outerContainer
+    const memIdx = typeIds.indexOf('mem_rw_64k');
+    const memOuterBefore = scene.componentLayer.children[memIdx];
+    const updatedChunksComps = comps.map((c) =>
+      c.typeId === 'mem_rw_64k'
+        ? { ...c, params: { readOnly: false, initialChunks: [{ offset: 16, dataB64: 'AAAA' }] } }
+        : c,
+    );
+    scene.syncState({
+      components: updatedChunksComps,
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+    expect(scene.componentLayer.children[memIdx]).toBe(memOuterBefore);
+
+    // Toggling readOnly MUST rebuild mem_rw_64k to show ROM (RO)
+    const romComps = updatedChunksComps.map((c) =>
+      c.typeId === 'mem_rw_64k' ? { ...c, params: { readOnly: true } } : c,
+    );
+    scene.syncState({
+      components: romComps,
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+    expect(scene.componentLayer.children[memIdx]).not.toBe(memOuterBefore);
+    expect(collectTexts(scene.componentLayer)).toContain('ROM (RO)');
+
+    scene.destroy();
+    destroyRendererAssets(assets);
+  });
+
+  it('updates arith_alu_8 mnemonic pill dirty-checked with zero rebuilds and respects frustum culling', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 800, height: 600 });
+
+    const alu = makeComp(1, 'arith_alu_8', 2, 2);
+    const aluNodes: Record<string, NodeId> = {
+      op0: asNodeId(1),
+      op1: asNodeId(2),
+      op2: asNodeId(3),
+    };
+    scene.syncState({
+      components: [alu],
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map([[alu.id, aluNodes]]),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+
+    const aluOuter = scene.componentLayer.children[0] as Container;
+    const opText = aluOuter.children.find(
+      (ch): ch is Text => ch instanceof Text && ch.text === 'ADD',
+    );
+    expect(opText).toBeDefined();
+    if (!opText) return;
+
+    const findDescriptor = (obj: object, prop: PropertyKey): PropertyDescriptor | undefined => {
+      let cur: object | null = obj;
+      while (cur !== null) {
+        const desc = Object.getOwnPropertyDescriptor(cur, prop);
+        if (desc !== undefined) return desc;
+        cur = Object.getPrototypeOf(cur);
+      }
+      return undefined;
+    };
+
+    const protoDesc = findDescriptor(Object.getPrototypeOf(opText), 'text');
+    let textWrites = 0;
+    Object.defineProperty(opText, 'text', {
+      configurable: true,
+      get: () => protoDesc?.get?.call(opText) as string,
+      set: (v: string) => {
+        textWrites += 1;
+        protoDesc?.set?.call(opText, v);
+      },
+    });
+
+    const clearSpy = vi.spyOn(Graphics.prototype, 'clear');
+    const nodeStates = new Uint8Array(8);
+
+    try {
+      // Steady frame at ADD (000) -> 0 writes
+      scene.updateLiveSignals(nodeStates, 4, new Set(), () => undefined);
+      expect(textWrites).toBe(0);
+      expect(opText.text).toBe('ADD');
+
+      // Step through opcodes 1..7 -> 1 write per change, 0 writes on repeat frame
+      const expected = ['ADD', 'SUB', 'ROL', 'ROR', 'AND', 'OR', 'XOR', 'NEG'] as const;
+      for (let op = 1; op < 8; op++) {
+        nodeStates[1] = op & 1;
+        nodeStates[2] = (op >> 1) & 1;
+        nodeStates[3] = (op >> 2) & 1;
+        scene.updateLiveSignals(nodeStates, 4, new Set(), () => undefined);
+        scene.updateLiveSignals(nodeStates, 4, new Set(), () => undefined);
+        expect(opText.text).toBe(expected[op]);
+      }
+      expect(textWrites).toBe(7);
+      expect(clearSpy).not.toHaveBeenCalled();
+
+      // Move viewport off-screen -> frustum-culled ALU does not update opText
+      scene.setCamera({ panX: -5000, panY: 0, zoom: 1.0 }, { width: 800, height: 600 });
+      nodeStates.fill(0); // back to ADD (000)
+      scene.updateLiveSignals(nodeStates, 4, new Set(), () => undefined);
+      expect(opText.text).toBe('NEG');
+    } finally {
+      clearSpy.mockRestore();
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+  });
+
+  it('updates io_ascii_display from VRAM dirty generation, sanitizes control bytes, and respects frustum culling', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 800, height: 600 });
+
+    const ascii = makeComp(1, 'io_ascii_display', 1, 1);
+    scene.syncState({
+      components: [ascii],
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+
+    const asciiOuter = scene.componentLayer.children[0] as Container;
+    const marqueeText = asciiOuter.children.find(
+      (ch): ch is Text => ch instanceof Text && ch.text === ' '.repeat(25),
+    );
+    expect(marqueeText).toBeDefined();
+    if (!marqueeText) return;
+
+    const findDescriptor = (obj: object, prop: PropertyKey): PropertyDescriptor | undefined => {
+      let cur: object | null = obj;
+      while (cur !== null) {
+        const desc = Object.getOwnPropertyDescriptor(cur, prop);
+        if (desc !== undefined) return desc;
+        cur = Object.getPrototypeOf(cur);
+      }
+      return undefined;
+    };
+
+    const protoDesc = findDescriptor(Object.getPrototypeOf(marqueeText), 'text');
+    let textWrites = 0;
+    Object.defineProperty(marqueeText, 'text', {
+      configurable: true,
+      get: () => protoDesc?.get?.call(marqueeText) as string,
+      set: (v: string) => {
+        textWrites += 1;
+        protoDesc?.set?.call(marqueeText, v);
+      },
+    });
+
+    let dirtyGen = 1;
+    const vramBytes = new Uint8Array(25).fill(0x20);
+    // Write "HELLO" + non-printable 0x01 and 0x7f
+    const sample = 'HELLO';
+    for (let i = 0; i < sample.length; i++) {
+      vramBytes[i] = sample.charCodeAt(i);
+    }
+    vramBytes[5] = 0x01;
+    vramBytes[6] = 0x7f;
+
+    let observedOutBuf: Uint8Array | undefined;
+    const readVram = (id: ComponentId, out?: Uint8Array) => {
+      if (id !== ascii.id) return null;
+      observedOutBuf = out;
+      if (out) {
+        out.set(vramBytes);
+        return { dirtyGeneration: dirtyGen, data: out };
+      }
+      return { dirtyGeneration: dirtyGen, data: vramBytes };
+    };
+
+    const nodeStates = new Uint8Array(8);
+    scene.updateLiveSignals(nodeStates, 0, new Set(), () => undefined, undefined, readVram);
+    expect(observedOutBuf).toBeInstanceOf(Uint8Array);
+    expect(observedOutBuf?.byteLength).toBe(25);
+    expect(marqueeText.text).toBe(`HELLO??${' '.repeat(18)}`);
+    expect(textWrites).toBe(1);
+
+    // Steady frame with unchanged dirtyGeneration -> 0 writes, reuses exact same staging buffer
+    const prevBuf = observedOutBuf;
+    scene.updateLiveSignals(nodeStates, 0, new Set(), () => undefined, undefined, readVram);
+    expect(observedOutBuf).toBe(prevBuf);
+    expect(textWrites).toBe(1);
+
+    // Off-screen frustum culling skips readVramRegion
+    scene.setCamera({ panX: -5000, panY: 0, zoom: 1.0 }, { width: 800, height: 600 });
+    dirtyGen = 2;
+    vramBytes.fill(0x41);
+    scene.updateLiveSignals(nodeStates, 0, new Set(), () => undefined, undefined, readVram);
+    expect(textWrites).toBe(1);
+
+    // Back in view + vram null resets to 25 spaces
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 800, height: 600 });
+    scene.updateLiveSignals(
+      nodeStates,
+      0,
+      new Set(),
+      () => undefined,
+      undefined,
+      () => null,
+    );
+    expect(marqueeText.text).toBe(' '.repeat(25));
+    expect(textWrites).toBe(2);
+
+    scene.destroy();
+    destroyRendererAssets(assets);
+  });
+
+  it('updates io_dot_matrix_16 via BufferImageSource (scaleMode nearest, rgba8unorm), dirty-gates uploads, maps LED colors, and destroys GPU texture on removal & scene destroy', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1200, height: 900 });
+
+    const matrixBlue = makeComp(1, 'io_dot_matrix_16', 0, 0, { params: { color: 'blue' } });
+    const matrixYellow = makeComp(2, 'io_dot_matrix_16', 20, 0, { params: { color: 'yellow' } });
+    scene.syncState({
+      components: [matrixBlue, matrixYellow],
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+
+    const blueOuter = scene.componentLayer.children[0] as Container;
+    const blueBody = blueOuter.children[0] as Container;
+    const blueSprite = blueBody.children.find((ch): ch is Sprite => ch instanceof Sprite);
+    expect(blueSprite).toBeDefined();
+    if (!blueSprite) return;
+
+    const yellowOuter = scene.componentLayer.children[1] as Container;
+    const yellowBody = yellowOuter.children[0] as Container;
+    const yellowSprite = yellowBody.children.find((ch): ch is Sprite => ch instanceof Sprite);
+    expect(yellowSprite).toBeDefined();
+    if (!yellowSprite) return;
+
+    expect(blueSprite.tint).toBe(RENDERER_LED_COLORS.blue.lit);
+    expect(yellowSprite.tint).toBe(RENDERER_LED_COLORS.yellow.lit);
+
+    const blueSource = blueSprite.texture.source as BufferImageSource;
+    expect(blueSource).toBeInstanceOf(BufferImageSource);
+    expect(blueSource.style.scaleMode).toBe('nearest');
+    expect(blueSource.format).toBe('rgba8unorm');
+    expect(blueSource.alphaMode).toBe('premultiplied-alpha');
+    expect(blueSource.width).toBe(16);
+    expect(blueSource.height).toBe(16);
+
+    const updateSpy = vi.spyOn(BufferImageSource.prototype, 'update');
+    const dirtyGen = 1;
+    const vram = new Uint8Array(256);
+    vram[0] = 0xff; // (row 0, col 0) lit
+    vram[255] = 0xff; // (row 15, col 15) lit
+    let outBufRef: Uint8Array | undefined;
+
+    const readVram = (id: ComponentId, out?: Uint8Array) => {
+      if (id !== matrixBlue.id) return null;
+      outBufRef = out;
+      if (out) {
+        out.set(vram);
+        return { dirtyGeneration: dirtyGen, data: out };
+      }
+      return { dirtyGeneration: dirtyGen, data: vram };
+    };
+
+    try {
+      scene.updateLiveSignals(
+        new Uint8Array(8),
+        0,
+        new Set(),
+        () => undefined,
+        undefined,
+        readVram,
+      );
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(outBufRef?.byteLength).toBe(256);
+
+      const rgba = blueSource.resource as Uint8Array;
+      expect(rgba.byteLength).toBe(1024);
+      // Pixel 0 lit -> [255, 255, 255, 255]; Pixel 1 unlit -> [0, 0, 0, 0]; Pixel 255 lit -> [255, 255, 255, 255]
+      expect([rgba[0], rgba[1], rgba[2], rgba[3]]).toEqual([255, 255, 255, 255]);
+      expect([rgba[4], rgba[5], rgba[6], rgba[7]]).toEqual([0, 0, 0, 0]);
+      expect([rgba[255 * 4], rgba[255 * 4 + 1], rgba[255 * 4 + 2], rgba[255 * 4 + 3]]).toEqual([
+        255, 255, 255, 255,
+      ]);
+
+      // Steady frame -> zero source.update() calls and same staging buffer
+      const firstBuf = outBufRef;
+      scene.updateLiveSignals(
+        new Uint8Array(8),
+        0,
+        new Set(),
+        () => undefined,
+        undefined,
+        readVram,
+      );
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(outBufRef).toBe(firstBuf);
+
+      // Removing matrixBlue destroys its Texture & BufferImageSource cleanly
+      const blueTex = blueSprite.texture;
+      const yellowTex = yellowSprite.texture;
+      scene.syncState({
+        components: [matrixYellow],
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+      });
+      expect(blueTex.destroyed).toBe(true);
+      expect(yellowTex.destroyed).toBe(false);
+
+      // Destroying the scene destroys remaining yellowTex cleanly
+      scene.destroy();
+      expect(yellowTex.destroyed).toBe(true);
+    } finally {
+      updateSpy.mockRestore();
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+  });
+
+  it('updates pin/ALU nodeIds in-place without rebuilding, skips identical SceneSyncInput references, and pools wires safely across swaps', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1000, height: 800 });
+
+    const sw = makeComp(1, 'io_switch', 2, 2);
+    const alu = makeComp(2, 'arith_alu_8', 8, 2);
+    const w1 = makeWire('w1', 4, 3, 8, 3);
+    const w2 = makeWire('w2', 4, 5, 8, 5);
+
+    const syncInput1 = {
+      components: [sw, alu],
+      wires: [w1, w2],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map<ComponentId, Readonly<Record<string, NodeId>>>(),
+      wireNodes: new Map<WireId, NodeId>(),
+      junctionPoints: [{ x: 4, y: 3, nodeId: asNodeId(0) }],
+      gridVisible: true,
+    };
+    scene.syncState(syncInput1);
+
+    const swOuterBefore = scene.componentLayer.children[0];
+    const aluOuterBefore = scene.componentLayer.children[1] as Container;
+    const wire1ContainerBefore = scene.wireLayer.children[0];
+    const aluOpText = aluOuterBefore.children.find(
+      (ch): ch is Text => ch instanceof Text && ch.text === 'ADD',
+    );
+    expect(aluOpText).toBeDefined();
+
+    // Exact same SceneSyncInput reference short-circuits cleanly
+    scene.syncState(syncInput1);
+    expect(scene.componentLayer.children[0]).toBe(swOuterBefore);
+    expect(scene.componentLayer.children[1]).toBe(aluOuterBefore);
+
+    // Updating componentNodes must update pinEntries & aluOpNodeIds in-place without rebuilding outerContainers
+    scene.syncState({
+      ...syncInput1,
+      componentNodes: new Map<ComponentId, Readonly<Record<string, NodeId>>>([
+        [sw.id, { out: asNodeId(1) }],
+        [alu.id, { op0: asNodeId(1), op1: asNodeId(0), op2: asNodeId(0) }],
+      ]),
+      wireNodes: new Map<WireId, NodeId>([
+        [w1.id, asNodeId(1)],
+        [w2.id, asNodeId(0)],
+      ]),
+    });
+
+    expect(scene.componentLayer.children[0]).toBe(swOuterBefore);
+    expect(scene.componentLayer.children[1]).toBe(aluOuterBefore);
+    expect(scene.wireLayer.children[0]).toBe(wire1ContainerBefore);
+
+    const states = new Uint8Array([0, 1]);
+    scene.updateLiveSignals(states, 2, new Set(), () => undefined);
+    expect(aluOpText?.text).toBe('SUB');
+    expect(wire1ContainerBefore?.children[1]?.tint).toBe(RENDERER_COLORS.signalHigh);
+
+    // Full swap clears layers in O(1), pools wire containers, and cleanly resets pooled wire properties on reuse
+    const led = makeComp(3, 'io_led', 12, 2);
+    const w3 = makeWire('w3', 6, 3, 12, 3);
+    scene.syncState({
+      components: [led],
+      wires: [],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+    expect(scene.getComponentCount()).toBe(1);
+    expect(scene.getWireCount()).toBe(0);
+    expect(scene.getJunctionCount()).toBe(0);
+
+    scene.syncState({
+      components: [led],
+      wires: [w3],
+      customIcs: createCustomIcRegistry(),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      compileDiagnostics: [],
+      componentNodes: new Map(),
+      wireNodes: new Map(),
+      junctionPoints: [],
+      gridVisible: true,
+    });
+    expect(scene.getWireCount()).toBe(1);
+    const reusedWire = scene.wireLayer.children[0];
+    expect(reusedWire?.visible).toBe(true);
+    expect(reusedWire?.children[0]?.visible).toBe(false);
+    expect(reusedWire?.children[1]?.tint).toBe(RENDERER_COLORS.signalLow);
+
+    scene.destroy();
+    expect(assets.unitWireContext.destroyed).toBe(false);
+    destroyRendererAssets(assets);
+    expect(assets.unitWireContext.destroyed).toBe(true);
   });
 });

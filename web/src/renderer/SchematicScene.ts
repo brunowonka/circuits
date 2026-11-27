@@ -1,5 +1,15 @@
-import { Container, Graphics, type GraphicsContext, Sprite, Text, TilingSprite } from 'pixi.js';
 import {
+  BufferImageSource,
+  Container,
+  Graphics,
+  type GraphicsContext,
+  Sprite,
+  Text,
+  Texture,
+  TilingSprite,
+} from 'pixi.js';
+import {
+  ALU_OPCODE_TABLE,
   type AnnotationFontSize,
   type CompilerDiagnostic,
   type ComponentId,
@@ -52,6 +62,16 @@ import {
   RENDERER_STROKES,
   UNIT_PX,
 } from './theme';
+
+export interface VramRegionSnapshot {
+  readonly dirtyGeneration: number;
+  readonly data: Uint8Array;
+}
+
+export type ReadVramRegionFn = (
+  componentId: ComponentId,
+  out?: Uint8Array,
+) => VramRegionSnapshot | null;
 
 export interface GridLodState {
   readonly showGrid: boolean;
@@ -260,7 +280,7 @@ interface SceneJunctionEntry {
 interface ScenePinEntry {
   readonly pinName: string;
   readonly direction: 'input' | 'output';
-  readonly nodeId: NodeId | undefined;
+  nodeId: NodeId | undefined;
   readonly stubGfx: Graphics;
   readonly dotContainer: Container;
   readonly dotFillGfx: Graphics;
@@ -316,7 +336,33 @@ interface SceneComponentEntry {
   readonly buttonZoneGfx: Graphics | null;
   readonly clockWaveGfx: Graphics | null;
   readonly portOutlineGfx: Graphics | null;
+  readonly aluOpText: Text | null;
+  aluOpNodeIds: readonly [NodeId | undefined, NodeId | undefined, NodeId | undefined] | null;
+  lastDisplayedAluOp: number;
+  readonly asciiDisplayText: Text | null;
+  readonly asciiStagingBuf: Uint8Array | null;
+  lastAsciiString: string;
+  readonly dotMatrixSource: BufferImageSource | null;
+  readonly dotMatrixTexture: Texture | null;
+  readonly dotMatrixRgbaBuffer: Uint8Array | null;
+  readonly dotMatrixVramStaging: Uint8Array | null;
+  lastVramDirtyGen: number;
 }
+
+interface PooledWireEntry {
+  readonly container: Container;
+  readonly glowGfx: Graphics;
+  readonly coreGfx: Graphics;
+}
+
+interface PooledPinDotEntry {
+  readonly dotContainer: Container;
+  readonly dotFillGfx: Graphics;
+  readonly dotRingGfx: Graphics;
+}
+
+const MAX_WIRE_POOL_SIZE = 2500;
+const MAX_PIN_DOT_POOL_SIZE = 1500;
 
 export interface SceneSyncInput {
   readonly components: readonly PlacedComponent[];
@@ -360,6 +406,8 @@ export class SchematicScene {
 
   private readonly wireMap = new Map<WireId, SceneWireEntry>();
   private wireList: SceneWireEntry[] = [];
+  private readonly wirePool: PooledWireEntry[] = [];
+  private readonly pinDotPool: PooledPinDotEntry[] = [];
   private readonly junctionMap = new Map<string, SceneJunctionEntry>();
   private junctionList: SceneJunctionEntry[] = [];
   private readonly componentMap = new Map<ComponentId, SceneComponentEntry>();
@@ -460,6 +508,22 @@ export class SchematicScene {
 
   syncState(input: SceneSyncInput): void {
     if (this.destroyed) return;
+    const prev = this.lastSyncInput;
+    if (
+      prev !== null &&
+      prev.components === input.components &&
+      prev.wires === input.wires &&
+      prev.customIcs === input.customIcs &&
+      prev.selectedComponentIds === input.selectedComponentIds &&
+      prev.selectedWireIds === input.selectedWireIds &&
+      prev.compileDiagnostics === input.compileDiagnostics &&
+      prev.componentNodes === input.componentNodes &&
+      prev.wireNodes === input.wireNodes &&
+      prev.junctionPoints === input.junctionPoints &&
+      prev.gridVisible === input.gridVisible
+    ) {
+      return;
+    }
     this.lastSyncInput = input;
     const prevGridVisible = this.gridVisible;
     this.gridVisible = input.gridVisible;
@@ -555,6 +619,7 @@ export class SchematicScene {
     heldButtons: ReadonlySet<ComponentId>,
     getPendingSwitchLevel: (id: ComponentId) => LogicLevel | undefined,
     getPendingByteInput?: (id: ComponentId) => number | undefined,
+    readVramRegion?: ReadVramRegionFn,
   ): void {
     if (this.destroyed) return;
 
@@ -884,6 +949,72 @@ export class SchematicScene {
         }
       } else if (c.clockWaveGfx !== null) {
         c.clockWaveGfx.tint = isLit ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.signalLow;
+      } else if (c.aluOpText !== null && c.aluOpNodeIds !== null) {
+        const b0 = resolveSignalLevel(c.aluOpNodeIds[0], nodeStates, activeNodeCount) === 1 ? 1 : 0;
+        const b1 = resolveSignalLevel(c.aluOpNodeIds[1], nodeStates, activeNodeCount) === 1 ? 1 : 0;
+        const b2 = resolveSignalLevel(c.aluOpNodeIds[2], nodeStates, activeNodeCount) === 1 ? 1 : 0;
+        const op = (b2 << 2) | (b1 << 1) | b0;
+        if (op !== c.lastDisplayedAluOp) {
+          c.lastDisplayedAluOp = op;
+          c.aluOpText.text = ALU_OPCODE_TABLE[op]?.mnemonic ?? 'ADD';
+        }
+      } else if (c.asciiDisplayText !== null && c.asciiStagingBuf !== null) {
+        if (readVramRegion !== undefined) {
+          const vram = readVramRegion(c.id, c.asciiStagingBuf);
+          if (vram !== null && vram.dirtyGeneration !== c.lastVramDirtyGen) {
+            c.lastVramDirtyGen = vram.dirtyGeneration;
+            const len = Math.min(25, vram.data.length);
+            let decoded = '';
+            for (let k = 0; k < len; k++) {
+              const byte = vram.data[k] ?? 0x20;
+              decoded += byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : '?';
+            }
+            if (len < 25) {
+              decoded = decoded.padEnd(25, ' ');
+            }
+            if (decoded !== c.lastAsciiString) {
+              c.lastAsciiString = decoded;
+              c.asciiDisplayText.text = decoded;
+            }
+          } else if (vram === null && c.lastVramDirtyGen !== -1) {
+            c.lastVramDirtyGen = -1;
+            const blank = '                         ';
+            if (c.lastAsciiString !== blank) {
+              c.lastAsciiString = blank;
+              c.asciiDisplayText.text = blank;
+            }
+          }
+        }
+      } else if (
+        c.dotMatrixSource !== null &&
+        c.dotMatrixRgbaBuffer !== null &&
+        c.dotMatrixVramStaging !== null
+      ) {
+        if (readVramRegion !== undefined) {
+          const vram = readVramRegion(c.id, c.dotMatrixVramStaging);
+          if (vram !== null && vram.dirtyGeneration !== c.lastVramDirtyGen) {
+            c.lastVramDirtyGen = vram.dirtyGeneration;
+            const src = vram.data;
+            const dst = c.dotMatrixRgbaBuffer;
+            const pixelCount = Math.min(256, src.length);
+            for (let px = 0; px < pixelCount; px++) {
+              const v = (src[px] ?? 0) !== 0 ? 255 : 0;
+              const off = px * 4;
+              dst[off] = v;
+              dst[off + 1] = v;
+              dst[off + 2] = v;
+              dst[off + 3] = v;
+            }
+            if (pixelCount < 256) {
+              dst.fill(0, pixelCount * 4);
+            }
+            c.dotMatrixSource.update();
+          } else if (vram === null && c.lastVramDirtyGen !== -1) {
+            c.lastVramDirtyGen = -1;
+            c.dotMatrixRgbaBuffer.fill(0);
+            c.dotMatrixSource.update();
+          }
+        }
       }
     }
   }
@@ -906,6 +1037,9 @@ export class SchematicScene {
       if (c.ownedAnnoBoxGfx !== null && !c.ownedAnnoBoxGfx.destroyed) {
         c.ownedAnnoBoxGfx.destroy({ context: true });
       }
+      if (c.dotMatrixTexture !== null && !c.dotMatrixTexture.destroyed) {
+        c.dotMatrixTexture.destroy(true);
+      }
     }
 
     this.gridMajorLines.destroy({ context: true });
@@ -916,6 +1050,20 @@ export class SchematicScene {
 
     this.gridLayer.destroy({ children: true });
     this.worldContainer.destroy({ children: true });
+
+    for (const pooled of this.wirePool) {
+      if (!pooled.container.destroyed) {
+        pooled.container.destroy({ children: true });
+      }
+    }
+    this.wirePool.length = 0;
+
+    for (const pooled of this.pinDotPool) {
+      if (!pooled.dotContainer.destroyed) {
+        pooled.dotContainer.destroy({ children: true });
+      }
+    }
+    this.pinDotPool.length = 0;
 
     this.wireMap.clear();
     this.wireList = [];
@@ -1005,6 +1153,18 @@ export class SchematicScene {
     this.contentionPillsContainer.visible = lod.showMicroLabels;
   }
 
+  private releaseWireContainer(entry: SceneWireEntry): void {
+    if (this.wirePool.length < MAX_WIRE_POOL_SIZE) {
+      this.wirePool.push({
+        container: entry.container,
+        glowGfx: entry.glowGfx,
+        coreGfx: entry.coreGfx,
+      });
+    } else {
+      entry.container.destroy({ children: true });
+    }
+  }
+
   private reconcileWires(
     wires: readonly WireSegment[],
     wireNodes: ReadonlyMap<WireId, NodeId>,
@@ -1012,12 +1172,20 @@ export class SchematicScene {
   ): void {
     const nextIds = wires.map((w) => w.id);
     const { toRemove } = diffIdKeys(this.wireMap.keys(), nextIds);
-    for (const id of toRemove) {
-      const entry = this.wireMap.get(id);
-      if (entry !== undefined) {
-        this.wireLayer.removeChild(entry.container);
-        entry.container.destroy({ children: true });
-        this.wireMap.delete(id);
+    if (toRemove.length === this.wireMap.size && toRemove.length > 0) {
+      this.wireLayer.removeChildren();
+      for (const entry of this.wireMap.values()) {
+        this.releaseWireContainer(entry);
+      }
+      this.wireMap.clear();
+    } else {
+      for (const id of toRemove) {
+        const entry = this.wireMap.get(id);
+        if (entry !== undefined) {
+          this.wireLayer.removeChild(entry.container);
+          this.releaseWireContainer(entry);
+          this.wireMap.delete(id);
+        }
       }
     }
 
@@ -1041,7 +1209,7 @@ export class SchematicScene {
 
       if (existing !== undefined) {
         this.wireLayer.removeChild(existing.container);
-        existing.container.destroy({ children: true });
+        this.releaseWireContainer(existing);
         this.wireMap.delete(wire.id);
       }
 
@@ -1054,12 +1222,31 @@ export class SchematicScene {
       const midX = (x1Px + x2Px) / 2;
       const midY = (y1Px + y2Px) / 2;
 
-      const container = new Container();
-      container.position.set(midX, midY);
+      const pooled = this.wirePool.pop();
+      let container: Container;
+      let glowGfx: Graphics;
+      let coreGfx: Graphics;
+      if (pooled !== undefined) {
+        container = pooled.container;
+        glowGfx = pooled.glowGfx;
+        coreGfx = pooled.coreGfx;
+        container.visible = true;
+        container.alpha = 1;
+        glowGfx.visible = false;
+        glowGfx.tint = 0xffffff;
+        glowGfx.alpha = 1;
+        glowGfx.scale.set(1, 1);
+        coreGfx.visible = true;
+        coreGfx.alpha = RENDERER_ALPHAS.opaque;
+      } else {
+        container = new Container();
+        glowGfx = new Graphics(this.assets.unitWireContext);
+        glowGfx.visible = false;
+        coreGfx = new Graphics(this.assets.unitWireContext);
+        container.addChild(glowGfx, coreGfx);
+      }
 
-      const glowGfx = new Graphics(this.assets.unitWireContext);
-      glowGfx.visible = false;
-      const coreGfx = new Graphics(this.assets.unitWireContext);
+      container.position.set(midX, midY);
       coreGfx.tint = RENDERER_COLORS.signalLow;
       if (isHorizontal) {
         coreGfx.scale.set(
@@ -1073,7 +1260,6 @@ export class SchematicScene {
         );
       }
 
-      container.addChild(glowGfx, coreGfx);
       this.wireLayer.addChild(container);
 
       const entry: SceneWireEntry = {
@@ -1112,12 +1298,20 @@ export class SchematicScene {
   ): void {
     const keys = junctionPoints.map((j) => `${j.x},${j.y}`);
     const { toRemove } = diffIdKeys(this.junctionMap.keys(), keys);
-    for (const key of toRemove) {
-      const entry = this.junctionMap.get(key);
-      if (entry !== undefined) {
-        this.junctionLayer.removeChild(entry.dotGfx);
+    if (toRemove.length === this.junctionMap.size && toRemove.length > 0) {
+      this.junctionLayer.removeChildren();
+      for (const entry of this.junctionMap.values()) {
         entry.dotGfx.destroy({ children: true });
-        this.junctionMap.delete(key);
+      }
+      this.junctionMap.clear();
+    } else {
+      for (const key of toRemove) {
+        const entry = this.junctionMap.get(key);
+        if (entry !== undefined) {
+          this.junctionLayer.removeChild(entry.dotGfx);
+          entry.dotGfx.destroy({ children: true });
+          this.junctionMap.delete(key);
+        }
       }
     }
 
@@ -1163,11 +1357,21 @@ export class SchematicScene {
   ): void {
     const nextIds = input.components.map((c) => c.id);
     const { toRemove } = diffIdKeys(this.componentMap.keys(), nextIds);
-    for (const id of toRemove) {
-      const entry = this.componentMap.get(id);
-      if (entry !== undefined) {
-        this.removeComponentEntry(entry);
-        this.componentMap.delete(id);
+    if (toRemove.length === this.componentMap.size && toRemove.length > 0) {
+      this.annotationBackLayer.removeChildren();
+      this.componentLayer.removeChildren();
+      this.labelLayer.removeChildren();
+      for (const entry of this.componentMap.values()) {
+        this.destroyComponentEntryResources(entry);
+      }
+      this.componentMap.clear();
+    } else {
+      for (const id of toRemove) {
+        const entry = this.componentMap.get(id);
+        if (entry !== undefined) {
+          this.removeComponentEntry(entry);
+          this.componentMap.delete(id);
+        }
       }
     }
 
@@ -1183,17 +1387,16 @@ export class SchematicScene {
         customDef === undefined
           ? ''
           : `${customDef.name}:${customDef.inputs.map((p) => p.name).join(',')}:${customDef.outputs.map((p) => p.name).join(',')}`;
-      const pinSig =
-        pinNodes === undefined
-          ? ''
-          : Object.entries(pinNodes)
-              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-              .map(([k, v]) => `${k}=${v}`)
-              .join(',');
-      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${comp.params.width ?? ''}|${comp.params.height ?? ''}|${comp.params.lineStyle ?? ''}|${comp.params.fontSize ?? ''}|${isSelected}|${hasError}|${customFp}|${pinSig}`;
+      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.readOnly ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${comp.params.width ?? ''}|${comp.params.height ?? ''}|${comp.params.lineStyle ?? ''}|${comp.params.fontSize ?? ''}|${isSelected}|${hasError}|${customFp}`;
 
       const existing = this.componentMap.get(comp.id);
       if (existing !== undefined && existing.signature === sig) {
+        for (const p of existing.pinEntries) {
+          p.nodeId = pinNodes?.[p.pinName];
+        }
+        if (existing.typeId === 'arith_alu_8') {
+          existing.aluOpNodeIds = [pinNodes?.op0, pinNodes?.op1, pinNodes?.op2];
+        }
         nextList.push(existing);
         continue;
       }
@@ -1218,19 +1421,36 @@ export class SchematicScene {
     this.componentList = nextList;
   }
 
-  private removeComponentEntry(entry: SceneComponentEntry): void {
-    if (entry.bodyLayer !== null) {
-      entry.bodyLayer.removeChild(entry.outerContainer);
+  private destroyComponentEntryResources(entry: SceneComponentEntry): void {
+    for (const p of entry.pinEntries) {
+      if (this.pinDotPool.length < MAX_PIN_DOT_POOL_SIZE) {
+        entry.bodyContainer.removeChild(p.dotContainer);
+        this.pinDotPool.push({
+          dotContainer: p.dotContainer,
+          dotFillGfx: p.dotFillGfx,
+          dotRingGfx: p.dotRingGfx,
+        });
+      }
     }
-    this.labelLayer.removeChild(entry.labelContainer);
     if (entry.warningPillGfx !== null && !entry.warningPillGfx.destroyed) {
       entry.warningPillGfx.destroy({ context: true });
     }
     if (entry.ownedAnnoBoxGfx !== null && !entry.ownedAnnoBoxGfx.destroyed) {
       entry.ownedAnnoBoxGfx.destroy({ context: true });
     }
+    if (entry.dotMatrixTexture !== null && !entry.dotMatrixTexture.destroyed) {
+      entry.dotMatrixTexture.destroy(true);
+    }
     entry.outerContainer.destroy({ children: true });
     entry.labelContainer.destroy({ children: true });
+  }
+
+  private removeComponentEntry(entry: SceneComponentEntry): void {
+    if (entry.bodyLayer !== null) {
+      entry.bodyLayer.removeChild(entry.outerContainer);
+    }
+    this.labelLayer.removeChild(entry.labelContainer);
+    this.destroyComponentEntryResources(entry);
   }
 
   private buildComponentEntry(
@@ -1302,6 +1522,18 @@ export class SchematicScene {
     let buttonZoneGfx: Graphics | null = null;
     let clockWaveGfx: Graphics | null = null;
     let portOutlineGfx: Graphics | null = null;
+    let aluOpText: Text | null = null;
+    let aluOpNodeIds: readonly [NodeId | undefined, NodeId | undefined, NodeId | undefined] | null =
+      null;
+    const lastDisplayedAluOp = 0;
+    let asciiDisplayText: Text | null = null;
+    let asciiStagingBuf: Uint8Array | null = null;
+    let lastAsciiString = '';
+    let dotMatrixSource: BufferImageSource | null = null;
+    let dotMatrixTexture: Texture | null = null;
+    let dotMatrixRgbaBuffer: Uint8Array | null = null;
+    let dotMatrixVramStaging: Uint8Array | null = null;
+    const lastVramDirtyGen = -1;
     let ownedAnnoBoxGfx: Graphics | null = null;
     let primaryLabelText: Text | null = null;
     let primaryLabelIsWarning = false;
@@ -1329,6 +1561,26 @@ export class SchematicScene {
       }
       return label;
     };
+    const addComponentLayerUprightText = (
+      text: string,
+      localX: number,
+      localY: number,
+      anchor: { readonly x: number; readonly y: number },
+      tint: number,
+      style = this.assets.microLabelStyle,
+      isMicro = true,
+    ): Text => {
+      const pt = transformLocalPoint(localX, localY, bw, bh, comp.rotation);
+      const label = new Text({ text, style, anchor });
+      label.position.set(pt.x, pt.y);
+      label.rotation = 0;
+      label.tint = tint;
+      outerContainer.addChild(label);
+      if (isMicro) {
+        microObjects.push(label);
+      }
+      return label;
+    };
 
     // 1. Component body & internal actuators
     if (comp.typeId === 'gate_not') {
@@ -1343,6 +1595,303 @@ export class SchematicScene {
       bodyContainer.addChild(new Graphics(this.assets.gateNorBody));
     } else if (comp.typeId === 'gate_xor') {
       bodyContainer.addChild(new Graphics(this.assets.gateXorBody));
+    } else if (comp.typeId === 'gate_xnor') {
+      bodyContainer.addChild(new Graphics(this.assets.gateXnorBody));
+    } else if (comp.typeId === 'gate_and_4') {
+      bodyContainer.addChild(new Graphics(this.assets.gateAnd4Body));
+    } else if (comp.typeId === 'gate_and_8') {
+      bodyContainer.addChild(new Graphics(this.assets.gateAnd8Body));
+    } else if (comp.typeId === 'gate_nor_4') {
+      bodyContainer.addChild(new Graphics(this.assets.gateNor4Body));
+    } else if (comp.typeId === 'gate_nor_8') {
+      bodyContainer.addChild(new Graphics(this.assets.gateNor8Body));
+    } else if (
+      (comp.typeId === 'mux_2to1_1' ||
+        comp.typeId === 'mux_2to1_4' ||
+        comp.typeId === 'mux_2to1_8' ||
+        comp.typeId === 'mux_4to1_1' ||
+        comp.typeId === 'mux_4to1_4') &&
+      desc !== undefined
+    ) {
+      const muxCtx =
+        comp.typeId === 'mux_2to1_1'
+          ? this.assets.mux2to1_1Body
+          : comp.typeId === 'mux_2to1_4'
+            ? this.assets.mux2to1_4Body
+            : comp.typeId === 'mux_2to1_8'
+              ? this.assets.mux2to1_8Body
+              : comp.typeId === 'mux_4to1_1'
+                ? this.assets.mux4to1_1Body
+                : this.assets.mux4to1_4Body;
+      bodyContainer.addChild(new Graphics(muxCtx));
+      const is4to1 = comp.typeId === 'mux_4to1_1' || comp.typeId === 'mux_4to1_4';
+      const badgePos =
+        comp.typeId === 'mux_2to1_1'
+          ? { x: 36, y: 36 }
+          : comp.typeId === 'mux_2to1_4'
+            ? { x: 44, y: 132 }
+            : comp.typeId === 'mux_2to1_8'
+              ? { x: 46, y: 228 }
+              : comp.typeId === 'mux_4to1_1'
+                ? { x: 38, y: 60 }
+                : { x: 46, y: 252 };
+      addComponentLayerUprightText(
+        is4to1 ? '4:1' : '2:1',
+        badgePos.x,
+        badgePos.y,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelPrimary,
+        this.assets.icTitleStyle,
+      );
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        addUprightText(pin.name, 12, pin.localY * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      }
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'seq_roll_latch_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.rollLatch8Body));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 14 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+      addUprightText('ROLL', bw / 2, 108, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelSecondary);
+      addUprightText('LATCH 8b', bw / 2, 122, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelSecondary);
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        const label =
+          pin.name === 'load' ||
+          pin.name === 'dir' ||
+          pin.name === 'cin' ||
+          pin.name === 'thru_c' ||
+          pin.name === 'clk' ||
+          pin.name === 'rst'
+            ? pin.name.toUpperCase()
+            : pin.name;
+        addUprightText(
+          label,
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+      for (const pin of desc.outputs) {
+        const label = pin.name === 'cout' ? 'COUT' : pin.name;
+        addUprightText(label, bw - 12, pin.localY * UNIT_PX, outAnchor, RENDERER_COLORS.labelIcPin);
+      }
+    } else if (comp.typeId === 'arith_alu_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.alu8Body));
+      addComponentLayerUprightText(
+        'ALU 8b',
+        102,
+        26,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelPrimary,
+        this.assets.icTitleStyle,
+      );
+      aluOpText = addComponentLayerUprightText(
+        'ADD',
+        102,
+        53,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.aluPillText,
+        this.assets.icTitleStyle,
+        false,
+      );
+      aluOpNodeIds = [pinNodes?.op0, pinNodes?.op1, pinNodes?.op2];
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        addUprightText(pin.name, 12, pin.localY * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      }
+      for (const pin of desc.outputs) {
+        const label =
+          pin.name === 'zero'
+            ? 'Z'
+            : pin.name === 'carry'
+              ? 'C'
+              : pin.name === 'neg'
+                ? 'N'
+                : pin.name === 'ovf'
+                  ? 'V'
+                  : pin.name;
+        addUprightText(label, bw - 12, pin.localY * UNIT_PX, outAnchor, RENDERER_COLORS.labelIcPin);
+      }
+    } else if (comp.typeId === 'mem_rw_64k' && desc !== undefined) {
+      const isReadOnly = comp.params.readOnly === true;
+      bodyContainer.addChild(new Graphics(this.assets.mem64kBody));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 28 * UNIT_PX);
+      const modeFill = new Graphics(this.assets.memModeBadgeFill);
+      modeFill.tint = isReadOnly
+        ? RENDERER_COLORS.memRomBadgeFill
+        : RENDERER_COLORS.memRamBadgeFill;
+      modeFill.alpha = RENDERER_ALPHAS.memBadgeFill;
+      const modeBorder = new Graphics(this.assets.memModeBadgeBorder);
+      modeBorder.tint = isReadOnly
+        ? RENDERER_COLORS.memRomBadgeStroke
+        : RENDERER_COLORS.memRamBadgeStroke;
+      bodyContainer.addChild(chevron, modeFill, modeBorder);
+      addComponentLayerUprightText(
+        '64 KiB MEM',
+        112,
+        32,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelPrimary,
+        this.assets.icTitleStyle,
+      );
+      addComponentLayerUprightText(
+        isReadOnly ? 'ROM (RO)' : 'RAM (R/W)',
+        112,
+        59,
+        { x: 0.5, y: 0.5 },
+        isReadOnly ? RENDERER_COLORS.memRomBadgeText : RENDERER_COLORS.memRamBadgeText,
+        this.assets.badgeMicroStyle,
+        false,
+      );
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        const label = pin.name === 'clk' ? 'CLK' : pin.name === 'rw' ? 'RW' : pin.name;
+        addUprightText(
+          label,
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'io_ascii_display' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.asciiDisplayHousing));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 10 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+      addComponentLayerUprightText(
+        'ASCII DISPLAY',
+        118,
+        32,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      addComponentLayerUprightText(
+        '25x1',
+        308,
+        32,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.badgeMicroStyle,
+      );
+      const blankAscii = ' '.repeat(25);
+      asciiDisplayText = addComponentLayerUprightText(
+        blankAscii,
+        199,
+        139,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.asciiTextLit,
+        this.assets.asciiDisplayStyle,
+        false,
+      );
+      asciiStagingBuf = new Uint8Array(25);
+      lastAsciiString = blankAscii;
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        const label = pin.name === 'clk' ? 'CLK' : pin.name === 'rst' ? 'RST' : pin.name;
+        addUprightText(
+          label,
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'io_dot_matrix_16' && desc !== undefined) {
+      const ledColor = comp.params.color ?? 'red';
+      const pair = RENDERER_LED_COLORS[ledColor];
+      bodyContainer.addChild(new Graphics(this.assets.dotMatrixHousing));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 11 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+
+      dotMatrixVramStaging = new Uint8Array(256);
+      dotMatrixRgbaBuffer = new Uint8Array(16 * 16 * 4);
+      dotMatrixSource = new BufferImageSource({
+        resource: dotMatrixRgbaBuffer,
+        width: 16,
+        height: 16,
+        format: 'rgba8unorm',
+        alphaMode: 'premultiplied-alpha',
+        scaleMode: 'nearest',
+      });
+      dotMatrixTexture = new Texture({ source: dotMatrixSource });
+      const dotMatrixSprite = new Sprite({
+        texture: dotMatrixTexture,
+        x: 75,
+        y: 50,
+        width: RENDERER_METRICS.dotMatrixViewportPx,
+        height: RENDERER_METRICS.dotMatrixViewportPx,
+      });
+      dotMatrixSprite.tint = pair.lit;
+      const dotMatrixGrid = new Graphics(this.assets.dotMatrixGridOverlay);
+      dotMatrixGrid.position.set(75, 50);
+      bodyContainer.addChild(dotMatrixSprite, dotMatrixGrid);
+
+      addUprightText(
+        '16x16 MATRIX',
+        110,
+        30,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      addUprightText(
+        'NEAREST',
+        284,
+        30,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.badgeMicroStyle,
+      );
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        const label =
+          pin.name === 'clk'
+            ? 'CLK'
+            : pin.name === 'val'
+              ? 'VAL'
+              : pin.name === 'rst'
+                ? 'RST'
+                : pin.name;
+        addUprightText(
+          label,
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
     } else if (comp.typeId === 'io_button') {
       bodyContainer.addChild(new Graphics(this.assets.buttonHousing));
       buttonZoneGfx = new Graphics(this.assets.buttonPlungerZone);
@@ -1900,21 +2449,39 @@ export class SchematicScene {
     if (desc !== undefined) {
       const allPins = [...desc.inputs, ...desc.outputs];
       for (const pin of allPins) {
-        const stubCtx = this.getStubContext(comp.typeId, pin.name);
-        const stubGfx = new Graphics(stubCtx);
+        const stubPlacement = this.getStubPlacement(
+          comp.typeId,
+          pin.name,
+          pin.direction,
+          pin.localY,
+          bw,
+        );
+        const stubGfx = new Graphics(stubPlacement.ctx);
         stubGfx.tint = RENDERER_COLORS.pinUnconnected;
-        if (stubCtx === this.assets.stubIcPin) {
-          stubGfx.position.set(pin.direction === 'input' ? 0 : bw - 8, pin.localY * UNIT_PX);
+        if (stubPlacement.x !== 0 || stubPlacement.y !== 0) {
+          stubGfx.position.set(stubPlacement.x, stubPlacement.y);
         }
         bodyContainer.addChild(stubGfx);
 
-        const dotContainer = new Container();
+        const pooledDot = this.pinDotPool.pop();
+        let dotContainer: Container;
+        let dotFillGfx: Graphics;
+        let dotRingGfx: Graphics;
+        if (pooledDot !== undefined) {
+          dotContainer = pooledDot.dotContainer;
+          dotFillGfx = pooledDot.dotFillGfx;
+          dotRingGfx = pooledDot.dotRingGfx;
+          dotContainer.visible = true;
+          dotContainer.alpha = 1;
+        } else {
+          dotContainer = new Container();
+          dotFillGfx = new Graphics(this.assets.pinDotFillContext);
+          dotRingGfx = new Graphics(this.assets.pinDotRingContext);
+          dotContainer.addChild(dotFillGfx, dotRingGfx);
+        }
         dotContainer.position.set(pin.localX * UNIT_PX, pin.localY * UNIT_PX);
-        const dotFillGfx = new Graphics(this.assets.pinDotFillContext);
         dotFillGfx.tint = RENDERER_COLORS.pinUnconnectedFill;
-        const dotRingGfx = new Graphics(this.assets.pinDotRingContext);
         dotRingGfx.tint = RENDERER_COLORS.pinUnconnected;
-        dotContainer.addChild(dotFillGfx, dotRingGfx);
         bodyContainer.addChild(dotContainer);
 
         pinEntries.push({
@@ -2024,61 +2591,157 @@ export class SchematicScene {
       buttonZoneGfx,
       clockWaveGfx,
       portOutlineGfx,
+      aluOpText,
+      aluOpNodeIds,
+      lastDisplayedAluOp,
+      asciiDisplayText,
+      asciiStagingBuf,
+      lastAsciiString,
+      dotMatrixSource,
+      dotMatrixTexture,
+      dotMatrixRgbaBuffer,
+      dotMatrixVramStaging,
+      lastVramDirtyGen,
     };
   }
 
-  private getStubContext(typeId: string, pinName: string) {
+  private getStubPlacement(
+    typeId: string,
+    pinName: string,
+    direction: 'input' | 'output',
+    localY: number,
+    bw: number,
+  ): { readonly ctx: GraphicsContext; readonly x: number; readonly y: number } {
     if (typeId === 'gate_not') {
-      return pinName === 'in' ? this.assets.stubNotIn : this.assets.stubNotOut;
+      return {
+        ctx: pinName === 'in' ? this.assets.stubNotIn : this.assets.stubNotOut,
+        x: 0,
+        y: 0,
+      };
     }
     if (typeId === 'gate_and') {
-      return pinName === 'a'
-        ? this.assets.stubAndA
-        : pinName === 'b'
-          ? this.assets.stubAndB
-          : this.assets.stubAndOut;
+      return {
+        ctx:
+          pinName === 'a'
+            ? this.assets.stubAndA
+            : pinName === 'b'
+              ? this.assets.stubAndB
+              : this.assets.stubAndOut,
+        x: 0,
+        y: 0,
+      };
     }
     if (typeId === 'gate_nand') {
-      return pinName === 'a'
-        ? this.assets.stubAndA
-        : pinName === 'b'
-          ? this.assets.stubAndB
-          : this.assets.stubNandOut;
+      return {
+        ctx:
+          pinName === 'a'
+            ? this.assets.stubAndA
+            : pinName === 'b'
+              ? this.assets.stubAndB
+              : this.assets.stubNandOut,
+        x: 0,
+        y: 0,
+      };
     }
     if (typeId === 'gate_or') {
-      return pinName === 'a'
-        ? this.assets.stubOrA
-        : pinName === 'b'
-          ? this.assets.stubOrB
-          : this.assets.stubOrOut;
+      return {
+        ctx:
+          pinName === 'a'
+            ? this.assets.stubOrA
+            : pinName === 'b'
+              ? this.assets.stubOrB
+              : this.assets.stubOrOut,
+        x: 0,
+        y: 0,
+      };
     }
     if (typeId === 'gate_nor') {
-      return pinName === 'a'
-        ? this.assets.stubNorA
-        : pinName === 'b'
-          ? this.assets.stubNorB
-          : this.assets.stubNorOut;
+      return {
+        ctx:
+          pinName === 'a'
+            ? this.assets.stubNorA
+            : pinName === 'b'
+              ? this.assets.stubNorB
+              : this.assets.stubNorOut,
+        x: 0,
+        y: 0,
+      };
     }
     if (typeId === 'gate_xor') {
-      return pinName === 'a'
-        ? this.assets.stubXorA
-        : pinName === 'b'
-          ? this.assets.stubXorB
-          : this.assets.stubXorOut;
+      return {
+        ctx:
+          pinName === 'a'
+            ? this.assets.stubXorA
+            : pinName === 'b'
+              ? this.assets.stubXorB
+              : this.assets.stubXorOut,
+        x: 0,
+        y: 0,
+      };
+    }
+    if (typeId === 'gate_xnor') {
+      return {
+        ctx:
+          pinName === 'a'
+            ? this.assets.stubXorA
+            : pinName === 'b'
+              ? this.assets.stubXorB
+              : this.assets.stubNorOut,
+        x: 0,
+        y: 0,
+      };
+    }
+    if (typeId === 'gate_and_4') {
+      return direction === 'input'
+        ? { ctx: this.assets.stubWideIn12, x: 0, y: localY * UNIT_PX }
+        : { ctx: this.assets.stubAnd4Out, x: 0, y: 0 };
+    }
+    if (typeId === 'gate_and_8') {
+      return direction === 'input'
+        ? { ctx: this.assets.stubWideIn12, x: 0, y: localY * UNIT_PX }
+        : { ctx: this.assets.stubAnd8Out, x: 0, y: 0 };
+    }
+    if (typeId === 'gate_nor_4') {
+      if (direction === 'output') {
+        return { ctx: this.assets.stubNor4Out, x: 0, y: 0 };
+      }
+      const ctx =
+        pinName === 'in0' || pinName === 'in3'
+          ? this.assets.stubWideIn15
+          : this.assets.stubWideIn18;
+      return { ctx, x: 0, y: localY * UNIT_PX };
+    }
+    if (typeId === 'gate_nor_8') {
+      if (direction === 'output') {
+        return { ctx: this.assets.stubNor8Out, x: 0, y: 0 };
+      }
+      const ctx =
+        pinName === 'in0' || pinName === 'in7'
+          ? this.assets.stubWideIn14
+          : pinName === 'in1' || pinName === 'in6'
+            ? this.assets.stubWideIn16
+            : pinName === 'in2' || pinName === 'in5'
+              ? this.assets.stubWideIn18
+              : this.assets.stubWideIn19;
+      return { ctx, x: 0, y: localY * UNIT_PX };
     }
     if (typeId === 'io_button' || typeId === 'io_switch' || typeId === 'io_clock') {
-      return this.assets.stubIoOut;
+      return { ctx: this.assets.stubIoOut, x: 0, y: 0 };
     }
     if (typeId === 'io_led') {
-      return this.assets.stubLedIn;
+      return { ctx: this.assets.stubLedIn, x: 0, y: 0 };
     }
     if (typeId === 'port_input') {
-      return this.assets.stubPortInputOut;
+      return { ctx: this.assets.stubPortInputOut, x: 0, y: 0 };
     }
     if (typeId === 'port_output') {
-      return this.assets.stubPortOutputIn;
+      return { ctx: this.assets.stubPortOutputIn, x: 0, y: 0 };
     }
-    return this.assets.stubIcPin;
+    return {
+      ctx: this.assets.stubIcPin,
+      x: direction === 'input' ? 0 : bw - 8,
+      y: localY * UNIT_PX,
+    };
   }
 
   private clearContentionOverlay(): void {

@@ -18,6 +18,7 @@ import {
 import {
   SEVEN_SEG_BLANK_VECTOR,
   SEVEN_SEG_DIGIT_TRUTH_TABLE,
+  type SampleSlug,
   buildRendererStateFromWorkspace,
   collectDisplayTexts,
   createSampleFetchFn,
@@ -52,14 +53,7 @@ function pt(x: number, y: number): { readonly x: GridX; readonly y: GridY } {
   return { x: asGridX(x), y: asGridY(y) };
 }
 
-async function loadSampleSlug(
-  h: E2EWorkspaceHarness,
-  slug:
-    | '8-bit-adder-with-gates'
-    | '8-bit-counter-with-gates'
-    | 'flip-flops-with-gates'
-    | '7-segment-encoder',
-): Promise<void> {
+async function loadSampleSlug(h: E2EWorkspaceHarness, slug: SampleSlug): Promise<void> {
   await h.workspace.openProjectManagerModal();
   h.workspace.setProjectManagerTab('samples');
   await vi.waitFor(() => {
@@ -110,7 +104,7 @@ describe('Phase 7 Tier 3: Pairwise Feature Interaction Tests (14 Tests)', () => 
     await expect(service.fetchManifest()).rejects.toMatchObject({ code: 'SAMPLE_FETCH_FAILED' });
     failFirstManifest = false;
     const manifest = await service.fetchManifest();
-    expect(manifest.samples).toHaveLength(4);
+    expect(manifest.samples).toHaveLength(6);
     const first = manifest.samples[0];
     expect(first).toBeDefined();
     if (!first) return;

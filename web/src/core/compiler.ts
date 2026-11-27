@@ -9,7 +9,13 @@ import {
   asNodeId,
   isLogicLevel,
 } from './ids';
-import type { FlattenedNetlist, NetlistComponent, NetlistPinBinding } from './netlist';
+import { cloneMemoryChunks, validateMemoryChunks } from './memory';
+import type {
+  FlattenedNetlist,
+  MemoryChunkDto,
+  NetlistComponent,
+  NetlistPinBinding,
+} from './netlist';
 import { type CompiledJunctionPoint, computeJunctionPoints } from './routing';
 import {
   type CustomComponentTypeId,
@@ -149,6 +155,75 @@ function isPointOnOrthogonalSegment(px: number, py: number, seg: WireSegment): b
   const minY = Math.min(seg.y1, seg.y2);
   const maxY = Math.max(seg.y1, seg.y2);
   return px >= minX && px <= maxX && py >= minY && py <= maxY;
+}
+
+interface MergedAxisInterval {
+  readonly min: number;
+  readonly max: number;
+  readonly token: number;
+}
+
+function buildMergedAxisBuckets(
+  rawBuckets: ReadonlyMap<
+    number,
+    { readonly min: number; readonly max: number; readonly token: number }[]
+  >,
+  uf: UnionFind,
+): Map<number, readonly MergedAxisInterval[]> {
+  const merged = new Map<number, readonly MergedAxisInterval[]>();
+  for (const [axisCoord, list] of rawBuckets.entries()) {
+    list.sort((a, b) => a.min - b.min || a.max - b.max);
+    const first = list[0];
+    if (first === undefined) continue;
+    const intervals: MergedAxisInterval[] = [];
+    let curMin = first.min;
+    let curMax = first.max;
+    const curToken = first.token;
+    let activeToken = curToken;
+
+    for (let i = 1; i < list.length; i++) {
+      const item = list[i];
+      if (item === undefined) continue;
+      if (item.min <= curMax) {
+        uf.union(activeToken, item.token);
+        if (item.max > curMax) {
+          curMax = item.max;
+        }
+      } else {
+        intervals.push({ min: curMin, max: curMax, token: activeToken });
+        curMin = item.min;
+        curMax = item.max;
+        activeToken = item.token;
+      }
+    }
+    intervals.push({ min: curMin, max: curMax, token: activeToken });
+    merged.set(axisCoord, intervals);
+  }
+  return merged;
+}
+
+function findMergedIntervalToken(
+  intervals: readonly MergedAxisInterval[] | undefined,
+  coord: number,
+): number | undefined {
+  if (intervals === undefined || intervals.length === 0) {
+    return undefined;
+  }
+  let lo = 0;
+  let hi = intervals.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const iv = intervals[mid];
+    if (iv === undefined) break;
+    if (coord < iv.min) {
+      hi = mid - 1;
+    } else if (coord > iv.max) {
+      lo = mid + 1;
+    } else {
+      return iv.token;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -372,6 +447,15 @@ export function compileSchematic(
     }> | null,
   ): void => {
     const wireTokens: { readonly wire: WireSegment; readonly token: number }[] = [];
+    const rawHorizByY = new Map<
+      number,
+      { readonly min: number; readonly max: number; readonly token: number }[]
+    >();
+    const rawVertByX = new Map<
+      number,
+      { readonly min: number; readonly max: number; readonly token: number }[]
+    >();
+    const nonOrthogonalFallback: { readonly wire: WireSegment; readonly token: number }[] = [];
 
     for (const wire of scopeSchematic.wires) {
       if (wire.x1 !== wire.x2 && wire.y1 !== wire.y2) {
@@ -383,20 +467,69 @@ export function compileSchematic(
         continue;
       }
       const token = uf.makeSet();
-      wireTokens.push({ wire, token });
+      const wt = { wire, token };
+      wireTokens.push(wt);
       if (parentPathIds.length === 0) {
         topLevelWireTokens.set(wire.id, token);
       }
+
+      if (wire.y1 === wire.y2) {
+        const minX = wire.x1 < wire.x2 ? wire.x1 : wire.x2;
+        const maxX = wire.x1 > wire.x2 ? wire.x1 : wire.x2;
+        let bucket = rawHorizByY.get(wire.y1);
+        if (bucket === undefined) {
+          bucket = [];
+          rawHorizByY.set(wire.y1, bucket);
+        }
+        bucket.push({ min: minX, max: maxX, token });
+      } else if (wire.x1 === wire.x2) {
+        const minY = wire.y1 < wire.y2 ? wire.y1 : wire.y2;
+        const maxY = wire.y1 > wire.y2 ? wire.y1 : wire.y2;
+        let bucket = rawVertByX.get(wire.x1);
+        if (bucket === undefined) {
+          bucket = [];
+          rawVertByX.set(wire.x1, bucket);
+        }
+        bucket.push({ min: minY, max: maxY, token });
+      } else {
+        nonOrthogonalFallback.push(wt);
+      }
     }
 
-    for (let i = 0; i < wireTokens.length; i++) {
-      const a = wireTokens[i];
-      if (a === undefined) continue;
-      for (let j = i + 1; j < wireTokens.length; j++) {
-        const b = wireTokens[j];
-        if (b === undefined) continue;
-        if (orthogonalSegmentsConnect(a.wire, b.wire)) {
-          uf.union(a.token, b.token);
+    const horizByY = buildMergedAxisBuckets(rawHorizByY, uf);
+    const vertByX = buildMergedAxisBuckets(rawVertByX, uf);
+
+    for (const wt of wireTokens) {
+      const w = wt.wire;
+      if (w.y1 === w.y2) {
+        const t1 = findMergedIntervalToken(vertByX.get(w.x1), w.y1);
+        if (t1 !== undefined) {
+          uf.union(wt.token, t1);
+        }
+        if (w.x2 !== w.x1) {
+          const t2 = findMergedIntervalToken(vertByX.get(w.x2), w.y1);
+          if (t2 !== undefined) {
+            uf.union(wt.token, t2);
+          }
+        }
+      } else if (w.x1 === w.x2) {
+        const t1 = findMergedIntervalToken(horizByY.get(w.y1), w.x1);
+        if (t1 !== undefined) {
+          uf.union(wt.token, t1);
+        }
+        const t2 = findMergedIntervalToken(horizByY.get(w.y2), w.x1);
+        if (t2 !== undefined) {
+          uf.union(wt.token, t2);
+        }
+      }
+    }
+
+    if (nonOrthogonalFallback.length > 0) {
+      for (const a of nonOrthogonalFallback) {
+        for (const b of wireTokens) {
+          if (a.token !== b.token && orthogonalSegmentsConnect(a.wire, b.wire)) {
+            uf.union(a.token, b.token);
+          }
         }
       }
     }
@@ -444,9 +577,19 @@ export function compileSchematic(
           pinCoordLookup.set(coordKey, token);
         }
 
-        for (const wt of wireTokens) {
-          if (isPointOnOrthogonalSegment(pin.x, pin.y, wt.wire)) {
-            uf.union(token, wt.token);
+        const hTok = findMergedIntervalToken(horizByY.get(pin.y), pin.x);
+        if (hTok !== undefined) {
+          uf.union(token, hTok);
+        }
+        const vTok = findMergedIntervalToken(vertByX.get(pin.x), pin.y);
+        if (vTok !== undefined) {
+          uf.union(token, vTok);
+        }
+        if (nonOrthogonalFallback.length > 0) {
+          for (const wt of nonOrthogonalFallback) {
+            if (isPointOnOrthogonalSegment(pin.x, pin.y, wt.wire)) {
+              uf.union(token, wt.token);
+            }
           }
         }
 
@@ -709,14 +852,103 @@ export function compileSchematic(
         outputs,
         params: rawValue === undefined ? {} : { value: rawValue === 0 ? 0 : rawValue },
       });
-    } else {
+    } else if (typeId === 'mem_rw_64k') {
+      const rawReadOnly = prim.sourceComp.params.readOnly;
+      if (rawReadOnly !== undefined && typeof rawReadOnly !== 'boolean') {
+        diagnostics.push({
+          code: 'INVALID_COMPONENT_PARAM',
+          message: `mem_rw_64k #${prim.id} requires boolean readOnly, got ${String(rawReadOnly)}.`,
+          componentId: prim.id,
+        });
+        continue;
+      }
+      const rawChunks = prim.sourceComp.params.initialChunks;
+      if (rawChunks !== undefined) {
+        try {
+          validateMemoryChunks(rawChunks, { requireOrdered: true });
+        } catch (err) {
+          diagnostics.push({
+            code: 'INVALID_COMPONENT_PARAM',
+            message: `mem_rw_64k #${prim.id} has invalid initialChunks: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+            componentId: prim.id,
+          });
+          continue;
+        }
+      }
+      const wireParams: {
+        readOnly?: boolean;
+        initialChunks?: readonly MemoryChunkDto[];
+      } = {};
+      if (rawReadOnly !== undefined) {
+        wireParams.readOnly = rawReadOnly;
+      }
+      if (rawChunks !== undefined && rawChunks.length > 0) {
+        wireParams.initialChunks = cloneMemoryChunks(rawChunks);
+      }
       emittedComponents.push({
         id: prim.id,
-        typeId,
+        typeId: 'mem_rw_64k',
         inputs,
         outputs,
-        params: {},
+        params: wireParams,
       });
+    } else {
+      switch (typeId) {
+        case 'gate_not':
+        case 'gate_and':
+        case 'gate_nand':
+        case 'gate_or':
+        case 'gate_nor':
+        case 'gate_xor':
+        case 'gate_and_4':
+        case 'gate_and_8':
+        case 'gate_nor_4':
+        case 'gate_nor_8':
+        case 'gate_xnor':
+        case 'mux_2to1_1':
+        case 'mux_2to1_4':
+        case 'mux_2to1_8':
+        case 'mux_4to1_1':
+        case 'mux_4to1_4':
+          emittedComponents.push({
+            id: prim.id,
+            typeId,
+            inputs,
+            outputs,
+            params: {},
+          });
+          break;
+        case 'ff_d':
+        case 'ff_sr':
+        case 'ff_jk':
+        case 'ff_t':
+        case 'seq_latch_8':
+        case 'seq_counter_8':
+        case 'seq_roll_latch_8':
+        case 'arith_adder_8':
+        case 'arith_alu_8':
+        case 'io_button':
+        case 'io_led':
+        case 'io_7seg':
+        case 'io_color_led':
+        case 'io_scope_8':
+        case 'io_ascii_display':
+        case 'io_dot_matrix_16':
+          emittedComponents.push({
+            id: prim.id,
+            typeId,
+            inputs,
+            outputs,
+            params: {},
+          });
+          break;
+        default: {
+          const _exhaustive: never = typeId;
+          throw new Error(`Unhandled built-in component type: ${String(_exhaustive)}`);
+        }
+      }
     }
   }
 

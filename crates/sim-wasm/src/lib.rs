@@ -6,8 +6,8 @@ mod dto;
 
 use serde::{Deserialize, Serialize};
 use sim_core::{
-    ByteValue, ComponentId, InputKind, InputPayload, LoadMode, LogicLevel, NetlistGeneration,
-    PokeOutcome, SimEngine, TickCount, MAX_SAFE_COMPONENT_ID,
+    ByteValue, ComponentId, InputKind, InputPayload, LoadMode, LogicLevel, MemoryOffset,
+    NetlistGeneration, PokeOutcome, SimEngine, TickCount, VramSlot, MAX_SAFE_COMPONENT_ID,
 };
 use wasm_bindgen::prelude::*;
 
@@ -46,6 +46,7 @@ pub fn parse_schema_version(json: &str) -> Result<u32, String> {
 pub struct WasmSimEngine {
     engine: SimEngine,
     staging_nodes: Vec<u8>,
+    staging_vram: Vec<u8>,
 }
 
 impl Default for WasmSimEngine {
@@ -63,6 +64,7 @@ impl WasmSimEngine {
         Self {
             engine: SimEngine::new(),
             staging_nodes: Vec::new(),
+            staging_vram: Vec::new(),
         }
     }
 
@@ -103,6 +105,7 @@ impl WasmSimEngine {
         };
         self.engine.load_netlist(validated, mode, &held_buttons);
         self.staging_nodes.resize(node_count_usize, 0);
+        self.staging_vram.clear();
         String::new()
     }
 
@@ -192,23 +195,122 @@ impl WasmSimEngine {
         self.staging_nodes.as_ptr()
     }
 
-    /// Peripheral VRAM staging getters (`IPC-004`; returns `0` / `false` / dangling ptr in v1).
+    /// Peripheral VRAM staging getters (`IPC-004`, matching `IPC_PROTOCOL.md` §5.6 & §7.1).
     #[must_use]
     pub fn vram_region_count(&self) -> u32 {
-        0
-    }
-
-    pub fn take_vram_dirty_flag(&mut self, _slot: u32) -> bool {
-        false
+        self.engine.vram_region_count()
     }
 
     #[must_use]
-    pub fn vram_slice_len(&self, _slot: u32) -> u32 {
-        0
+    pub fn vram_component_id(&self, slot: u32) -> f64 {
+        self.engine
+            .vram_region_info(VramSlot(slot))
+            .map_or(0.0, |info| info.component_id.0 as f64)
     }
 
-    pub fn sync_vram_slice_ptr(&mut self, _slot: u32) -> *const u8 {
-        core::ptr::NonNull::<u8>::dangling().as_ptr()
+    #[must_use]
+    pub fn vram_width(&self, slot: u32) -> u16 {
+        self.engine
+            .vram_region_info(VramSlot(slot))
+            .map_or(0, |info| info.width)
+    }
+
+    #[must_use]
+    pub fn vram_height(&self, slot: u32) -> u16 {
+        self.engine
+            .vram_region_info(VramSlot(slot))
+            .map_or(0, |info| info.height)
+    }
+
+    #[must_use]
+    pub fn vram_pixel_format(&self, slot: u32) -> u16 {
+        self.engine
+            .vram_region_info(VramSlot(slot))
+            .map_or(0, |info| info.pixel_format.as_u16())
+    }
+
+    #[must_use]
+    pub fn vram_stride_bytes(&self, slot: u32) -> u16 {
+        self.engine
+            .vram_region_info(VramSlot(slot))
+            .map_or(0, |info| info.stride_bytes)
+    }
+
+    pub fn take_vram_dirty_flag(&mut self, slot: u32) -> bool {
+        self.engine.take_vram_dirty(VramSlot(slot)).is_dirty()
+    }
+
+    #[must_use]
+    pub fn vram_slice_len(&self, slot: u32) -> u32 {
+        self.engine
+            .vram_region_info(VramSlot(slot))
+            .map_or(0, |info| info.byte_length)
+    }
+
+    pub fn sync_vram_slice_ptr(&mut self, slot: u32) -> *const u8 {
+        let Some(info) = self.engine.vram_region_info(VramSlot(slot)) else {
+            return core::ptr::NonNull::<u8>::dangling().as_ptr();
+        };
+        let Ok(len) = usize::try_from(info.byte_length) else {
+            return core::ptr::NonNull::<u8>::dangling().as_ptr();
+        };
+        if len == 0 {
+            return core::ptr::NonNull::<u8>::dangling().as_ptr();
+        }
+        self.staging_vram.resize(len, 0);
+        if self
+            .engine
+            .copy_vram_slice_to(VramSlot(slot), &mut self.staging_vram)
+            != Some(len)
+        {
+            return core::ptr::NonNull::<u8>::dangling().as_ptr();
+        }
+        self.staging_vram.as_ptr()
+    }
+
+    /// On-demand 64 KiB memory inspection RPC (`COMP-035`, `IPC_PROTOCOL.md` §7.1).
+    /// Returns `""` on success, or JSON `WasmCommandErrorDto` (`INVALID_COMMAND_ARGS`) on error.
+    pub fn copy_memory_slice(&self, component_id: u64, offset: u32, out: &mut [u8]) -> String {
+        let Some(cid) = ComponentId::new(component_id) else {
+            return dto::serialize_error_json(&dto::invalid_memory_rpc_args(format!(
+                "Invalid memory ComponentId: {component_id}."
+            )));
+        };
+        let Ok(offset_u16) = u16::try_from(offset) else {
+            return dto::serialize_error_json(&dto::invalid_memory_rpc_args(format!(
+                "Memory offset {offset} out of bounds 0..=65535."
+            )));
+        };
+        match self
+            .engine
+            .copy_memory_slice(cid, MemoryOffset(offset_u16), out)
+        {
+            Ok(()) => String::new(),
+            Err(err) => dto::serialize_error_json(&dto::invalid_memory_rpc_args(err.to_string())),
+        }
+    }
+
+    /// On-demand 64 KiB memory edit RPC (`COMP-035`, `IPC_PROTOCOL.md` §7.1).
+    /// Writes regardless of `readOnly` without advancing ticks or mutating `dout`.
+    /// Returns `""` on success, or JSON `WasmCommandErrorDto` (`INVALID_COMMAND_ARGS`) on error.
+    pub fn write_memory_slice(&mut self, component_id: u64, offset: u32, data: &[u8]) -> String {
+        let Some(cid) = ComponentId::new(component_id) else {
+            return dto::serialize_error_json(&dto::invalid_memory_rpc_args(format!(
+                "Invalid memory ComponentId: {component_id}."
+            )));
+        };
+        let Ok(offset_u16) = u16::try_from(offset) else {
+            return dto::serialize_error_json(&dto::invalid_memory_rpc_args(format!(
+                "Memory offset {offset} out of bounds 0..=65535."
+            )));
+        };
+        match self
+            .engine
+            .write_memory_slice(cid, MemoryOffset(offset_u16), data)
+        {
+            Ok(()) => String::new(),
+            Err(err) => dto::serialize_error_json(&dto::invalid_memory_rpc_args(err.to_string())),
+        }
     }
 }
 
@@ -426,5 +528,106 @@ mod tests {
         // ff_jk=0, ff_t=0, counter=2
         assert_eq!(&engine.staging_nodes[8..12], &[0, 1, 0, 1]);
         assert_eq!(&engine.staging_nodes[28..36], &[0, 1, 0, 0, 0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn staging_vram_and_staging_nodes_reflect_comp_022_to_036_via_ffi() {
+        let mut engine = WasmSimEngine::new();
+
+        // 1. Wide gates, XNOR, MUXes, ALU, RollLatch8, MemRw64k, AsciiDisplay, DotMatrix16
+        // Nodes:
+        // 0..7: byte_a (0x81), 8..15: byte_b (0x03), 16: sw_sel0, 17: sw_sel1, 18: sw_clk, 19: sw_rst
+        // 20: sw_rw, 21: gate_xnor(16,17), 22: gate_nor_8(0..7), 23: gate_and_8(0..7)
+        // 24: mux_2to1_1(0,8,16), 25..36: arith_alu_8(0..7, 8..15, [16,17,20])
+        // 37..44: mem_rw_64k.dout (addr=0..15, din=8..15, rw=20, clk=18)
+        let net = format!(
+            r#"{{
+                "schemaVersion": 1,
+                "netlistGeneration": 1,
+                "nodeCount": 45,
+                "components": [
+                    {{ "id": 1, "typeId": "io_input_8", "inputs": [], "outputs": {out_a}, "params": {{ "value": 129 }} }},
+                    {{ "id": 2, "typeId": "io_input_8", "inputs": [], "outputs": {out_b}, "params": {{ "value": 3 }} }},
+                    {{ "id": 3, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[16]}}], "params": {{ "defaultState": 0 }} }},
+                    {{ "id": 4, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[17]}}], "params": {{ "defaultState": 0 }} }},
+                    {{ "id": 5, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[18]}}], "params": {{ "defaultState": 0 }} }},
+                    {{ "id": 6, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[19]}}], "params": {{ "defaultState": 0 }} }},
+                    {{ "id": 7, "typeId": "io_switch", "inputs": [], "outputs": [{{"bitWidth":1,"nodes":[20]}}], "params": {{ "defaultState": 0 }} }},
+                    {{ "id": 8, "typeId": "gate_xnor", "inputs": [{{"bitWidth":1,"nodes":[16]}},{{"bitWidth":1,"nodes":[17]}}], "outputs": [{{"bitWidth":1,"nodes":[21]}}], "params": {{}} }},
+                    {{ "id": 9, "typeId": "gate_nor_8", "inputs": {in_a}, "outputs": [{{"bitWidth":1,"nodes":[22]}}], "params": {{}} }},
+                    {{ "id": 10, "typeId": "gate_and_8", "inputs": {in_a}, "outputs": [{{"bitWidth":1,"nodes":[23]}}], "params": {{}} }},
+                    {{ "id": 11, "typeId": "mux_2to1_1", "inputs": [{{"bitWidth":1,"nodes":[0]}},{{"bitWidth":1,"nodes":[8]}},{{"bitWidth":1,"nodes":[16]}}], "outputs": [{{"bitWidth":1,"nodes":[24]}}], "params": {{}} }},
+                    {{ "id": 12, "typeId": "arith_alu_8", "inputs": {in_alu}, "outputs": {out_alu}, "params": {{}} }},
+                    {{ "id": 13, "typeId": "mem_rw_64k", "inputs": {in_mem}, "outputs": {out_mem}, "params": {{ "readOnly": false, "initialChunks": [{{ "offset": 0, "dataB64": "QUI=" }}] }} }},
+                    {{ "id": 14, "typeId": "io_ascii_display", "inputs": {in_ascii}, "outputs": [], "params": {{}} }},
+                    {{ "id": 15, "typeId": "io_dot_matrix_16", "inputs": {in_dm}, "outputs": [], "params": {{}} }}
+                ]
+            }}"#,
+            out_a = pins_json(0, 8),
+            out_b = pins_json(8, 8),
+            in_a = pins_json(0, 8),
+            in_alu = r#"[{"bitWidth":1,"nodes":[0]},{"bitWidth":1,"nodes":[1]},{"bitWidth":1,"nodes":[2]},{"bitWidth":1,"nodes":[3]},{"bitWidth":1,"nodes":[4]},{"bitWidth":1,"nodes":[5]},{"bitWidth":1,"nodes":[6]},{"bitWidth":1,"nodes":[7]},{"bitWidth":1,"nodes":[8]},{"bitWidth":1,"nodes":[9]},{"bitWidth":1,"nodes":[10]},{"bitWidth":1,"nodes":[11]},{"bitWidth":1,"nodes":[12]},{"bitWidth":1,"nodes":[13]},{"bitWidth":1,"nodes":[14]},{"bitWidth":1,"nodes":[15]},{"bitWidth":1,"nodes":[16]},{"bitWidth":1,"nodes":[17]},{"bitWidth":1,"nodes":[20]}]"#,
+            out_alu = pins_json(25, 12),
+            in_mem = r#"[{"bitWidth":1,"nodes":[16]},{"bitWidth":1,"nodes":[17]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[19]},{"bitWidth":1,"nodes":[8]},{"bitWidth":1,"nodes":[9]},{"bitWidth":1,"nodes":[10]},{"bitWidth":1,"nodes":[11]},{"bitWidth":1,"nodes":[12]},{"bitWidth":1,"nodes":[13]},{"bitWidth":1,"nodes":[14]},{"bitWidth":1,"nodes":[15]},{"bitWidth":1,"nodes":[20]},{"bitWidth":1,"nodes":[18]}]"#,
+            out_mem = pins_json(37, 8),
+            in_ascii = r#"[{"bitWidth":1,"nodes":[0]},{"bitWidth":1,"nodes":[1]},{"bitWidth":1,"nodes":[2]},{"bitWidth":1,"nodes":[3]},{"bitWidth":1,"nodes":[4]},{"bitWidth":1,"nodes":[5]},{"bitWidth":1,"nodes":[6]},{"bitWidth":1,"nodes":[7]},{"bitWidth":1,"nodes":[18]},{"bitWidth":1,"nodes":[19]}]"#,
+            in_dm = r#"[{"bitWidth":1,"nodes":[8]},{"bitWidth":1,"nodes":[9]},{"bitWidth":1,"nodes":[10]},{"bitWidth":1,"nodes":[11]},{"bitWidth":1,"nodes":[12]},{"bitWidth":1,"nodes":[13]},{"bitWidth":1,"nodes":[14]},{"bitWidth":1,"nodes":[15]},{"bitWidth":1,"nodes":[20]},{"bitWidth":1,"nodes":[18]},{"bitWidth":1,"nodes":[19]}]"#,
+        );
+        assert_eq!(engine.load_netlist(&net, false, "[]", 64), "");
+        assert_eq!(engine.vram_region_count(), 2);
+        assert!(engine.take_vram_dirty_flag(0));
+        assert!(engine.take_vram_dirty_flag(1));
+        assert!(!engine.take_vram_dirty_flag(0));
+        assert!(!engine.take_vram_dirty_flag(1));
+
+        let ptr0 = engine.sync_vram_slice_ptr(0);
+        assert_eq!(ptr0, engine.staging_vram.as_ptr());
+        assert_eq!(engine.staging_vram, vec![0x20_u8; 25]);
+
+        let ptr1 = engine.sync_vram_slice_ptr(1);
+        assert_eq!(ptr1, engine.staging_vram.as_ptr());
+        assert_eq!(engine.staging_vram, vec![0x00_u8; 256]);
+
+        // Tick 1: XNOR(0,0)=1, ALU ADD 0x81+0x03=0x84 (neg=1)
+        assert_eq!(engine.step_single_tick(), 1);
+        let _ = engine.sync_node_states_ptr();
+        assert_eq!(engine.staging_nodes[21], 1); // XNOR
+        assert_eq!(engine.staging_nodes[22], 0); // NOR8(0x81)
+        assert_eq!(engine.staging_nodes[23], 0); // AND8(0x81)
+        assert_eq!(engine.staging_nodes[24], 1); // MUX(1,1,0)=1
+        assert_eq!(&engine.staging_nodes[25..33], &[0, 0, 1, 0, 0, 0, 0, 1]); // 0x84
+        assert_eq!(engine.staging_nodes[35], 1); // neg=1
+
+        // Poke byte_a = 'Z' (0x5A), sw_rw = 1 (dm val = 1, mem write), sw_clk = 1 -> ASCII pushes 'Z', DM pixel[3] = 0xFF
+        assert!(engine.apply_input_poke(1, 3, b'Z'));
+        assert!(engine.apply_input_poke(7, 2, 1));
+        assert!(engine.apply_input_poke(5, 2, 1));
+        assert_eq!(engine.step_single_tick(), 2);
+
+        assert!(engine.take_vram_dirty_flag(0));
+        let _ = engine.sync_vram_slice_ptr(0);
+        assert_eq!(engine.staging_vram[24], b'Z');
+
+        assert!(engine.take_vram_dirty_flag(1));
+        let _ = engine.sync_vram_slice_ptr(1);
+        assert_eq!(engine.staging_vram[3], 0xFF);
+
+        // PreserveState keeps VRAM contents & marks both dirty
+        assert_eq!(engine.load_netlist(&net, true, "[]", 64), "");
+        assert!(engine.take_vram_dirty_flag(0));
+        assert!(engine.take_vram_dirty_flag(1));
+        let _ = engine.sync_vram_slice_ptr(0);
+        assert_eq!(engine.staging_vram[24], b'Z');
+        let _ = engine.sync_vram_slice_ptr(1);
+        assert_eq!(engine.staging_vram[3], 0xFF);
+
+        // Reset restores blank ASCII (0x20) & blank DM (0x00)
+        assert_eq!(engine.reset("[]"), "");
+        assert!(engine.take_vram_dirty_flag(0));
+        assert!(engine.take_vram_dirty_flag(1));
+        let _ = engine.sync_vram_slice_ptr(0);
+        assert_eq!(engine.staging_vram, vec![0x20_u8; 25]);
+        let _ = engine.sync_vram_slice_ptr(1);
+        assert_eq!(engine.staging_vram, vec![0x00_u8; 256]);
     }
 }

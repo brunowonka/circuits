@@ -1,9 +1,10 @@
 //! Comprehensive unit and timing tests for `SimEngine` (`STYLE-TEST-001`, `REQ-SIM-001`–`011`, `COMP-001`–`010`).
 
 use sim_core::{
-    ByteValue, ComponentId, InputKind, InputPayload, LoadMode, LogicLevel, NetlistGeneration,
-    NodeCount, NodeId, PokeOutcome, RawComponent, RawComponentParams, RawNetlist, RawPinBinding,
-    SimEngine, StepClockOutcome, Tick, TickCount, ValidatedNetlist,
+    ByteValue, ComponentId, InputKind, InputPayload, LoadMode, LogicLevel, MemoryAccessError,
+    MemoryOffset, NetlistGeneration, NodeCount, NodeId, PokeOutcome, RawComponent,
+    RawComponentParams, RawMemoryChunk, RawNetlist, RawPinBinding, SimEngine, StepClockOutcome,
+    Tick, TickCount, ValidatedNetlist, VramDirtyState, VramPixelFormat, VramSlot,
 };
 
 fn pin(node: u32) -> RawPinBinding {
@@ -37,8 +38,7 @@ fn switch_comp(id: u64, out_node: u32, default_state: u8) -> RawComponent {
         vec![pin(out_node)],
         RawComponentParams {
             default_state: Some(default_state),
-            half_period_ticks: None,
-            value: None,
+            ..RawComponentParams::default()
         },
     )
 }
@@ -60,9 +60,8 @@ fn clock_comp(id: u64, out_node: u32, half_period_ticks: u64) -> RawComponent {
         vec![],
         vec![pin(out_node)],
         RawComponentParams {
-            default_state: None,
             half_period_ticks: Some(half_period_ticks),
-            value: None,
+            ..RawComponentParams::default()
         },
     )
 }
@@ -2738,5 +2737,1174 @@ fn mid_run_clock_type_swap_undo_restore_duplicate_period_edit_and_reset_equivale
         eng.step_single_tick();
         cold_ref.step_single_tick();
     }
+    Ok(())
+}
+
+fn read_byte_from_engine(engine: &SimEngine, start: u32) -> u8 {
+    let mut acc = 0_u8;
+    for i in 0..8_u32 {
+        if engine.node_state(NodeId(start + i)) == Some(LogicLevel::High) {
+            acc |= 1_u8 << i;
+        }
+    }
+    acc
+}
+
+fn read_nibble_from_engine(engine: &SimEngine, start: u32) -> u8 {
+    let mut acc = 0_u8;
+    for i in 0..4_u32 {
+        if engine.node_state(NodeId(start + i)) == Some(LogicLevel::High) {
+            acc |= 1_u8 << i;
+        }
+    }
+    acc
+}
+
+fn input8_val_comp(id: u64, start_node: u32, value: u8) -> RawComponent {
+    comp(
+        id,
+        "io_input_8",
+        vec![],
+        (start_node..start_node + 8).map(pin).collect(),
+        RawComponentParams {
+            value: Some(u64::from(value)),
+            ..RawComponentParams::default()
+        },
+    )
+}
+
+#[test]
+fn comp_022_seq_roll_latch_8_load_circular_thru_carry_async_rst_and_preserve() -> Result<(), String>
+{
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+    // d=0..7, load=8, dir=9, cin=10, thru_c=11, clk=12, rst=13 -> q=14..21, cout=22
+    let mut rl_in = pins(0, 8);
+    rl_in.extend([pin(8), pin(9), pin(10), pin(11), pin(12), pin(13)]);
+    let rl_out = pins(14, 9);
+
+    let net = build_netlist(
+        1,
+        23,
+        vec![
+            input8_val_comp(1, 0, 0x81),
+            switch_comp(2, 8, 1),  // load=1
+            switch_comp(3, 9, 0),  // dir=0 (Left)
+            switch_comp(4, 10, 0), // cin=0
+            switch_comp(5, 11, 0), // thru_c=0 (circular)
+            switch_comp(6, 12, 0), // clk=0
+            switch_comp(7, 13, 0), // rst=0
+            comp(
+                8,
+                "seq_roll_latch_8",
+                rl_in,
+                rl_out,
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net.clone(), LoadMode::ColdReset, &[]);
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x00);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::Low));
+
+    // Rising clk with load=1 -> loads 0x81, cout=0 after 1 tick
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x00); // 1-tick delay
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x81);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::Low));
+
+    // Falling clk, load=0 -> circular roll left: 0x81 -> 0x03, cout=1
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x03);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::High));
+
+    // Next roll left: 0x03 -> 0x06, cout=0
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x06);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::Low));
+
+    // Circular roll right (dir=1): 0x06 -> 0x03, cout=0 -> 0x81, cout=1
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x03);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::Low));
+
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x81);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::High));
+
+    // 9-bit roll through carry (thru_c=1, dir=1, cin=0): 0x81 -> 0x40, cout=1
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x40);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::High));
+
+    // PreserveState keeps (0x40, cout=1, prev_clk=1)
+    eng.load_netlist(net, LoadMode::PreserveState, &[]);
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x40);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::High));
+
+    // 9-bit roll left (dir=0, thru_c=1, cin=1): 0x40 -> 0x81, cout=0
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.apply_input_poke(
+        ComponentId(4),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x81);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::Low));
+
+    // Async rst=1 while clk=0 -> clears to 0x00, cout=0; then set clk=1 while rst=1,
+    // then release rst=0 while clk=1 -> MUST NOT synthesize a false rising edge!
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    ); // load=1
+    eng.apply_input_poke(
+        ComponentId(7),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    ); // rst=1
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    ); // clk=1
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x00);
+    assert_eq!(eng.node_state(NodeId(22)), Some(LogicLevel::Low));
+
+    eng.apply_input_poke(
+        ComponentId(7),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    ); // rst=0 while clk=1
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 14), 0x00);
+    Ok(())
+}
+
+#[test]
+fn comp_023_to_027_multiplexers_selection_and_timing() -> Result<(), String> {
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+    // Nodes:
+    // A = 0..7 (0xA5), B = 8..15 (0x3C), C = 16..23 (0xF0), D = 24..31 (0x09)
+    // sel0 = 32, sel1 = 33
+    // Outputs:
+    // mux_2to1_1: 34
+    // mux_2to1_4: 35..38
+    // mux_2to1_8: 39..46
+    // mux_4to1_1: 47
+    // mux_4to1_4: 48..51
+    let mut m2_4_in = pins(0, 4);
+    m2_4_in.extend(pins(8, 4));
+    m2_4_in.push(pin(32));
+
+    let mut m2_8_in = pins(0, 8);
+    m2_8_in.extend(pins(8, 8));
+    m2_8_in.push(pin(32));
+
+    let mut m4_4_in = pins(0, 4);
+    m4_4_in.extend(pins(8, 4));
+    m4_4_in.extend(pins(16, 4));
+    m4_4_in.extend(pins(24, 4));
+    m4_4_in.push(pin(32));
+    m4_4_in.push(pin(33));
+
+    let net = build_netlist(
+        1,
+        52,
+        vec![
+            input8_val_comp(1, 0, 0xA5),
+            input8_val_comp(2, 8, 0x3C),
+            input8_val_comp(3, 16, 0xF0),
+            input8_val_comp(4, 24, 0x09),
+            switch_comp(5, 32, 0), // sel0
+            switch_comp(6, 33, 0), // sel1
+            comp(
+                7,
+                "mux_2to1_1",
+                vec![pin(0), pin(8), pin(32)],
+                vec![pin(34)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                8,
+                "mux_2to1_4",
+                m2_4_in,
+                pins(35, 4),
+                RawComponentParams::default(),
+            ),
+            comp(
+                9,
+                "mux_2to1_8",
+                m2_8_in,
+                pins(39, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                10,
+                "mux_4to1_1",
+                vec![pin(0), pin(8), pin(16), pin(24), pin(32), pin(33)],
+                vec![pin(47)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                11,
+                "mux_4to1_4",
+                m4_4_in,
+                pins(48, 4),
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net.clone(), LoadMode::ColdReset, &[]);
+    // sel=00 -> A (0xA5, low nibble 0x5, bit0=1)
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(34)), Some(LogicLevel::High));
+    assert_eq!(read_nibble_from_engine(&eng, 35), 0x5);
+    assert_eq!(read_byte_from_engine(&eng, 39), 0xA5);
+    assert_eq!(eng.node_state(NodeId(47)), Some(LogicLevel::High));
+    assert_eq!(read_nibble_from_engine(&eng, 48), 0x5);
+
+    // sel=01 -> B (0x3C, low nibble 0xC, bit0=0)
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    assert_eq!(read_byte_from_engine(&eng, 39), 0xA5); // 1-tick delay
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(34)), Some(LogicLevel::Low));
+    assert_eq!(read_nibble_from_engine(&eng, 35), 0xC);
+    assert_eq!(read_byte_from_engine(&eng, 39), 0x3C);
+    assert_eq!(eng.node_state(NodeId(47)), Some(LogicLevel::Low));
+    assert_eq!(read_nibble_from_engine(&eng, 48), 0xC);
+
+    // sel=10 -> C (0xF0, low nibble 0x0, bit0=0)
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.apply_input_poke(
+        ComponentId(6),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(47)), Some(LogicLevel::Low));
+    assert_eq!(read_nibble_from_engine(&eng, 48), 0x0);
+
+    // sel=11 -> D (0x09, low nibble 0x9, bit0=1)
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(47)), Some(LogicLevel::High));
+    assert_eq!(read_nibble_from_engine(&eng, 48), 0x9);
+
+    // PreserveState keeps MUX outputs
+    eng.load_netlist(net, LoadMode::PreserveState, &[]);
+    assert_eq!(read_nibble_from_engine(&eng, 48), 0x9);
+    Ok(())
+}
+
+#[test]
+fn comp_028_to_032_wide_gates_and_xnor_truth_tables_and_tick0_settling() -> Result<(), String> {
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+    let net = build_netlist(
+        1,
+        15,
+        vec![
+            input8_val_comp(1, 0, 0x00),
+            switch_comp(2, 8, 0),
+            switch_comp(3, 9, 0),
+            comp(
+                4,
+                "gate_and_4",
+                pins(0, 4),
+                vec![pin(10)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                5,
+                "gate_and_8",
+                pins(0, 8),
+                vec![pin(11)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                6,
+                "gate_nor_4",
+                pins(0, 4),
+                vec![pin(12)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                7,
+                "gate_nor_8",
+                pins(0, 8),
+                vec![pin(13)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                8,
+                "gate_xnor",
+                vec![pin(8), pin(9)],
+                vec![pin(14)],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net, LoadMode::ColdReset, &[]);
+    // At Tick(0), all gate outputs start Low; Tick(1) settles NOR4, NOR8, XNOR to High
+    assert_eq!(eng.node_state(NodeId(12)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(13)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(14)), Some(LogicLevel::Low));
+
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(10)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(11)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(12)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(13)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(14)), Some(LogicLevel::High));
+
+    // Byte = 0x0F -> AND4=1, AND8=0, NOR4=0, NOR8=0
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0x0F)),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(10)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(11)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(12)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(13)), Some(LogicLevel::Low));
+
+    // Byte = 0xFE -> AND4=0, AND8=0, NOR4=0, NOR8=0
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0xFE)),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(10)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(11)), Some(LogicLevel::Low));
+
+    // Byte = 0xFF -> AND4=1, AND8=1
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0xFF)),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(10)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(11)), Some(LogicLevel::High));
+
+    // XNOR truth table: (0,1)->0, (1,0)->0, (1,1)->1
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(14)), Some(LogicLevel::Low));
+
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(14)), Some(LogicLevel::High));
+
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.node_state(NodeId(14)), Some(LogicLevel::Low));
+    Ok(())
+}
+
+#[test]
+fn comp_033_arith_alu_8_all_8_opcodes_flags_and_tick0_settling() -> Result<(), String> {
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+    // a=0..7, b=8..15, op=16..18 -> out=19..26, zero=27, carry=28, neg=29, ovf=30
+    let mut alu_in = pins(0, 16);
+    alu_in.extend([pin(16), pin(17), pin(18)]);
+    let alu_out = pins(19, 12);
+
+    let net = build_netlist(
+        1,
+        31,
+        vec![
+            input8_val_comp(1, 0, 0),
+            input8_val_comp(2, 8, 0),
+            switch_comp(3, 16, 0),
+            switch_comp(4, 17, 0),
+            switch_comp(5, 18, 0),
+            comp(
+                6,
+                "arith_alu_8",
+                alu_in,
+                alu_out,
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net, LoadMode::ColdReset, &[]);
+    // Tick(0) -> Tick(1): 0 + 0 = 0 settles zero=1
+    assert_eq!(eng.node_state(NodeId(27)), Some(LogicLevel::Low));
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 19), 0x00);
+    assert_eq!(eng.node_state(NodeId(27)), Some(LogicLevel::High));
+    assert_eq!(eng.node_state(NodeId(28)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(29)), Some(LogicLevel::Low));
+    assert_eq!(eng.node_state(NodeId(30)), Some(LogicLevel::Low));
+
+    let eval_alu = |eng: &mut SimEngine, a: u8, b: u8, op: u8| -> (u8, bool, bool, bool, bool) {
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::ByteSet,
+            InputPayload::Byte(ByteValue(a)),
+        );
+        eng.apply_input_poke(
+            ComponentId(2),
+            InputKind::ByteSet,
+            InputPayload::Byte(ByteValue(b)),
+        );
+        eng.apply_input_poke(
+            ComponentId(3),
+            InputKind::SwitchSet,
+            InputPayload::Bit(lvl(op & 1)),
+        );
+        eng.apply_input_poke(
+            ComponentId(4),
+            InputKind::SwitchSet,
+            InputPayload::Bit(lvl((op >> 1) & 1)),
+        );
+        eng.apply_input_poke(
+            ComponentId(5),
+            InputKind::SwitchSet,
+            InputPayload::Bit(lvl((op >> 2) & 1)),
+        );
+        eng.step_single_tick();
+        (
+            read_byte_from_engine(eng, 19),
+            eng.node_state(NodeId(27)) == Some(LogicLevel::High),
+            eng.node_state(NodeId(28)) == Some(LogicLevel::High),
+            eng.node_state(NodeId(29)) == Some(LogicLevel::High),
+            eng.node_state(NodeId(30)) == Some(LogicLevel::High),
+        )
+    };
+
+    // ADD (0): carry, signed overflow, zero
+    assert_eq!(
+        eval_alu(&mut eng, 200, 100, 0),
+        (44, false, true, false, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 127, 1, 0),
+        (128, false, false, true, true)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0xFF, 1, 0),
+        (0, true, true, false, false)
+    );
+
+    // SUB (1): borrow, signed overflow, zero
+    assert_eq!(
+        eval_alu(&mut eng, 10, 3, 1),
+        (7, false, false, false, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 3, 10, 1),
+        (249, false, true, true, false)
+    );
+    assert_eq!(eval_alu(&mut eng, 5, 5, 1), (0, true, false, false, false));
+    assert_eq!(
+        eval_alu(&mut eng, 0x80, 1, 1),
+        (0x7F, false, false, false, true)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0x7F, 0xFF, 1),
+        (0x80, false, true, true, true)
+    );
+
+    // ROL (2) & ROR (3)
+    assert_eq!(
+        eval_alu(&mut eng, 0x81, 0xFF, 2),
+        (0x03, false, true, false, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0x40, 0x00, 2),
+        (0x80, false, false, true, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0x81, 0xFF, 3),
+        (0xC0, false, true, true, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0x02, 0x00, 3),
+        (0x01, false, false, false, false)
+    );
+
+    // AND (4), OR (5), XOR (6)
+    assert_eq!(
+        eval_alu(&mut eng, 0xF0, 0x3C, 4),
+        (0x30, false, false, false, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0x80, 0x01, 5),
+        (0x81, false, false, true, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0xAA, 0xAA, 6),
+        (0x00, true, false, false, false)
+    );
+
+    // NEG (7)
+    assert_eq!(
+        eval_alu(&mut eng, 0x00, 0xFF, 7),
+        (0x00, true, false, false, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0x01, 0x00, 7),
+        (0xFF, false, true, true, false)
+    );
+    assert_eq!(
+        eval_alu(&mut eng, 0x80, 0x00, 7),
+        (0x80, false, true, true, true)
+    );
+    Ok(())
+}
+
+#[test]
+fn comp_034_io_ascii_display_scroll_clear_noop_rst_vram_and_preserve() -> Result<(), String> {
+    let mut disp_in: Vec<RawPinBinding> = (0..8).map(pin).collect();
+    disp_in.push(pin(8)); // clk
+    disp_in.push(pin(9)); // rst
+
+    let net = build_netlist(
+        1,
+        10,
+        vec![
+            input8_val_comp(1, 0, 0),
+            switch_comp(2, 8, 0),
+            switch_comp(3, 9, 0),
+            comp(
+                4,
+                "io_ascii_display",
+                disp_in,
+                vec![],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net.clone(), LoadMode::ColdReset, &[]);
+    assert_eq!(eng.vram_region_count(), 1);
+    let info = eng
+        .vram_region_info(VramSlot(0))
+        .ok_or_else(|| "missing slot 0".to_string())?;
+    assert_eq!(info.component_id, ComponentId(4));
+    assert_eq!(info.width, 25);
+    assert_eq!(info.height, 1);
+    assert_eq!(info.pixel_format, VramPixelFormat::R8Unorm);
+    assert_eq!(info.stride_bytes, 25);
+    assert_eq!(info.byte_length, 25);
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&[0x20_u8; 25][..]));
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Clean);
+
+    let clock_byte = |eng: &mut SimEngine, b: u8| {
+        eng.apply_input_poke(
+            ComponentId(1),
+            InputKind::ByteSet,
+            InputPayload::Byte(ByteValue(b)),
+        );
+        eng.apply_input_poke(
+            ComponentId(2),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::High),
+        );
+        eng.step_single_tick();
+        eng.apply_input_poke(
+            ComponentId(2),
+            InputKind::SwitchSet,
+            InputPayload::Bit(LogicLevel::Low),
+        );
+        eng.step_single_tick();
+    };
+
+    // 0x00 is a no-op and must not mark dirty
+    clock_byte(&mut eng, 0x00);
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Clean);
+
+    // Push printable & non-printable replacement ('?')
+    for &b in b"Hi\x01\x7F!" {
+        clock_byte(&mut eng, b);
+    }
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+    let mut expected = [0x20_u8; 25];
+    expected[20..25].copy_from_slice(b"Hi??!");
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&expected[..]));
+
+    // PreserveState preserves text and marks VRAM dirty
+    eng.load_netlist(net, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&expected[..]));
+
+    // 0xFF clears screen to 25 spaces
+    clock_byte(&mut eng, 0xFF);
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&[0x20_u8; 25][..]));
+
+    // Scroll > 25 chars ("ABCDEFGHIJKLMNOPQRSTUVWXYZ") -> drops 'A', shows "B..Z"
+    for b in b'A'..=b'Z' {
+        clock_byte(&mut eng, b);
+    }
+    assert_eq!(
+        eng.vram_slice(VramSlot(0)),
+        Some(&b"BCDEFGHIJKLMNOPQRSTUVWXYZ"[..])
+    );
+
+    // Async rst=1 clears immediately and prevents false edge on release while clk=1
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(b'X')),
+    );
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&[0x20_u8; 25][..]));
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&[0x20_u8; 25][..]));
+
+    // Reset() clears back to spaces
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    clock_byte(&mut eng, b'Z');
+    eng.reset(&[]);
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&[0x20_u8; 25][..]));
+    Ok(())
+}
+
+#[test]
+fn comp_035_mem_rw_64k_read_write_rom_rpc_preserve_and_reset() -> Result<(), String> {
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+    // addr_lo=0..7, addr_hi=8..15, din=16..23, rw=24, clk=25 -> dout=26..33
+    let mut mem_in = pins(0, 24);
+    mem_in.push(pin(24));
+    mem_in.push(pin(25));
+
+    let make_mem_net = |gen: u32, read_only: bool, chunk_b64: &str| {
+        build_netlist(
+            gen,
+            34,
+            vec![
+                input8_val_comp(1, 0, 0),
+                input8_val_comp(2, 8, 0),
+                input8_val_comp(3, 16, 0),
+                switch_comp(4, 24, 0), // rw (0=read, 1=write)
+                switch_comp(5, 25, 0), // clk
+                comp(
+                    6,
+                    "mem_rw_64k",
+                    mem_in.clone(),
+                    pins(26, 8),
+                    RawComponentParams {
+                        read_only: Some(read_only),
+                        initial_chunks: Some(vec![RawMemoryChunk {
+                            offset: 0x0100,
+                            data_b64: chunk_b64.to_string(),
+                        }]),
+                        ..RawComponentParams::default()
+                    },
+                ),
+            ],
+        )
+    };
+
+    // "AB" = "QUI=" at 0x0100..0x0102
+    let ram_net = make_mem_net(1, false, "QUI=")?;
+    let mut eng = SimEngine::new();
+    eng.load_netlist(ram_net, LoadMode::ColdReset, &[]);
+
+    // Read 0x0101 ('B' = 0x42)
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0x01)),
+    );
+    eng.apply_input_poke(
+        ComponentId(2),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0x01)),
+    );
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 26), b'B');
+
+    // Write 0x99 to 0x0101 -> dout MUST remain 0x42 (No-Change synchronous SRAM)
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0x99)),
+    );
+    eng.apply_input_poke(
+        ComponentId(4),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(read_byte_from_engine(&eng, 26), b'B');
+
+    // copy_memory_slice confirms 0x99 was written
+    let mut slice_buf = [0_u8; 2];
+    eng.copy_memory_slice(ComponentId(6), MemoryOffset(0x0100), &mut slice_buf)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(slice_buf, [b'A', 0x99]);
+
+    // PreserveState switching readOnly -> true and initialChunks -> "CD" ("Q0Q=") keeps live RAM (0x99) & dout (b'B')!
+    let rom_net = make_mem_net(2, true, "Q0Q=")?;
+    eng.load_netlist(rom_net, LoadMode::PreserveState, &[]);
+    assert_eq!(read_byte_from_engine(&eng, 26), b'B');
+    eng.copy_memory_slice(ComponentId(6), MemoryOffset(0x0100), &mut slice_buf)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(slice_buf, [b'A', 0x99]);
+
+    // Clocked write in ROM mode is ignored!
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0x77)),
+    );
+    eng.apply_input_poke(
+        ComponentId(5),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    eng.copy_memory_slice(ComponentId(6), MemoryOffset(0x0100), &mut slice_buf)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(slice_buf, [b'A', 0x99]);
+
+    // Direct write_memory_slice ignores read_only and preserves current_tick & dout
+    let tick_before = eng.current_tick();
+    eng.write_memory_slice(ComponentId(6), MemoryOffset(0x0100), &[0x12, 0x34])
+        .map_err(|e| e.to_string())?;
+    assert_eq!(eng.current_tick(), tick_before);
+    assert_eq!(read_byte_from_engine(&eng, 26), b'B');
+    eng.copy_memory_slice(ComponentId(6), MemoryOffset(0x0100), &mut slice_buf)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(slice_buf, [0x12, 0x34]);
+
+    // Error variants on copy_memory_slice / write_memory_slice
+    assert_eq!(
+        eng.copy_memory_slice(ComponentId(999), MemoryOffset(0), &mut slice_buf),
+        Err(MemoryAccessError::ComponentNotFound {
+            component_id: ComponentId(999)
+        })
+    );
+    assert_eq!(
+        eng.copy_memory_slice(ComponentId(1), MemoryOffset(0), &mut slice_buf),
+        Err(MemoryAccessError::NotAMemoryComponent {
+            component_id: ComponentId(1)
+        })
+    );
+    assert_eq!(
+        eng.copy_memory_slice(ComponentId(6), MemoryOffset(0), &mut []),
+        Err(MemoryAccessError::EmptySlice)
+    );
+    assert_eq!(
+        eng.write_memory_slice(ComponentId(6), MemoryOffset(65_535), &[1, 2]),
+        Err(MemoryAccessError::OutOfBounds {
+            offset: MemoryOffset(65_535),
+            length: 2
+        })
+    );
+
+    // Reset restores new initial_chunks ("CD") and clears dout to 0
+    eng.reset(&[]);
+    assert_eq!(read_byte_from_engine(&eng, 26), 0x00);
+    eng.copy_memory_slice(ComponentId(6), MemoryOffset(0x0100), &mut slice_buf)
+        .map_err(|e| e.to_string())?;
+    assert_eq!(slice_buf, [b'C', b'D']);
+    Ok(())
+}
+
+#[test]
+fn comp_036_io_dot_matrix_16_raster_mapping_rst_vram_and_preserve() -> Result<(), String> {
+    let mut dm_in: Vec<RawPinBinding> = (0..8).map(pin).collect();
+    dm_in.push(pin(8)); // val
+    dm_in.push(pin(9)); // clk
+    dm_in.push(pin(10)); // rst
+
+    let net = build_netlist(
+        1,
+        11,
+        vec![
+            input8_val_comp(1, 0, 0),
+            switch_comp(2, 8, 1),  // val
+            switch_comp(3, 9, 0),  // clk
+            switch_comp(4, 10, 0), // rst
+            comp(
+                5,
+                "io_dot_matrix_16",
+                dm_in,
+                vec![],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net.clone(), LoadMode::ColdReset, &[]);
+    assert_eq!(eng.vram_region_count(), 1);
+    let info = eng
+        .vram_region_info(VramSlot(0))
+        .ok_or_else(|| "missing slot 0".to_string())?;
+    assert_eq!(info.component_id, ComponentId(5));
+    assert_eq!(info.width, 16);
+    assert_eq!(info.height, 16);
+    assert_eq!(info.pixel_format, VramPixelFormat::R8Unorm);
+    assert_eq!(info.stride_bytes, 16);
+    assert_eq!(info.byte_length, 256);
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+
+    // Write pixel (row=3, col=10) -> addr = 0x3A = 58
+    eng.apply_input_poke(
+        ComponentId(1),
+        InputKind::ByteSet,
+        InputPayload::Byte(ByteValue(0x3A)),
+    );
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+    let pixels = eng
+        .vram_slice(VramSlot(0))
+        .ok_or_else(|| "missing vram slice".to_string())?;
+    assert_eq!(pixels[3 * 16 + 10], 0xFF);
+    assert_eq!(pixels[0], 0x00);
+
+    // Same-value write does not mark VRAM dirty
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::Low),
+    );
+    eng.step_single_tick();
+    eng.apply_input_poke(
+        ComponentId(3),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Clean);
+
+    // PreserveState preserves pixel buffer and marks dirty
+    eng.load_netlist(net, LoadMode::PreserveState, &[]);
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+    assert_eq!(
+        eng.vram_slice(VramSlot(0))
+            .and_then(|s| s.get(0x3A))
+            .copied(),
+        Some(0xFF)
+    );
+
+    // Async rst=1 clears all 256 pixels
+    eng.apply_input_poke(
+        ComponentId(4),
+        InputKind::SwitchSet,
+        InputPayload::Bit(LogicLevel::High),
+    );
+    eng.step_single_tick();
+    assert_eq!(eng.take_vram_dirty(VramSlot(0)), VramDirtyState::Dirty);
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&[0x00_u8; 256][..]));
+    Ok(())
+}
+
+#[test]
+fn sample_05_and_sample_06_topology_smoke_tests() -> Result<(), String> {
+    // SAMPLE-05: Hello World ASCII Memory Loop with !clock phasing and gate_and_8 0xFF reset
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+    // Nodes:
+    // 0: clk, 1: !clk, 2..9: ctr.q0..7, 10..17: mem.dout0..7, 18: and8.out (rst), 19: zero
+    let mut mem_in = pins(2, 8);
+    mem_in.extend(vec![pin(19); 16]); // a8..15=0, din0..7=0
+    mem_in.push(pin(19)); // rw=0 (Read)
+    mem_in.push(pin(1)); // !clk
+
+    let mut ascii_in = pins(10, 8);
+    ascii_in.push(pin(0)); // clk
+    ascii_in.push(pin(19)); // rst=0
+
+    let net_sample1 = build_netlist(
+        1,
+        20,
+        vec![
+            clock_comp(1, 0, 10),
+            gate1_comp(2, "gate_not", 0, 1),
+            comp(
+                3,
+                "seq_counter_8",
+                vec![pin(0), pin(18)],
+                pins(2, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                4,
+                "mem_rw_64k",
+                mem_in,
+                pins(10, 8),
+                RawComponentParams {
+                    read_only: Some(true),
+                    initial_chunks: Some(vec![RawMemoryChunk {
+                        offset: 0,
+                        data_b64: "SGVsbG8gV29ybGQgICAgIP8=".to_string(),
+                    }]),
+                    ..RawComponentParams::default()
+                },
+            ),
+            comp(
+                5,
+                "gate_and_8",
+                pins(10, 8),
+                vec![pin(18)],
+                RawComponentParams::default(),
+            ),
+            comp(
+                6,
+                "io_ascii_display",
+                ascii_in,
+                vec![],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+
+    let mut eng = SimEngine::new();
+    eng.load_netlist(net_sample1, LoadMode::ColdReset, &[]);
+
+    // Advance 325 ticks -> counter should have fed "Hello World     " (16 chars) into display
+    eng.advance_ticks(TickCount(325));
+    let mut expected_msg = [0x20_u8; 25];
+    expected_msg[9..25].copy_from_slice(b"Hello World     ");
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&expected_msg[..]));
+
+    // Advance to Tick 335 -> 0xFF clocked into display, clearing to 25 spaces
+    eng.advance_ticks(TickCount(10));
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&[0x20_u8; 25][..]));
+
+    // Advance to Tick 355 -> restarts cleanly with single 'H' (zero duplicate 'H')
+    eng.advance_ticks(TickCount(20));
+    let mut expected_restart = [0x20_u8; 25];
+    expected_restart[24] = b'H';
+    assert_eq!(eng.vram_slice(VramSlot(0)), Some(&expected_restart[..]));
+
+    // Deterministic VRAM slot ordering check: 2 displays in one netlist
+    let mut disp_a_in = pins(0, 8);
+    disp_a_in.push(pin(8));
+    disp_a_in.push(pin(9));
+    let mut dm_b_in = pins(0, 8);
+    dm_b_in.push(pin(10));
+    dm_b_in.push(pin(8));
+    dm_b_in.push(pin(9));
+    let net_vram_order = build_netlist(
+        2,
+        11,
+        vec![
+            comp(
+                100,
+                "io_ascii_display",
+                disp_a_in,
+                vec![],
+                RawComponentParams::default(),
+            ),
+            comp(
+                200,
+                "io_dot_matrix_16",
+                dm_b_in,
+                vec![],
+                RawComponentParams::default(),
+            ),
+        ],
+    )?;
+    eng.load_netlist(net_vram_order, LoadMode::ColdReset, &[]);
+    assert_eq!(eng.vram_region_count(), 2);
+    assert_eq!(
+        eng.vram_region_info(VramSlot(0)).map(|i| i.component_id),
+        Some(ComponentId(100))
+    );
+    assert_eq!(
+        eng.vram_region_info(VramSlot(1)).map(|i| i.component_id),
+        Some(ComponentId(200))
+    );
     Ok(())
 }

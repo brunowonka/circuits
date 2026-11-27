@@ -746,4 +746,167 @@ describe('core netlist compiler & custom IC validation', () => {
     expect(swOut).not.toBe(ledIn);
     expect(flatWithIc.netlist.nodeCount).toBe(2);
   });
+
+  it('compiles COMP-022..COMP-036, strips io_dot_matrix_16.color, emits/omits mem_rw_64k params, and rejects invalid memory params', () => {
+    const res = compileSchematic(
+      {
+        components: [
+          comp(1, 'seq_roll_latch_8', 0, 0),
+          comp(2, 'mux_2to1_1', 10, 0),
+          comp(3, 'mux_2to1_4', 20, 0),
+          comp(4, 'mux_2to1_8', 30, 0),
+          comp(5, 'mux_4to1_1', 40, 0),
+          comp(6, 'mux_4to1_4', 50, 0),
+          comp(7, 'gate_and_4', 60, 0),
+          comp(8, 'gate_and_8', 70, 0),
+          comp(9, 'gate_nor_4', 80, 0),
+          comp(10, 'gate_nor_8', 90, 0),
+          comp(11, 'gate_xnor', 100, 0),
+          comp(12, 'arith_alu_8', 110, 0),
+          comp(13, 'io_ascii_display', 120, 0),
+          comp(14, 'io_dot_matrix_16', 140, 0, 'DM', { color: 'green' }),
+          comp(15, 'mem_rw_64k', 160, 0, 'ROM', {
+            readOnly: true,
+            initialChunks: [{ offset: 0, dataB64: 'SGVsbG8gV29ybGQgICAgIP8=' }],
+          }),
+          comp(16, 'mem_rw_64k', 180, 0, 'EMPTY_RAM', {
+            readOnly: false,
+            initialChunks: [],
+          }),
+          comp(17, 'mem_rw_64k', 200, 0, 'DEFAULT_MEM', {}),
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 12 },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.primitiveCount).toBe(17);
+    const byId = new Map(res.netlist.components.map((c) => [c.id, c]));
+
+    expect(byId.get(asComponentId(1))?.inputs).toHaveLength(14);
+    expect(byId.get(asComponentId(1))?.outputs).toHaveLength(9);
+    expect(byId.get(asComponentId(2))?.inputs).toHaveLength(3);
+    expect(byId.get(asComponentId(3))?.inputs).toHaveLength(9);
+    expect(byId.get(asComponentId(3))?.outputs).toHaveLength(4);
+    expect(byId.get(asComponentId(4))?.inputs).toHaveLength(17);
+    expect(byId.get(asComponentId(4))?.outputs).toHaveLength(8);
+    expect(byId.get(asComponentId(5))?.inputs).toHaveLength(6);
+    expect(byId.get(asComponentId(6))?.inputs).toHaveLength(18);
+    expect(byId.get(asComponentId(6))?.outputs).toHaveLength(4);
+    expect(byId.get(asComponentId(7))?.inputs).toHaveLength(4);
+    expect(byId.get(asComponentId(8))?.inputs).toHaveLength(8);
+    expect(byId.get(asComponentId(9))?.inputs).toHaveLength(4);
+    expect(byId.get(asComponentId(10))?.inputs).toHaveLength(8);
+    expect(byId.get(asComponentId(11))?.inputs).toHaveLength(2);
+    expect(byId.get(asComponentId(12))?.inputs).toHaveLength(19);
+    expect(byId.get(asComponentId(12))?.outputs).toHaveLength(12);
+    expect(byId.get(asComponentId(13))?.inputs).toHaveLength(10);
+    expect(byId.get(asComponentId(13))?.outputs).toHaveLength(0);
+
+    // Visual-only color stripped from io_dot_matrix_16 (ARCH-003)
+    const dotMatrix = byId.get(asComponentId(14));
+    expect(dotMatrix?.inputs).toHaveLength(11);
+    expect(dotMatrix?.outputs).toHaveLength(0);
+    expect(dotMatrix?.params).toEqual({});
+    expect(Object.hasOwn(dotMatrix?.params ?? {}, 'color')).toBe(false);
+
+    // mem_rw_64k emits readOnly & cloned initialChunks, omits empty [] and undefined
+    const rom = byId.get(asComponentId(15));
+    expect(rom?.inputs).toHaveLength(26);
+    expect(rom?.outputs).toHaveLength(8);
+    expect(rom?.params).toEqual({
+      readOnly: true,
+      initialChunks: [{ offset: 0, dataB64: 'SGVsbG8gV29ybGQgICAgIP8=' }],
+    });
+
+    const emptyRam = byId.get(asComponentId(16));
+    expect(emptyRam?.params).toEqual({ readOnly: false });
+    expect(Object.hasOwn(emptyRam?.params ?? {}, 'initialChunks')).toBe(false);
+
+    const defaultMem = byId.get(asComponentId(17));
+    expect(defaultMem?.params).toEqual({});
+    expect(Object.hasOwn(defaultMem?.params ?? {}, 'readOnly')).toBe(false);
+    expect(Object.hasOwn(defaultMem?.params ?? {}, 'initialChunks')).toBe(false);
+
+    // Invalid mem_rw_64k params produce INVALID_COMPONENT_PARAM
+    const badParamsList = [
+      { readOnly: 'true' as unknown as boolean },
+      { initialChunks: 'not-array' as unknown as [] },
+      { initialChunks: [{ offset: -1, dataB64: 'AQ==' }] },
+      { initialChunks: [{ offset: 0, dataB64: 'bad!' }] },
+      { initialChunks: [{ offset: 65_535, dataB64: 'AQI=' }] },
+      {
+        initialChunks: [
+          { offset: 0, dataB64: 'AQI=' },
+          { offset: 1, dataB64: 'Aw==' },
+        ],
+      },
+      {
+        initialChunks: [
+          { offset: 16, dataB64: 'AQ==' },
+          { offset: 0, dataB64: 'Ag==' },
+        ],
+      },
+    ];
+    for (const badParams of badParamsList) {
+      const badRes = compileSchematic(
+        { components: [comp(1, 'mem_rw_64k', 0, 0, 'BAD', badParams)], wires: [] },
+        { netlistGeneration: 1 },
+      );
+      expect(badRes.ok).toBe(false);
+      if (!badRes.ok) {
+        expect(badRes.diagnostics[0]?.code).toBe('INVALID_COMPONENT_PARAM');
+        expect(badRes.diagnostics[0]?.componentId).toBe(asComponentId(1));
+      }
+    }
+  });
+
+  it('connects collinear overlapping wires, zero-length segments, and interior pins while keeping unbroken crossovers isolated', () => {
+    // SW1 out at (2, 1), SW2 out at (2, 7)
+    // Horizontal chain on y=1: w1 (2,1)->(6,1), w2 (4,1)->(8,1), w3 (8,1)->(12,1)
+    // Vertical drop from (10,1)->(10,5) (T-junction at (10,1) interior of w3)
+    // Zero-length wire at (10,3) bridging to LED1 in at (10,3)? Place LED1 at (10,2) with in=(10,3) -> wait: LED in is (x, y+1), so LED at (10,2) has in at (10,3).
+    // Crossover horizontal wire (6,4)->(14,4) crossing vertical (10,1)->(10,5) without endpoint at (10,4) must stay isolated!
+    const compiled = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0, 'SW1'), // out (2, 1)
+          comp(2, 'io_led', 10, 2, 'LED1'), // in (10, 3) on vertical wire interior
+          comp(3, 'io_switch', 4, 3, 'SW2'), // out (6, 4)
+          comp(4, 'io_led', 14, 3, 'LED2'), // in (14, 4)
+        ],
+        wires: [
+          wire('h1', 2, 1, 6, 1),
+          wire('h2', 4, 1, 8, 1),
+          wire('h3', 8, 1, 12, 1),
+          wire('v1', 10, 1, 10, 5),
+          wire('z1', 10, 3, 10, 3),
+          wire('cross', 6, 4, 14, 4),
+        ],
+      },
+      { netlistGeneration: 1 },
+    );
+
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const sw1Out = compiled.componentNodes.get(asComponentId(1))?.out;
+    const led1In = compiled.componentNodes.get(asComponentId(2))?.in;
+    const sw2Out = compiled.componentNodes.get(asComponentId(3))?.out;
+    const led2In = compiled.componentNodes.get(asComponentId(4))?.in;
+
+    expect(sw1Out).toBeDefined();
+    expect(led1In).toBe(sw1Out);
+    expect(sw2Out).toBeDefined();
+    expect(led2In).toBe(sw2Out);
+    expect(sw2Out).not.toBe(sw1Out);
+    expect(compiled.wireNodes.get(asWireId('h1'))).toBe(sw1Out);
+    expect(compiled.wireNodes.get(asWireId('h3'))).toBe(sw1Out);
+    expect(compiled.wireNodes.get(asWireId('v1'))).toBe(sw1Out);
+    expect(compiled.wireNodes.get(asWireId('z1'))).toBe(sw1Out);
+    expect(compiled.wireNodes.get(asWireId('cross'))).toBe(sw2Out);
+  });
 });

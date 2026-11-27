@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type FlattenedNetlist, asComponentId, asNodeId } from '../../core';
+import { type FlattenedNetlist, asComponentId, asNodeId, encodeBase64 } from '../../core';
 import { SimulationClient, type WorkerLike } from '../client';
 import {
   type MainToWorkerMessage,
@@ -892,5 +892,162 @@ describe('SimulationClient (isolated worker-sab & degraded-mock fallback)', () =
     expect(readByteFromClient(mockClient)).toBe(0xff);
     await mockClient.reset();
     expect(readByteFromClient(mockClient)).toBe(0x05);
+  });
+
+  it('grows VRAM arena dynamically (>16 peripherals) and provides full VRAM & Memory RPC parity across worker-sab and degraded-mock', async () => {
+    const pin = (n: number) => ({ bitWidth: 1, nodes: [asNodeId(n)] });
+    const pins = (start: number, count: number) =>
+      Array.from({ length: count }, (_, i) => pin(start + i));
+
+    // Netlist with 17 io_ascii_display peripherals + 1 io_dot_matrix_16 + 1 mem_rw_64k
+    // Total nodeCount = 46 (<< initialMaxNodes 4096), forcing purely VRAM-driven arena growth!
+    const components: FlattenedNetlist['components'][number][] = [
+      {
+        id: asComponentId(1),
+        typeId: 'io_input_8',
+        inputs: [],
+        outputs: pins(0, 8),
+        params: { value: 0x4b }, // 'K'
+      },
+      {
+        id: asComponentId(2),
+        typeId: 'io_switch',
+        inputs: [],
+        outputs: [pin(8)], // clk
+        params: { defaultState: 0 },
+      },
+      {
+        id: asComponentId(3),
+        typeId: 'io_switch',
+        inputs: [],
+        outputs: [pin(9)], // rst / val
+        params: { defaultState: 0 },
+      },
+      {
+        id: asComponentId(4),
+        typeId: 'mem_rw_64k',
+        inputs: [...pins(10, 26)],
+        outputs: pins(36, 8),
+        params: {
+          readOnly: true,
+          initialChunks: [{ offset: 10, dataB64: encodeBase64(new Uint8Array([0x41, 0x42])) }],
+        },
+      },
+    ];
+    for (let i = 0; i < 17; i++) {
+      components.push({
+        id: asComponentId(100 + i),
+        typeId: 'io_ascii_display',
+        inputs: [...pins(0, 8), pin(8), pin(44)],
+        outputs: [],
+        params: {},
+      });
+    }
+    components.push({
+      id: asComponentId(200),
+      typeId: 'io_dot_matrix_16',
+      inputs: [...pins(0, 8), pin(9), pin(8), pin(44)],
+      outputs: [],
+      params: {},
+    });
+
+    const vramNetlist: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 45,
+      components,
+    };
+
+    const runChecks = async (c: SimulationClient) => {
+      await c.loadNetlist(vramNetlist, 'coldReset');
+      expect(c.readTelemetry().activeVramCount).toBe(18);
+      const descs = c.getVramDescriptors();
+      expect(descs).toHaveLength(18);
+      expect(descs[17]?.componentId).toBe(asComponentId(200));
+
+      const asciiBefore = c.readVramRegion(asComponentId(100));
+      expect(asciiBefore?.dirtyGeneration).toBe(1);
+      expect(asciiBefore?.data[24]).toBe(0x20);
+      expect(asciiBefore?.data.buffer).not.toBeInstanceOf(SharedArrayBuffer);
+
+      // Pulse clk=1 with data='K' (0x4b) and dm val=1
+      c.pokeInput(asComponentId(3), 'switch', 1);
+      c.pokeInput(asComponentId(2), 'switch', 1);
+      await c.stepTick();
+
+      const asciiAfter = c.readVramRegion(asComponentId(100));
+      expect(asciiAfter?.dirtyGeneration).toBe(2);
+      expect(asciiAfter?.data[24]).toBe(0x4b);
+
+      const dmAfter = c.readVramRegion(asComponentId(200));
+      expect(dmAfter?.dirtyGeneration).toBe(2);
+      expect(dmAfter?.data[0x4b]).toBe(0xff);
+
+      // Idle tick -> dirtyGeneration stays 2
+      await c.stepTick();
+      expect(c.readVramRegion(asComponentId(100))?.dirtyGeneration).toBe(2);
+
+      // ReadMemory & WriteMemory (even on readOnly=true) without changing tick
+      const tickBefore = c.readTelemetry().tick;
+      const read1 = await c.readMemory(asComponentId(4), 10, 2);
+      expect([...read1.data]).toEqual([0x41, 0x42]);
+      expect(read1.tick).toBe(tickBefore);
+      expect(read1.netlistGeneration).toBe(1);
+
+      await c.writeMemory(asComponentId(4), 10, new Uint8Array([0x77, 0x88]));
+      const read2 = await c.readMemory(asComponentId(4), 10, 2);
+      expect([...read2.data]).toEqual([0x77, 0x88]);
+      expect(c.readTelemetry().tick).toBe(tickBefore);
+
+      // Invalid memory RPC rejects with COMMAND_FAILED and sets lastError
+      await expect(c.readMemory(asComponentId(100), 0, 1)).rejects.toSatisfy(
+        (err: unknown) => err instanceof SimulationBridgeError && err.code === 'COMMAND_FAILED',
+      );
+      expect(c.lastError?.code).toBe('INVALID_COMMAND_ARGS');
+      expect(c.readTelemetry().lastFaultCode).toBe(
+        workerErrorCodeToFaultCode('INVALID_COMMAND_ARGS'),
+      );
+
+      // Subsequent valid write clears lastError
+      await c.writeMemory(asComponentId(4), 0, new Uint8Array([1]));
+      expect(c.lastError).toBeNull();
+      expect(c.readTelemetry().lastFaultCode).toBe(0);
+
+      // preserveState preserves/advances dirtyGeneration per ComponentId (even across slot compaction), while coldReset resets to 1
+      const genBeforePreserve = c.readVramRegion(asComponentId(200))?.dirtyGeneration ?? 0;
+      expect(genBeforePreserve).toBe(2);
+      const compactedNet: FlattenedNetlist = {
+        ...vramNetlist,
+        netlistGeneration: 2,
+        components: vramNetlist.components.filter((comp) => comp.id !== asComponentId(100)),
+      };
+      await c.loadNetlist(compactedNet, 'preserveState');
+      const dmCompacted = c.readVramRegion(asComponentId(200));
+      expect(dmCompacted?.descriptor.slot).toBe(16);
+      expect(dmCompacted?.dirtyGeneration).toBeGreaterThan(genBeforePreserve);
+      expect(dmCompacted?.data[0x4b]).toBe(0xff);
+
+      await c.loadNetlist({ ...compactedNet, netlistGeneration: 3 }, 'coldReset');
+      expect(c.readVramRegion(asComponentId(200))?.dirtyGeneration).toBe(1);
+    };
+
+    // 1. worker-sab mode
+    Object.defineProperty(globalThis, 'crossOriginIsolated', { value: true, configurable: true });
+    const sabClient = new SimulationClient({
+      strictIsolation: true,
+      workerFactory: () => createInMemoryWorkerPair().worker,
+    });
+    clientsToDispose.push(sabClient);
+    await sabClient.init();
+    await runChecks(sabClient);
+    expect(sabClient.getInputRingProgress()?.readerArenaGeneration).toBeGreaterThanOrEqual(2);
+
+    // 2. degraded-mock mode
+    Object.defineProperty(globalThis, 'crossOriginIsolated', { value: false, configurable: true });
+    const mockClient = new SimulationClient({ strictIsolation: false });
+    clientsToDispose.push(mockClient);
+    await mockClient.init();
+    expect(mockClient.mode).toBe('degraded-mock');
+    await runChecks(mockClient);
   });
 });

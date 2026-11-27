@@ -136,7 +136,22 @@ export type MainToWorkerMessage =
   | {
       readonly type: 'SetTargetHz';
       readonly requestId: number;
+      /** Strictly finite number `> 0` (e.g. `0.5`, `1`, `60`, `1_000_000`, `25_000_000`). */
       readonly targetHz: number;
+    }
+  | {
+      readonly type: 'ReadMemory';
+      readonly requestId: number;
+      readonly componentId: ComponentId;
+      readonly offset: number;
+      readonly length: number;
+    }
+  | {
+      readonly type: 'WriteMemory';
+      readonly requestId: number;
+      readonly componentId: ComponentId;
+      readonly offset: number;
+      readonly data: Uint8Array;
     };
 
 /** Simulation Worker -> Main Thread messages (`IPC_PROTOCOL.md` §4.1). */
@@ -155,6 +170,16 @@ export type WorkerToMainMessage =
       readonly netlistGeneration: number;
       readonly ticksAdvanced?: bigint;
       readonly stepOutcome?: StepOutcome;
+    }
+  | {
+      readonly type: 'MemoryData';
+      readonly requestId: number;
+      readonly componentId: ComponentId;
+      readonly offset: number;
+      readonly data: Uint8Array;
+      readonly tick: bigint;
+      readonly arenaGeneration: number;
+      readonly netlistGeneration: number;
     }
   | {
       readonly type: 'CommandError';

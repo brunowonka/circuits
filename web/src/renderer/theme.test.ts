@@ -127,4 +127,26 @@ describe('theme.ts', () => {
     expect(RENDERER_TYPOGRAPHY.annoBoxHeaderSizePx).toBe(11);
     expect(RENDERER_TYPOGRAPHY.annoLabelSizes).toEqual({ sm: 12, md: 14, lg: 18 });
   });
+
+  it('defines canonical COMP-022..COMP-036 tokens for MUX, ALU, Memory, ASCII, and Dot Matrix', () => {
+    expect(RENDERER_METRICS.dotMatrixCellPx).toBe(14);
+    expect(RENDERER_METRICS.dotMatrixViewportPx).toBe(224);
+    expect(RENDERER_METRICS.muxTrapezoidInsetPx).toBe(8);
+    expect(RENDERER_METRICS.muxTrapezoidVerticalMarginPx).toBe(6);
+    expect(RENDERER_COLORS.aluPillFill).toBe(0x1e3a5f);
+    expect(RENDERER_COLORS.aluPillBorder).toBe(0x3b82f6);
+    expect(RENDERER_COLORS.aluPillText).toBe(0x93c5fd);
+    expect(RENDERER_COLORS.memRamBadgeFill).toBe(0x2563eb);
+    expect(RENDERER_COLORS.memRomBadgeFill).toBe(0xd97706);
+    expect(RENDERER_COLORS.asciiWellBorder).toBe(0x484f58);
+    expect(RENDERER_COLORS.asciiTextLit).toBe(0x93c5fd);
+    expect(RENDERER_COLORS.dotMatrixBezelFill).toBe(0x1c2128);
+    expect(RENDERER_COLORS.dotMatrixUnlitCell).toBe(0x0d1117);
+    expect(RENDERER_COLORS.dotMatrixGridOverlay).toBe(0x30363d);
+    expect(RENDERER_ALPHAS.memBadgeFill).toBe(0.22);
+    expect(RENDERER_ALPHAS.aluPillFill).toBe(0.28);
+    expect(RENDERER_ALPHAS.dotMatrixGridOverlay).toBe(0.45);
+    expect(RENDERER_TYPOGRAPHY.asciiDisplaySizePx).toBe(13);
+    expect(RENDERER_TYPOGRAPHY.asciiDisplayWeight).toBe('600');
+  });
 });

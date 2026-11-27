@@ -26,6 +26,8 @@ import {
   LED_COLOR_TOKENS,
   type LedColor,
   type LogicLevel,
+  MEMORY_64K_BYTE_LENGTH,
+  type MemoryChunkDto,
   MoveComponentsCommand,
   type NodeId,
   type PackageValidationResult,
@@ -40,6 +42,7 @@ import {
   type SchematicDocument,
   type SubcircuitDefinition,
   UpdateComponentPropsCommand,
+  type ValidatedMemoryChunk,
   type WireId,
   type WireSegment,
   asGridX,
@@ -69,6 +72,7 @@ import {
   rotateRotationDeg,
   searchCatalog,
   validateCustomIcForPackaging,
+  validateMemoryChunks,
 } from '../../core';
 import {
   DEFAULT_ZOOM_PERCENT,
@@ -94,6 +98,7 @@ import {
 } from '../../storage';
 import {
   type LoadNetlistMode,
+  type MemoryReadResult,
   SIM_STATUS_PAUSED,
   SIM_STATUS_RUNNING,
   SIM_STATUS_UNINITIALIZED,
@@ -105,12 +110,18 @@ import {
   type SimulationClientMode,
   type StepClockEdgeResult,
   type TelemetrySnapshot,
+  type VramRegionReadResult,
 } from '../../worker';
 
 export { parseAnnotationDimension } from './inspectorHelpers';
 
 export type ToolMode = 'select' | 'wire' | 'pan';
-export type ModalKind = 'none' | 'project-manager' | 'package-ic' | 'quota-exceeded';
+export type ModalKind =
+  | 'none'
+  | 'project-manager'
+  | 'package-ic'
+  | 'quota-exceeded'
+  | 'memory-detail';
 export type ProjectManagerTab = 'saved' | 'samples';
 export type SamplesManifestStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type InspectorMode = 'empty' | 'single' | 'multi';
@@ -414,6 +425,8 @@ export interface WorkspaceLogic {
   readonly heldButtons: ReadonlySet<ComponentId>;
   readonly workerError: SimulationClientErrorInfo | null;
   readonly activeModal: ModalKind;
+  readonly activeMemoryComponentId: ComponentId | null;
+  readonly sessionEpoch: number;
   readonly projectManagerTab: ProjectManagerTab;
   readonly projectsList: readonly ProjectSummary[];
   readonly projectsLoading: boolean;
@@ -455,6 +468,9 @@ export interface WorkspaceLogic {
   getPendingSwitchLevel(componentId: ComponentId): LogicLevel | undefined;
   getPendingByteInput(componentId: ComponentId): number | undefined;
   isButtonHeld(componentId: ComponentId): boolean;
+  readVramRegion(componentId: ComponentId, out?: Uint8Array): VramRegionReadResult | null;
+  readMemory(componentId: ComponentId, offset?: number, length?: number): Promise<MemoryReadResult>;
+  writeMemory(componentId: ComponentId, offset: number, data: Uint8Array): Promise<void>;
   registerFrameHook(callback: () => void): () => void;
   registerFitHandler(handler: () => void): () => void;
   fitToView(): void;
@@ -527,6 +543,7 @@ export interface WorkspaceLogic {
   saveActiveProject(overrideBackend?: StorageBackend): Promise<boolean>;
   openProjectManagerModal(): Promise<void>;
   openPackageIcModal(): void;
+  openMemoryDetail(componentId: ComponentId): void;
   closeModal(): void;
   clearModalError(): void;
   setProjectManagerTab(tab: ProjectManagerTab): void;
@@ -680,6 +697,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
   // Modal & persistence state
   let activeModal: ModalKind = 'none';
+  let activeMemoryComponentId: ComponentId | null = null;
   let projectManagerTab: ProjectManagerTab = 'saved';
   let projectsList: readonly ProjectSummary[] = [];
   let projectsLoading = false;
@@ -780,8 +798,42 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     return workerQueue;
   };
 
-  const getCustomIcRegistry = (): CustomIcRegistry =>
-    createCustomIcRegistry(activeProject.customIcs);
+  const enqueueWorkerRpc = <T>(task: () => Promise<T>): Promise<T> => {
+    if (disposed) {
+      return Promise.reject(
+        new SimulationBridgeError('WORKER_UNAVAILABLE', 'WorkspaceLogic disposed.'),
+      );
+    }
+    const capturedEpoch = sessionEpoch;
+    const run = async (): Promise<T> => {
+      if (disposed || sessionEpoch !== capturedEpoch) {
+        throw new SimulationBridgeError('WORKER_UNAVAILABLE', 'Workspace session changed.');
+      }
+      if (simClient.mode === 'uninitialized') {
+        throw new SimulationBridgeError(
+          'ARENA_UNINITIALIZED',
+          'Simulation client is not initialized.',
+        );
+      }
+      return task();
+    };
+    const nextTask = workerQueue.then(run, run);
+    workerQueue = nextTask.then(
+      () => undefined,
+      () => undefined,
+    );
+    return nextTask;
+  };
+
+  let cachedCustomIcSource: readonly SubcircuitDefinition[] | null = null;
+  let cachedCustomIcRegistry: CustomIcRegistry = createCustomIcRegistry([]);
+  const getCustomIcRegistry = (): CustomIcRegistry => {
+    if (cachedCustomIcSource !== activeProject.customIcs) {
+      cachedCustomIcSource = activeProject.customIcs;
+      cachedCustomIcRegistry = createCustomIcRegistry(activeProject.customIcs);
+    }
+    return cachedCustomIcRegistry;
+  };
 
   const syncPeekCache = (): void => {
     const topId = peekIcStack.at(-1);
@@ -807,6 +859,41 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     const validWireIds = new Set(schematic.wires.map((w) => w.id));
     selectedComponentIds = selectedComponentIds.filter((id) => validCompIds.has(id));
     selectedWireIds = selectedWireIds.filter((id) => validWireIds.has(id));
+  };
+
+  const clearMemoryDetailIfTargetMissing = (): void => {
+    if (
+      activeModal === 'memory-detail' &&
+      activeMemoryComponentId !== null &&
+      peekIcStack.length === 0
+    ) {
+      const stillPresent = activeProject.schematic.components.some(
+        (c) => c.id === activeMemoryComponentId && c.typeId === 'mem_rw_64k',
+      );
+      if (!stillPresent) {
+        activeModal = 'none';
+        activeMemoryComponentId = null;
+      }
+    }
+  };
+
+  const isSameMemoryChunks = (
+    a: readonly MemoryChunkDto[] | undefined,
+    b: readonly MemoryChunkDto[] | undefined,
+  ): boolean => {
+    const lenA = a?.length ?? 0;
+    const lenB = b?.length ?? 0;
+    if (lenA !== lenB) return false;
+    if (lenA === 0) return true;
+    for (let i = 0; i < lenA; i++) {
+      const ca = a?.[i];
+      const cb = b?.[i];
+      if (ca === undefined || cb === undefined) return false;
+      if (ca.offset !== cb.offset || ca.dataB64 !== cb.dataB64) {
+        return false;
+      }
+    }
+    return true;
   };
 
   const releaseRemovedHeldButtons = (nextProject: ProjectDocument): void => {
@@ -1337,9 +1424,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     pendingQuotaImportJson = null;
     pendingQuotaOrigin = null;
     pendingQuotaSourceBackend = null;
-    if (activeModal === 'quota-exceeded') {
+    if (activeModal === 'quota-exceeded' || activeModal === 'memory-detail') {
       activeModal = 'none';
     }
+    activeMemoryComponentId = null;
     clearStatusNotice(false);
     pendingLoadNetlistCount = 0;
     releaseAllButtons();
@@ -1439,6 +1527,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     pendingQuotaImportJson = importJson;
     pendingQuotaOrigin = origin;
     pendingQuotaSourceBackend = sourceBackend;
+    activeMemoryComponentId = null;
     activeModal = 'quota-exceeded';
     modalError = null;
     notify();
@@ -1511,6 +1600,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     redoRevs.length = 0;
 
     pruneSelectionToSchematic(activeProject.schematic);
+    clearMemoryDetailIfTargetMissing();
     compileAndUpload('preserveState');
   };
 
@@ -1529,6 +1619,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
 
     pruneSelectionToSchematic(activeProject.schematic);
+    clearMemoryDetailIfTargetMissing();
     compileAndUpload('preserveState');
     return true;
   };
@@ -1551,6 +1642,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
 
     pruneSelectionToSchematic(activeProject.schematic);
+    clearMemoryDetailIfTargetMissing();
     compileAndUpload('preserveState');
     return true;
   };
@@ -1787,9 +1879,13 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     };
   };
 
+  const isPeekComponentId = (componentId: ComponentId): boolean =>
+    cachedPeekIc?.schematic.components.some((c) => c.id === componentId) === true;
+
   const getComponentPinNodes = (
     componentId: ComponentId,
-  ): Readonly<Record<string, NodeId>> | undefined => lastValidComponentNodes.get(componentId);
+  ): Readonly<Record<string, NodeId>> | undefined =>
+    isPeekComponentId(componentId) ? undefined : lastValidComponentNodes.get(componentId);
 
   const getNodeLogicLevel = (nodeId: NodeId): LogicLevel => {
     if (nodeId < telemetry.activeNodeCount && nodeId < nodeStates.length) {
@@ -1801,6 +1897,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   const getComponentPinStates = (
     componentId: ComponentId,
   ): Readonly<Record<string, LogicLevel>> => {
+    if (isPeekComponentId(componentId)) {
+      return {};
+    }
     const nodes = getComponentPinNodes(componentId);
     if (nodes === undefined) {
       return {};
@@ -1892,6 +1991,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     cancelInFlightManifestFetch(false);
     cancelInFlightSampleFetch(false);
     activeModal = 'none';
+    activeMemoryComponentId = null;
     modalError = null;
     pendingUnsavedAction = null;
     pendingDeleteTarget = null;
@@ -2078,6 +2178,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     get activeModal() {
       return activeModal;
     },
+    get activeMemoryComponentId() {
+      return activeMemoryComponentId;
+    },
     get projectManagerTab() {
       return projectManagerTab;
     },
@@ -2175,6 +2278,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     get extractedPorts() {
       return extractSortedPorts(activeProject.schematic);
     },
+    get sessionEpoch() {
+      return sessionEpoch;
+    },
 
     getComponentPinNodes,
     getNodeLogicLevel,
@@ -2198,6 +2304,22 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
     isButtonHeld(componentId: ComponentId): boolean {
       return heldButtons.has(componentId);
+    },
+    readVramRegion(componentId: ComponentId, out?: Uint8Array): VramRegionReadResult | null {
+      if (disposed || cachedPeekIc !== null || simClient.mode === 'uninitialized') {
+        return null;
+      }
+      return simClient.readVramRegion(componentId, out);
+    },
+    readMemory(
+      componentId: ComponentId,
+      offset = 0,
+      length = MEMORY_64K_BYTE_LENGTH,
+    ): Promise<MemoryReadResult> {
+      return enqueueWorkerRpc(() => simClient.readMemory(componentId, offset, length));
+    },
+    writeMemory(componentId: ComponentId, offset: number, data: Uint8Array): Promise<void> {
+      return enqueueWorkerRpc(() => simClient.writeMemory(componentId, offset, data));
     },
     registerFrameHook(callback: () => void): () => void {
       if (disposed) {
@@ -2413,6 +2535,8 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           radix?: DisplayRadix;
           signed?: boolean;
           activeLow?: boolean;
+          readOnly?: boolean;
+          initialChunks?: readonly MemoryChunkDto[];
           width?: number;
           height?: number;
           lineStyle?: AnnotationLineStyle;
@@ -2462,6 +2586,26 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           }
           validatedParams.activeLow = rawParams.activeLow;
         }
+        if (rawParams.readOnly !== undefined) {
+          if (typeof rawParams.readOnly !== 'boolean') {
+            return;
+          }
+          validatedParams.readOnly = rawParams.readOnly;
+        }
+        if (rawParams.initialChunks !== undefined) {
+          let checkedChunks: readonly ValidatedMemoryChunk[];
+          try {
+            checkedChunks = validateMemoryChunks(rawParams.initialChunks, {
+              requireOrdered: true,
+            });
+          } catch {
+            return;
+          }
+          validatedParams.initialChunks = checkedChunks.map((chunk) => ({
+            offset: chunk.offset,
+            dataB64: chunk.dataB64,
+          }));
+        }
         if (rawParams.width !== undefined) {
           const w = rawParams.width;
           if (typeof w !== 'number' || !Number.isSafeInteger(w) || w < 2 || w > 100) {
@@ -2505,9 +2649,15 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       const rotChanged = effectiveRotation !== existing.rotation;
       const paramsChanged =
         cleanParams !== undefined &&
-        Object.entries(cleanParams).some(
-          ([key, value]) => (existing.params as Record<string, unknown>)[key] !== value,
-        );
+        Object.entries(cleanParams).some(([key, value]) => {
+          if (key === 'initialChunks') {
+            return !isSameMemoryChunks(
+              existing.params.initialChunks,
+              value as readonly MemoryChunkDto[] | undefined,
+            );
+          }
+          return (existing.params as Record<string, unknown>)[key] !== value;
+        });
       if (!xChanged && !yChanged && !labelChanged && !rotChanged && !paramsChanged) {
         return;
       }
@@ -2610,6 +2760,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       if (disposed || !isCustomComponentTypeId(typeId)) return;
       if (!getCustomIcRegistry().has(typeId)) return;
       if (peekIcStack.at(-1) === typeId) return;
+      if (activeModal === 'memory-detail') {
+        activeModal = 'none';
+        activeMemoryComponentId = null;
+      }
       peekIcStack = [...peekIcStack, typeId];
       selectedComponentIds = [];
       selectedWireIds = [];
@@ -2625,6 +2779,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     exitIcPeek() {
       if (disposed || peekIcStack.length === 0) return;
+      if (activeModal === 'memory-detail') {
+        activeModal = 'none';
+        activeMemoryComponentId = null;
+      }
       peekIcStack = peekIcStack.slice(0, -1);
       syncPeekCache();
       notify();
@@ -2632,6 +2790,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     exitAllIcPeek() {
       if (disposed || peekIcStack.length === 0) return;
+      if (activeModal === 'memory-detail') {
+        activeModal = 'none';
+        activeMemoryComponentId = null;
+      }
       peekIcStack = [];
       syncPeekCache();
       notify();
@@ -2987,6 +3149,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       cancelInFlightSampleFetch(false);
       projectManagerTab = 'saved';
       activeModal = 'project-manager';
+      activeMemoryComponentId = null;
       modalError = null;
       pendingUnsavedAction = null;
       pendingDeleteTarget = null;
@@ -3003,8 +3166,37 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       cancelInFlightManifestFetch(false);
       cancelInFlightSampleFetch(false);
       activeModal = 'package-ic';
+      activeMemoryComponentId = null;
       packageIcName = '';
       modalError = null;
+      notify();
+    },
+
+    openMemoryDetail(componentId) {
+      if (disposed) return;
+      const sourceComponents =
+        cachedPeekIc !== null
+          ? cachedPeekIc.schematic.components
+          : activeProject.schematic.components;
+      const comp = sourceComponents.find((c) => c.id === componentId);
+      if (comp === undefined || comp.typeId !== 'mem_rw_64k') return;
+      modalSessionToken += 1;
+      projectsListToken += 1;
+      projectsLoading = false;
+      resolvingUnsavedAction = false;
+      unsavedActionResolveToken += 1;
+      cancelInFlightManifestFetch(false);
+      cancelInFlightSampleFetch(false);
+      modalError = null;
+      pendingUnsavedAction = null;
+      pendingDeleteTarget = null;
+      quotaError = null;
+      pendingQuotaProject = null;
+      pendingQuotaImportJson = null;
+      pendingQuotaOrigin = null;
+      pendingQuotaSourceBackend = null;
+      activeModal = 'memory-detail';
+      activeMemoryComponentId = componentId;
       notify();
     },
 

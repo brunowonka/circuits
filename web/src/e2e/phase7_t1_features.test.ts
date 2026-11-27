@@ -115,10 +115,10 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
   // F1: Sample Manifest Parsing, URL Security & Catalog Service (5 tests)
   // =========================================================================
   describe('F1: Sample Manifest Parsing, URL Security & Catalog Service', () => {
-    it('T1-P7-F1-01: real manifest.json parses cleanly and lists all 4 curated samples', () => {
+    it('T1-P7-F1-01: real manifest.json parses cleanly and lists all 6 curated samples', () => {
       const manifest = parseSampleManifest(SAMPLE_MANIFEST_RAW);
       expect(manifest.schemaVersion).toBe(SAMPLE_MANIFEST_SCHEMA_VERSION);
-      expect(manifest.samples).toHaveLength(4);
+      expect(manifest.samples).toHaveLength(6);
       expect(manifest.samples.map((s) => s.id)).toEqual([...SAMPLE_SLUGS]);
 
       for (const sample of manifest.samples) {
@@ -155,7 +155,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       });
 
       const manifest = await service.fetchManifest();
-      expect(manifest.samples).toHaveLength(4);
+      expect(manifest.samples).toHaveLength(6);
       expect(requestedUrls).toEqual(['/app/samples/manifest.json']);
 
       const firstEntry = manifest.samples[0];
@@ -172,7 +172,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       expect(project.schematic.components.length).toBeGreaterThan(0);
     });
 
-    it('T1-P7-F1-04: all 4 static sample bundles satisfy ProjectBundleV1 and compileSchematic invariants', () => {
+    it('T1-P7-F1-04: all 6 static sample bundles satisfy ProjectBundleV1 and compileSchematic invariants', () => {
       for (const slug of SAMPLE_SLUGS) {
         const raw = SAMPLE_BUNDLE_RAW_BY_SLUG[slug];
         const imported = importProjectBundle(raw, { preserveId: false });
@@ -252,7 +252,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       await vi.waitFor(() => {
         expect(h.workspace.samplesManifestStatus).toBe('ready');
       });
-      expect(h.workspace.samplesList).toHaveLength(4);
+      expect(h.workspace.samplesList).toHaveLength(6);
       expect(h.workspace.samplesList.map((s) => s.id)).toEqual([...SAMPLE_SLUGS]);
       expect(h.workspace.samplesError).toBeNull();
     });
@@ -401,7 +401,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       await h.workspace.retryLoadSamplesManifest();
       expect(h.workspace.samplesManifestStatus).toBe('ready');
       expect(h.workspace.samplesError).toBeNull();
-      expect(h.workspace.samplesList).toHaveLength(4);
+      expect(h.workspace.samplesList).toHaveLength(6);
 
       const adder = h.workspace.samplesList[0];
       expect(adder).toBeDefined();

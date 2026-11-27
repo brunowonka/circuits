@@ -21,7 +21,7 @@ This specification defines every byte, atomic memory transaction, JSON payload, 
 1. **Browser Main Thread** (`60fps` Svelte 5 UI chrome, headless schematic/netlist core, and PixiJS v8 WebGL2/WebGPU renderer).
 2. **Dedicated Simulation Web Worker** (`web/src/worker/`), hosting either the Phase 1 deterministic TypeScript mock responder or the Phase 4 stable-Rust WebAssembly engine (`crates/sim-wasm` + `crates/sim-core` compiled for `wasm32-unknown-unknown`).
 
-Continuous MHz simulation stepping and 60fps visual state reads operate **exclusively** over a JavaScript-allocated `SharedArrayBuffer` (SAB) arena (`IPC-002`). Structured `Worker.postMessage` traffic is reserved strictly for low-frequency lifecycle, netlist compilation uploads, transport state transitions, and arena capacity growth handshakes. **Zero `postMessage` calls MAY occur per animation frame or per simulation tick batch.**
+Continuous MHz simulation stepping and 60fps visual state reads operate **exclusively** over a JavaScript-allocated `SharedArrayBuffer` (SAB) arena (`IPC-002`). Structured `Worker.postMessage` traffic is reserved strictly for low-frequency lifecycle, netlist compilation uploads, transport state transitions, arena capacity growth handshakes, and on-demand memory inspection/edit RPCs (`ReadMemory`/`WriteMemory`). **Zero `postMessage` calls MAY occur per animation frame or per simulation tick batch.**
 
 ### 1.2 Strict Repository & Dependency Boundaries (`ARCH-003`, `ARCH-004`, `STYLE-TS-003`, `STYLE-RS-001`, `STYLE-RS-002`)
 
@@ -184,7 +184,7 @@ All custom subcircuits are recursively flattened on the Main Thread prior to ser
 Each input or output pin slot carries an explicit `bitWidth` alongside its ordered LSB-first array of 1-bit `NodeId`s (`nodes.length === bitWidth`). In v1, every pin has `bitWidth: 1` and `nodes: [nodeId]`. Future $N$-bit bus pins (e.g., 8-bit RAM data ports or multi-bit display ports) will set `bitWidth: N` and pass `N` 1-bit `NodeId`s (`nodes[0..N-1]`, bit `0` = LSB) without changing the wire envelope or breaking 1-bit engine primitives (`REQ-SIM-003`).
 
 ```ts
-/** Canonical built-in component `typeId`s (`COMPONENTS.md` COMP-001..COMP-021, `REQ-COMP-002`). */
+/** Canonical built-in component `typeId`s (`COMPONENTS.md` COMP-001..COMP-036, `REQ-COMP-002`). */
 export type BuiltinComponentTypeId =
   | 'gate_not'
   | 'gate_and'
@@ -192,13 +192,26 @@ export type BuiltinComponentTypeId =
   | 'gate_or'
   | 'gate_nor'
   | 'gate_xor'
+  | 'gate_and_4'
+  | 'gate_and_8'
+  | 'gate_nor_4'
+  | 'gate_nor_8'
+  | 'gate_xnor'
+  | 'mux_2to1_1'
+  | 'mux_2to1_4'
+  | 'mux_2to1_8'
+  | 'mux_4to1_1'
+  | 'mux_4to1_4'
   | 'ff_d'
   | 'ff_sr'
   | 'ff_jk'
   | 'ff_t'
   | 'seq_latch_8'
   | 'seq_counter_8'
+  | 'seq_roll_latch_8'
   | 'arith_adder_8'
+  | 'arith_alu_8'
+  | 'mem_rw_64k'
   | 'io_button'
   | 'io_switch'
   | 'io_clock'
@@ -206,7 +219,9 @@ export type BuiltinComponentTypeId =
   | 'io_led'
   | 'io_7seg'
   | 'io_color_led'
-  | 'io_scope_8';
+  | 'io_scope_8'
+  | 'io_ascii_display'
+  | 'io_dot_matrix_16';
 
 /** Bus-extensible pin connection (`REQ-NET-003`). `nodes.length` MUST equal `bitWidth` (v1: `1`). */
 export interface NetlistPinBinding {
@@ -230,6 +245,20 @@ export interface IoInput8Params {
   readonly value?: number;
 }
 
+export interface MemoryChunkDto {
+  /** Starting byte offset in `0..65535`. */
+  readonly offset: number;
+  /** Standard RFC 4648 base64 payload decoding to `1..=65536` bytes (`offset + len <= 65536`). */
+  readonly dataB64: string;
+}
+
+export interface MemRw64kParams {
+  /** When `true`, behaves as ROM (writes on `rw == 1` clock edges are ignored). Default `false`. */
+  readonly readOnly?: boolean;
+  /** Sparse non-zero initial memory chunks applied on cold load / Reset (unmentioned bytes are `0x00`). */
+  readonly initialChunks?: readonly MemoryChunkDto[];
+}
+
 interface NetlistComponentBase<TType extends BuiltinComponentTypeId, TParams> {
   readonly id: ComponentId;
   readonly typeId: TType;
@@ -245,13 +274,26 @@ export type NetlistComponent =
   | NetlistComponentBase<'gate_or', EmptyParams>
   | NetlistComponentBase<'gate_nor', EmptyParams>
   | NetlistComponentBase<'gate_xor', EmptyParams>
+  | NetlistComponentBase<'gate_and_4', EmptyParams>
+  | NetlistComponentBase<'gate_and_8', EmptyParams>
+  | NetlistComponentBase<'gate_nor_4', EmptyParams>
+  | NetlistComponentBase<'gate_nor_8', EmptyParams>
+  | NetlistComponentBase<'gate_xnor', EmptyParams>
+  | NetlistComponentBase<'mux_2to1_1', EmptyParams>
+  | NetlistComponentBase<'mux_2to1_4', EmptyParams>
+  | NetlistComponentBase<'mux_2to1_8', EmptyParams>
+  | NetlistComponentBase<'mux_4to1_1', EmptyParams>
+  | NetlistComponentBase<'mux_4to1_4', EmptyParams>
   | NetlistComponentBase<'ff_d', EmptyParams>
   | NetlistComponentBase<'ff_sr', EmptyParams>
   | NetlistComponentBase<'ff_jk', EmptyParams>
   | NetlistComponentBase<'ff_t', EmptyParams>
   | NetlistComponentBase<'seq_latch_8', EmptyParams>
   | NetlistComponentBase<'seq_counter_8', EmptyParams>
+  | NetlistComponentBase<'seq_roll_latch_8', EmptyParams>
   | NetlistComponentBase<'arith_adder_8', EmptyParams>
+  | NetlistComponentBase<'arith_alu_8', EmptyParams>
+  | NetlistComponentBase<'mem_rw_64k', MemRw64kParams>
   | NetlistComponentBase<'io_button', EmptyParams>
   | NetlistComponentBase<'io_switch', IoSwitchParams>
   | NetlistComponentBase<'io_clock', IoClockParams>
@@ -259,7 +301,9 @@ export type NetlistComponent =
   | NetlistComponentBase<'io_led', EmptyParams>
   | NetlistComponentBase<'io_7seg', EmptyParams>
   | NetlistComponentBase<'io_color_led', EmptyParams>
-  | NetlistComponentBase<'io_scope_8', EmptyParams>;
+  | NetlistComponentBase<'io_scope_8', EmptyParams>
+  | NetlistComponentBase<'io_ascii_display', EmptyParams>
+  | NetlistComponentBase<'io_dot_matrix_16', EmptyParams>;
 
 export interface FlattenedNetlist {
   readonly schemaVersion: 1;
@@ -271,7 +315,7 @@ export interface FlattenedNetlist {
 }
 ```
 
-### 3.2 Normative Component Wire Signatures & Visual Stripping (`COMP-001`–`021`, `ARCH-003`)
+### 3.2 Normative Component Wire Signatures & Visual Stripping (`COMP-001`–`036`, `ARCH-003`)
 
 | Spec ID | `typeId` | `inputs` (Index: Name, Width) | `outputs` (Index: Name, Width) | Wire `params` | Stripped Main-Thread-Only Fields (`ARCH-003`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -296,9 +340,24 @@ export interface FlattenedNetlist {
 | **COMP-019** | `io_7seg` | `[0..7]: a, b, c, d, e, f, g, dp (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label`, **`color`**, **`activeLow`** |
 | **COMP-020** | `io_color_led` | `[0..7]: b0, b1, g0, g1, g2, r0, r1, r2 (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label` |
 | **COMP-021** | `io_scope_8` | `[0..7]: in0..in7 (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label`, **`radix`**, **`signed`** |
+| **COMP-022** | `seq_roll_latch_8` | `[0..7]: d0..d7 (1b)`, `[8]: load (1b)`, `[9]: dir (1b)`, `[10]: cin (1b)`, `[11]: thru_c (1b)`, `[12]: clk (1b)`, `[13]: rst (1b)` | `[0..7]: q0..q7 (1b)`, `[8]: cout (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-023** | `mux_2to1_1` | `[0]: a (1b)`, `[1]: b (1b)`, `[2]: sel (1b)` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-024** | `mux_2to1_4` | `[0..3]: a0..a3 (1b)`, `[4..7]: b0..b3 (1b)`, `[8]: sel (1b)` | `[0..3]: out0..out3 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-025** | `mux_2to1_8` | `[0..7]: a0..a7 (1b)`, `[8..15]: b0..b7 (1b)`, `[16]: sel (1b)` | `[0..7]: out0..out7 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-026** | `mux_4to1_1` | `[0..3]: a, b, c, d (1b)`, `[4]: sel0 (1b)`, `[5]: sel1 (1b)` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-027** | `mux_4to1_4` | `[0..3]: a0..a3 (1b)`, `[4..7]: b0..b3 (1b)`, `[8..11]: c0..c3 (1b)`, `[12..15]: d0..d3 (1b)`, `[16]: sel0 (1b)`, `[17]: sel1 (1b)` | `[0..3]: out0..out3 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-028** | `gate_and_4` | `[0..3]: in0..in3 (1b)` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-029** | `gate_and_8` | `[0..7]: in0..in7 (1b)` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-030** | `gate_nor_4` | `[0..3]: in0..in3 (1b)` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-031** | `gate_nor_8` | `[0..7]: in0..in7 (1b)` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-032** | `gate_xnor` | `[0]: a (1b)`, `[1]: b (1b)` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-033** | `arith_alu_8` | `[0..7]: a0..a7 (1b)`, `[8..15]: b0..b7 (1b)`, `[16..18]: op0..op2 (1b)` | `[0..7]: out0..out7 (1b)`, `[8]: zero (1b)`, `[9]: carry (1b)`, `[10]: neg (1b)`, `[11]: ovf (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-034** | `io_ascii_display` | `[0..7]: d0..d7 (1b)`, `[8]: clk (1b)`, `[9]: rst (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-035** | `mem_rw_64k` | `[0..15]: a0..a15 (1b)`, `[16..23]: din0..din7 (1b)`, `[24]: rw (1b)`, `[25]: clk (1b)` | `[0..7]: dout0..dout7 (1b)` | `{ "readOnly"?: boolean, "initialChunks"?: MemoryChunkDto[] }` | `x`, `y`, `rotation`, `label` |
+| **COMP-036** | `io_dot_matrix_16` | `[0..7]: a0..a7 (1b)`, `[8]: val (1b)`, `[9]: clk (1b)`, `[10]: rst (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label`, **`color`** |
 
-- **Observational Sink Rule (`COMP-010`, `COMP-019`–`021`, `REQ-COMP-002`)**: `io_led` (`1`-in/`0`-out) and `io_7seg`, `io_color_led`, and `io_scope_8` (`8`-in/`0`-out) **MUST** be accepted by `ValidatedNetlist` as valid observational sinks so every catalog `typeId` maps 1-to-1 across editor and simulator; they schedule zero downstream evaluation events, and all visual-only params (`color`, `activeLow`, `radix`, `signed`) **MUST** be stripped before netlist serialization (`ARCH-003`).
-- **Forward-Compatible Catalog Growth (`REQ-COMP-003`, `STYLE-RS-005`)**: Adding `COMP-022+` in future milestones adds a new `typeId` variant to `ComponentKind` (forcing exhaustive compile-time `match` updates in `sim-core` without `_ =>` wildcards) while keeping `schemaVersion: 1` wire structure (`inputs`, `outputs`, `params`) unchanged for all `COMP-001`–`COMP-021` circuits.
+- **Observational & VRAM-Backed Sink Rules (`COMP-010`, `COMP-019`–`021`, `COMP-034`, `COMP-036`, `REQ-COMP-002`)**: `io_led` (`1`-in/`0`-out) and `io_7seg`, `io_color_led`, and `io_scope_8` (`8`-in/`0`-out) **MUST** be accepted by `ValidatedNetlist` as passive observational sinks scheduling zero simulation evaluation events. `io_ascii_display` (`10`-in/`0`-out) and `io_dot_matrix_16` (`11`-in/`0`-out) are stateful clocked display sinks that execute inside `sim-core` (scheduling zero downstream node fanout) and stream their framebuffers to the Main Thread via SAB VRAM slots (`IPC-004`, §5.6). All visual-only params (`color`, `activeLow`, `radix`, `signed`) **MUST** be stripped before netlist serialization (`ARCH-003`).
+- **Forward-Compatible Catalog Growth (`REQ-COMP-003`, `STYLE-RS-005`)**: Adding `COMP-037+` in future milestones adds a new `typeId` variant to `ComponentKind` (forcing exhaustive compile-time `match` updates in `sim-core` without `_ =>` wildcards) while keeping `schemaVersion: 1` wire structure (`inputs`, `outputs`, `params`) unchanged for all existing circuits.
 
 #### Example Wire Payload (`FlattenedNetlist` JSON)
 ```json
@@ -355,7 +414,7 @@ export interface FlattenedNetlist {
 | `UnsupportedBitWidth { component_id: ComponentId, pin: PinIndex, found_bit_width: u32, found_nodes: usize }` | In v1, `bitWidth == 1` and `nodes.len() == 1` (`REQ-NET-003`). |
 | `NodeOutOfBounds { component_id: ComponentId, node_id: u32, node_count: u32 }` | Every referenced `NodeId < node_count`. |
 | `MultiDriverNode { node_id: NodeId, first_driver: ComponentId, second_driver: ComponentId }` | Defense-in-depth enforcement of `REQ-NET-002`: at most 1 output pin drives any `NodeId`. |
-| `InvalidParam { component_id: ComponentId, param: &'static str, reason: String }` | `defaultState` in `{0, 1}`; `halfPeriodTicks >= 1` (`HalfPeriodTicks(NonZeroU64)`); `io_input_8.params.value` (when present) integer in `0..=255` (`ByteValue(u8)`). |
+| `InvalidParam { component_id: ComponentId, param: &'static str, reason: String }` | `defaultState` in `{0, 1}`; `halfPeriodTicks >= 1` (`HalfPeriodTicks(NonZeroU64)`); `io_input_8.params.value` (when present) integer in `0..=255` (`ByteValue(u8)`); `mem_rw_64k.params.initialChunks` (when present) entries have `offset` in `0..=65535`, valid RFC 4648 base64 `dataB64` decoding to `1..=65536` bytes with `offset + len <= 65536`. |
 
 ### 3.4 Power-On Evaluation & Live Hot-Reload State Migration (`REQ-SIM-004`, `REQ-SIM-006`, `REQ-SIM-011`)
 
@@ -366,21 +425,22 @@ export interface FlattenedNetlist {
    - `io_button`: `current_output = High` if listed in `Reset.heldButtons`, else `Low` (`COMP-007`); writes `current_output` onto `out` node immediately at `Tick(0)`.
    - `io_clock`: `current_output = Low` (`0`), `ticks_until_next_edge = half_period.get()`; next toggle scheduled for `Tick(half_period)`.
    - `io_input_8`: `current_value = default_value` (`params.value ?? 0`), `has_been_actuated = false`; writes LSB-first bits `0..7` of `default_value` onto `out0..out7` immediately at `Tick(0)`.
-3. **Tick `0 → 1` Unit Settling (`COMP-001`–`006`, `COMP-011`–`017`, `REQ-SIM-004`)**:
-   - All combinational gates (`COMP-001`–`006`), `arith_adder_8` (`COMP-017`), flip-flops (`COMP-011`–`014`: `stored_q = Low`, `prev_clk = Low`, `out_q_current = Low`, `out_q_bar_current = Low`), `seq_latch_8` (`stored_value = 0x00`, `out_current = 0x00`), and `seq_counter_8` (`count = 0x00`, `prev_clk = Low`, `out_current = 0x00`) start with output nodes at `Low` (`0`) at `Tick(0)`.
+3. **Tick `0 → 1` Unit Settling (`COMP-001`–`006`, `COMP-011`–`017`, `COMP-022`–`036`, `REQ-SIM-004`)**:
+   - All combinational units (`COMP-001`–`006`, `COMP-017`, `COMP-023`–`033`), flip-flops (`COMP-011`–`014`: `stored_q = Low`, `prev_clk = Low`, `out_q_current = Low`, `out_q_bar_current = Low`), `seq_latch_8` (`stored_value = 0x00`, `out_current = 0x00`), `seq_counter_8` (`count = 0x00`, `prev_clk = Low`, `out_current = 0x00`), `seq_roll_latch_8` (`stored_value = 0x00`, `stored_cout = Low`, `prev_clk = Low`, `out_current = 0x00`, `out_cout_current = Low`), and `mem_rw_64k` (`mem` initialized from `initialChunks` or `0x00`, `dout_current = 0x00`, `prev_clk = Low`) start with output nodes at `Low` (`0`) at `Tick(0)`.
+   - Peripheral displays initialize `io_ascii_display` (`[0x20; 25]`, `prev_clk = Low`) and `io_dot_matrix_16` (`[0x00; 256]`, `prev_clk = Low`) and mark their VRAM slices dirty so initial blank frames publish to SAB.
    - Every combinational and sequential evaluation unit is inspected against `Tick(0)` node states:
-     - Inverting gates (`gate_not`, `gate_nand`, `gate_nor` with `0` inputs) or combinational units (`gate_and`/`gate_or`/`gate_xor`/`arith_adder_8`) driven by active `Tick(0)` primary sources (`io_switch`/`io_input_8`) schedule transitions for **`Tick(1)`**.
+     - Inverting gates (`gate_not`, `gate_nand`, `gate_nor`, `gate_nor_4`, `gate_nor_8`, `gate_xnor` with `0` inputs -> `1`) or combinational units (`gate_and`/`gate_and_4`/`gate_and_8`/`gate_or`/`gate_xor`/`mux_*`/`arith_adder_8`/`arith_alu_8`) driven by active `Tick(0)` primary sources (`io_switch`/`io_input_8`, or `arith_alu_8` `NEG` with `A=0 -> Z=1`, `XNOR` with `0==0 -> 1`) schedule transitions for **`Tick(1)`**.
      - Flip-flops (`ff_d`, `ff_sr`, `ff_jk`, `ff_t`) always schedule for `Tick(1)` so `q_bar` settles `0 → 1` (`Q = 0, Q_bar = 1`) when no `clk` rising edge occurred at `Tick(0)` (and capture any `Tick(0)` `clk == 1` rising edge against `prev_clk == 0`).
-     - `seq_latch_8` schedules for `Tick(1)` if `en == High && d_byte != 0x00`; `seq_counter_8` schedules for `Tick(1)` if `clk == High && rst == Low` (`0 → 1` rising edge increments `count` to `1`).
+     - `seq_latch_8` schedules for `Tick(1)` if `en == High && d_byte != 0x00`; `seq_counter_8`, `seq_roll_latch_8`, `mem_rw_64k`, `io_ascii_display`, and `io_dot_matrix_16` schedule for `Tick(1)` if `clk == High && rst == Low` (capturing a `0 → 1` rising edge against `prev_clk == Low`).
 
 #### B. Live Hot-Reload (`mode: 'preserveState'`) (`REQ-SIM-011`, `REQ-EDIT-002`, `REQ-UI-003`)
 State migration is keyed **strictly by `(ComponentId, ComponentKindDiscriminant)`** (matching both `id` and `typeId`):
 1. **Type Replacement Reset**: If a component at `ComponentId` `X` had `typeId: 'io_switch'` and is replaced with `typeId: 'io_clock'` at the same `X`, the mismatching discriminant discards the old state and initializes `X` fresh. Removed `(ComponentId)` entries are dropped cleanly.
 2. **Stateful & SR-Latch-Safe Output Restoration (`REQ-SIM-006` + `REQ-SIM-011`)**:
-   - Cross-coupled `NAND`/`NOR` SR latches store memory in the driven outputs of primitive `gate_nand` (`COMP-003`) and `gate_nor` (`COMP-005`) gates; sequential components (`COMP-011`–`016`) and `arith_adder_8` (`COMP-017`) carry their last driven outputs and internal registers (`stored_q`, `prev_clk`, `stored_value`, `count`).
+   - Cross-coupled `NAND`/`NOR` SR latches store memory in the driven outputs of primitive `gate_nand` (`COMP-003`) and `gate_nor` (`COMP-005`) gates; sequential components (`COMP-011`–`016`, `COMP-022`), memories (`COMP-035`: preserving live `64 KiB` RAM array, `dout_current`, and `prev_clk`, while updating `readOnly` and `initialChunks` for subsequent `Reset`), VRAM displays (`COMP-034`, `COMP-036`: preserving buffer + `prev_clk` and marking VRAM dirty so any newly swapped arena receives the preserved display bytes), and combinational blocks (`COMP-017`, `COMP-023`–`033`) carry their last driven outputs and internal state.
    - Therefore, on `preserveState`, **every** surviving `(ComponentId, ComponentKind)` restores its internal state and writes its last driven outputs onto its new output `NodeId`(s) at `current_tick` (all newly undriven nodes default to `Low`).
    - Next, the engine evaluates every evaluation unit against the restored node states at `current_tick`:
-     - If `needs_tick_work(unit, node_states)` is `false` (all outputs already match and, for edge-triggered `ff_*` / `seq_counter_8`, `curr_clk == prev_clk`), **zero events are scheduled** and latch/flip-flop/counter states hold without glitching or oscillating.
+     - If `needs_tick_work(unit, node_states)` is `false` (all outputs already match and, for edge-triggered `ff_*` / `seq_counter_8` / `seq_roll_latch_8` / `mem_rw_64k` / `io_ascii_display` / `io_dot_matrix_16`, `curr_clk == prev_clk`), **zero events are scheduled** and latch/flip-flop/counter/memory/display states hold without glitching or oscillating.
      - If `needs_tick_work(unit, node_states)` is `true` (an output would change or `curr_clk != prev_clk`), the unit is scheduled into `current_queue` for **`current_tick + 1`**.
 3. **`io_switch.defaultState` Live Inspector Edit Rule (`REQ-UI-003`, `COMP-008`)**:
    - On `preserveState` for a matching `(ComponentId, IoSwitch)`:
@@ -507,6 +567,26 @@ export type MainToWorkerMessage =
       readonly requestId: number;
       /** Strictly finite number `> 0` (e.g. `0.5`, `1`, `60`, `1_000_000`, `25_000_000`). */
       readonly targetHz: number;
+    }
+  | {
+      readonly type: 'ReadMemory';
+      readonly requestId: number;
+      /** Active `mem_rw_64k` (`COMP-035`) `ComponentId`. */
+      readonly componentId: ComponentId;
+      /** Byte start address (`0 .. 65535`). */
+      readonly offset: number;
+      /** Byte length (`1 .. 65536`, `offset + length <= 65536`). */
+      readonly length: number;
+    }
+  | {
+      readonly type: 'WriteMemory';
+      readonly requestId: number;
+      /** Active `mem_rw_64k` (`COMP-035`) `ComponentId`. */
+      readonly componentId: ComponentId;
+      /** Byte start address (`0 .. 65535`). */
+      readonly offset: number;
+      /** Raw bytes to write (`1 .. 65536`, `offset + data.byteLength <= 65536`). */
+      readonly data: Uint8Array;
     };
 
 /** Simulation Worker -> Main Thread messages (`web/src/worker/protocol.ts`). */
@@ -525,6 +605,16 @@ export type WorkerToMainMessage =
       readonly netlistGeneration: number;
       readonly ticksAdvanced?: bigint;
       readonly stepOutcome?: StepOutcome;
+    }
+  | {
+      readonly type: 'MemoryData';
+      readonly requestId: number;
+      readonly componentId: ComponentId;
+      readonly offset: number;
+      readonly data: Uint8Array;
+      readonly tick: bigint;
+      readonly arenaGeneration: number;
+      readonly netlistGeneration: number;
     }
   | {
       readonly type: 'CommandError';
@@ -547,7 +637,7 @@ export type WorkerToMainMessage =
    - Drains SPSC ring on the pre-command SAB up to `ringWriteIdxAtSend` (if a `Running` tick slice already drained past `ringWriteIdxAtSend`, signed wrap-safe `fenceDelta <= 0` makes this a safe no-op; see §6.2).
    - If `nextArena` is provided, **unconditionally completes the arena cutover to `nextArena.sab`** (validating `nextArena.sab` header first) even if `netlistJson` subsequently fails validation.
    - Parses and validates `netlistJson`:
-     - **On success**: Verifies `validated.node_count <= activeSab.maxNodes` (and VRAM fits); applies `coldReset` (honoring `heldButtons` reconciled against `physicalButtonState` just like `Reset`) or `preserveState`; drains any unread post-`ringWriteIdxAtSend` pokes on the active SAB; immediately flushes `node_states`, VRAM, and telemetry (`APPLIED_NETLIST_GEN = netlistGeneration`, `ACTIVE_NODE_COUNT = nodeCount`) to the active SAB; replies `CommandAck`.
+     - **On success**: Verifies `validated.node_count <= activeSab.maxNodes`, `requiredVramEntries <= activeSab.vramDirMaxEntries`, and `requiredVramPoolBytes <= activeSab.vramPoolByteLength`; applies `coldReset` (honoring `heldButtons` reconciled against `physicalButtonState` just like `Reset`) or `preserveState`; populates the active SAB's `VRAM_DIR` descriptors (§5.6); drains any unread post-`ringWriteIdxAtSend` pokes on the active SAB; immediately flushes `node_states`, VRAM, and telemetry (`APPLIED_NETLIST_GEN = netlistGeneration`, `ACTIVE_NODE_COUNT = nodeCount`, `ACTIVE_VRAM_COUNT`) to the active SAB; replies `CommandAck`.
      - **On validation/parse failure**: Keeps the previously loaded valid netlist and simulation state intact (does **not** crash or clear running state unless no prior netlist existed), syncs current state into active SAB (including if `nextArena` was just swapped in), and replies `CommandError` (`code: 'NETLIST_JSON_SYNTAX_ERROR' | 'NETLIST_VALIDATION_ERROR'`) with `arenaGeneration` set to the active SAB generation.
 3. **`Run` & `Pause`**:
    - `Run`: Sets `SIM_STATUS = Running` (`2`), starts the continuous tick-batch scheduler at `targetHz`, flushes telemetry, replies `CommandAck`.
@@ -569,10 +659,16 @@ export type WorkerToMainMessage =
    - Immediately drains any remaining unread SPSC ring entries (`drainUpTo()`), flushes SAB, and replies `CommandAck`.
 7. **`SetTargetHz`**:
    - Validates `Number.isFinite(targetHz) && targetHz > 0` (else returns `CommandError { code: 'INVALID_COMMAND_ARGS' }`). Updates target tick rate (`TARGET_MILLIHZ = BigInt(Math.max(1, Math.round(targetHz * 1000)))`), adjusts scheduler pacing immediately if `Running`, and replies `CommandAck`.
+8. **`ReadMemory` (On-Demand Memory Detail Modal RPC, `COMP-035`)**:
+   - Validates `componentId` belongs to an active `mem_rw_64k` (`COMP-035`) component, `Number.isInteger(offset)` in `0..65535`, `Number.isInteger(length)` in `1..65536`, and `offset + length <= 65536` (else returns `CommandError { code: 'INVALID_COMMAND_ARGS' }`).
+   - Copies `[offset .. offset + length)` from the component's live 64 KiB buffer in `sim-core` (or `MockSimEngine`) without modifying `current_tick` or `node_states`, and replies `MemoryData`.
+9. **`WriteMemory` (On-Demand Memory Detail Modal Edit RPC, `COMP-035`)**:
+   - Validates `componentId` belongs to an active `mem_rw_64k` (`COMP-035`) component, `data instanceof Uint8Array`, `Number.isInteger(offset)` in `0..65535`, `data.byteLength >= 1`, and `offset + data.byteLength <= 65536` (else returns `CommandError { code: 'INVALID_COMMAND_ARGS' }`).
+   - Overwrites `[offset .. offset + data.byteLength)` in the component's live 64 KiB buffer immediately (allowed regardless of `readOnly` so the user can edit ROM/RAM live in the modal without altering `current_tick`), and replies `CommandAck`.
 
 ### 4.3 Race-Free SAB Reallocation & Producer/Reader Cutover Sequence (`IPC-005`, `IPC-006`)
 
-To guarantee that **zero `io_button` release pokes are lost** and **zero out-of-bounds/torn `node_states` reads occur** when `nodeCount > maxNodes` (or peripheral VRAM grows), the Main Thread decouples `ArenaProducer` cutover from `ArenaReader` cutover:
+To guarantee that **zero `io_button` release pokes are lost** and **zero out-of-bounds/torn `node_states` or VRAM reads occur** when `nodeCount > maxNodes` or peripheral VRAM capacity (`requiredVramEntries > vramDirMaxEntries || requiredVramBytes > vramPoolByteLength`) grows, the Main Thread decouples `ArenaProducer` cutover from `ArenaReader` cutover:
 
 ```mermaid
 sequenceDiagram
@@ -684,7 +780,18 @@ Written exclusively by the Worker via `Atomics.store`; read at 60fps by Main Thr
 - PixiJS reads `node_states[nodeId]` at 60fps with zero copying and zero allocations to update cached display-object `.tint` / `.alpha` (`ARCH-005`, `REQ-REND-001`, `REQ-REND-002`).
 
 ### 5.6 Section 3: Extensible Peripheral VRAM Descriptor Table & Pixel Pool (`IPC-004`, `REQ-REND-004`)
-Starts at `VRAM_DIR_OFFSET = alignUp64(NODE_STATES_OFFSET + MAX_NODES)`. Contains `VRAM_DIR_MAX_ENTRIES` (default `16`) fixed **32-byte descriptors** (`8`-byte aligned), followed at `VRAM_POOL_OFFSET = alignUp64(VRAM_DIR_OFFSET + VRAM_DIR_MAX_ENTRIES * 32)` by the contiguous pixel byte pool. Each individual peripheral buffer allocated inside the pool **MUST** have `byteOffset = alignUp64(poolCursor)`.
+Starts at `VRAM_DIR_OFFSET = alignUp64(NODE_STATES_OFFSET + MAX_NODES)`. Contains `VRAM_DIR_MAX_ENTRIES` (`>= DEFAULT_VRAM_DIR_ENTRIES = 16`, grown dynamically when a netlist contains `> 16` VRAM-backed peripherals) fixed **32-byte descriptors** (`8`-byte aligned), followed at `VRAM_POOL_OFFSET = alignUp64(VRAM_DIR_OFFSET + VRAM_DIR_MAX_ENTRIES * 32)` by the contiguous pixel byte pool. Each individual peripheral buffer allocated inside the pool **MUST** have `byteOffset = alignUp64(poolCursor)`.
+
+#### Deterministic Netlist-Order VRAM Peripheral Allocation (`COMP-034`, `COMP-036`)
+Scanning `FlattenedNetlist.components` in order, each VRAM-backed peripheral is assigned sequential slot `slot = 0 .. ACTIVE_VRAM_COUNT - 1` (`0` when none are present):
+
+| Spec ID | `typeId` | `WIDTH` | `HEIGHT` | `PIXEL_FORMAT` | `STRIDE_BYTES` | `BYTE_LENGTH` | Pool Stride (`alignUp64`) | Payload Semantics |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **COMP-034** | `io_ascii_display` | `25` | `1` | `1` (`R8_UNORM`) | `25` | `25` | `64` B | 25 ASCII bytes (`0x20..0x7E`; initial/cleared = `0x20` space). |
+| **COMP-036** | `io_dot_matrix_16` | `16` | `16` | `1` (`R8_UNORM`) | `16` | `256` | `256` B | Row-major `row * 16 + col` (`0x00` = Off, `0xFF` = Lit). |
+
+- On `LoadNetlist` (and `InitArena` when a netlist is active), the Worker writes all `ACTIVE_VRAM_COUNT` 32-byte descriptors into `VRAM_DIR` (zeroing `COMPONENT_ID = 0n` on unused slots `[ACTIVE_VRAM_COUNT .. VRAM_DIR_MAX_ENTRIES)`) and constructs per-slot `sabVramSlices[slot] = new Uint8Array(sab, BYTE_OFFSET, BYTE_LENGTH)`.
+- On the Main Thread, `SimulationClient.loadNetlist()` computes `requiredVramEntries` and `requiredVramPoolBytes` from `netlist` using the exact same `alignUp64` cursor formula and reallocates `nextArena` (§4.3) whenever `requiredVramEntries > currentVramDirMaxEntries || requiredVramPoolBytes > currentVramPoolByteLength`.
 
 #### 32-Byte VRAM Descriptor Layout (`entryBase = VRAM_DIR_OFFSET + i * 32`)
 
@@ -895,13 +1002,27 @@ impl WasmSimEngine {
         self.staging_nodes.as_ptr()
     }
 
-    /// Peripheral VRAM staging getters (`IPC-004`; returns `0` / `false` / dangling ptr in v1, matching §5.6 slots).
+    /// Peripheral VRAM staging getters (`IPC-004`, matching §5.6 descriptors & slots).
     #[must_use]
     pub fn vram_region_count(&self) -> u32 { /* ... */ }
+    #[must_use]
+    pub fn vram_component_id(&self, slot: u32) -> f64 { /* safe-integer ComponentId or 0.0 */ }
+    #[must_use]
+    pub fn vram_width(&self, slot: u32) -> u16 { /* ... */ }
+    #[must_use]
+    pub fn vram_height(&self, slot: u32) -> u16 { /* ... */ }
+    #[must_use]
+    pub fn vram_pixel_format(&self, slot: u32) -> u16 { /* 1 = R8_UNORM, 2 = RGBA8_UNORM */ }
+    #[must_use]
+    pub fn vram_stride_bytes(&self, slot: u32) -> u16 { /* ... */ }
     pub fn take_vram_dirty_flag(&mut self, slot: u32) -> bool { /* ... */ }
     #[must_use]
     pub fn vram_slice_len(&self, slot: u32) -> u32 { /* ... */ }
     pub fn sync_vram_slice_ptr(&mut self, slot: u32) -> *const u8 { /* ... */ }
+
+    /// On-demand 64 KiB memory inspection & edit RPCs (`COMP-035`; returns `""` or JSON error).
+    pub fn copy_memory_slice(&self, component_id: u64, offset: u32, out: &mut [u8]) -> String { /* ... */ }
+    pub fn write_memory_slice(&mut self, component_id: u64, offset: u32, data: &[u8]) -> String { /* ... */ }
 }
 ```
 
@@ -914,7 +1035,12 @@ import initSimWasm, { WasmSimEngine, type InitOutput } from '../wasm-pkg/sim_was
 const wasmInit: InitOutput = await initSimWasm();
 const engine = new WasmSimEngine();
 
-function publishWasmSnapshotToSab(sabNodeStates: Uint8Array, sabVramSlices: readonly Uint8Array[]): void {
+function publishWasmSnapshotToSab(
+  sabNodeStates: Uint8Array,
+  sabVramSlices: readonly Uint8Array[],
+  u32: Uint32Array,
+  vramDirOffset: number,
+): void {
   const count = engine.node_count();
   if (count > 0) {
     const ptr = engine.sync_node_states_ptr();
@@ -930,7 +1056,9 @@ function publishWasmSnapshotToSab(sabNodeStates: Uint8Array, sabVramSlices: read
       const vramPtr = engine.sync_vram_slice_ptr(slot);
       const transientVram = new Uint8Array(wasmInit.memory.buffer, vramPtr, len);
       dstSlice.subarray(0, len).set(transientVram);
-      // Then Atomics.store incremented DIRTY_GENERATION for `slot` per Section 5.7
+      // Publish DIRTY_GENERATION strictly AFTER copying pixel bytes (§5.7)
+      const dirtyGenWord = ((vramDirOffset + slot * 32) >>> 2) + 6;
+      Atomics.store(u32, dirtyGenWord, ((Atomics.load(u32, dirtyGenWord) + 1) >>> 0));
     }
   }
   // Follow Section 5.7 release sequence: VRAM dirtyGen -> telemetry -> FRAME_PUBLISH_SEQ
@@ -1037,6 +1165,21 @@ To enable Phase 2 (Svelte UI) and Phase 3 (PixiJS schematic editor & netlist com
 | **COMP-019** | `io_7seg` (7-Segment Display) | §3.1, §3.2 (8-in/0-out sink parity; `color`, `activeLow` stripped per `ARCH-003`) |
 | **COMP-020** | `io_color_led` (8-Bit Color LED) | §3.1, §3.2 (8-in/0-out RGB332 sink parity) |
 | **COMP-021** | `io_scope_8` (8-Bit Scope) | §3.1, §3.2 (8-in/0-out sink parity; `radix`, `signed` stripped per `ARCH-003`) |
+| **COMP-022** | `seq_roll_latch_8` (Rolling 8-Bit Latch) | §3.1, §3.2, §3.4.A–B, §4.2 (`curr_clk != prev_clk` idle-jump guard) |
+| **COMP-023** | `mux_2to1_1` (2:1 MUX 1-Bit) | §3.1, §3.2, §3.4.A–B |
+| **COMP-024** | `mux_2to1_4` (2:1 MUX 4-Bit) | §3.1, §3.2, §3.4.A–B |
+| **COMP-025** | `mux_2to1_8` (2:1 MUX 8-Bit) | §3.1, §3.2, §3.4.A–B |
+| **COMP-026** | `mux_4to1_1` (4:1 MUX 1-Bit) | §3.1, §3.2, §3.4.A–B |
+| **COMP-027** | `mux_4to1_4` (4:1 MUX 4-Bit) | §3.1, §3.2, §3.4.A–B |
+| **COMP-028** | `gate_and_4` (4-Input AND Gate) | §3.1, §3.2, §3.4 |
+| **COMP-029** | `gate_and_8` (8-Input AND Gate) | §3.1, §3.2, §3.4 |
+| **COMP-030** | `gate_nor_4` (4-Input NOR Gate) | §3.1, §3.2, §3.4.A–B (`tick 0 -> 1` inversion) |
+| **COMP-031** | `gate_nor_8` (8-Input NOR Gate) | §3.1, §3.2, §3.4.A–B (`tick 0 -> 1` inversion) |
+| **COMP-032** | `gate_xnor` (XNOR Gate) | §3.1, §3.2, §3.4.A–B (`tick 0 -> 1` `0 == 0 -> 1`) |
+| **COMP-033** | `arith_alu_8` (8-Bit ALU) | §3.1, §3.2, §3.4.A–B (12-output combinatorial unit) |
+| **COMP-034** | `io_ascii_display` (ASCII Rolling Display) | §3.1, §3.2, §3.4.A–B, §5.6 (`25×1` `R8_UNORM` VRAM), §7.1–7.2 |
+| **COMP-035** | `mem_rw_64k` (64 KiB R/W Memory) | §3.1 (`MemRw64kParams`), §3.2–3.4, §4.1–4.2 (`ReadMemory`/`WriteMemory`), §7.1 |
+| **COMP-036** | `io_dot_matrix_16` (16×16 Dot Matrix) | §3.1, §3.2 (`color` stripped per `ARCH-003`), §3.4.A–B, §5.6 (`16×16` `R8_UNORM` VRAM), §7.1–7.2 |
 | **STYLE-RS-001** | Zero Runtime Dependencies in `sim-core` | §1.2, §7.1 |
 | **STYLE-RS-002** | Minimal FFI Dependencies in `sim-wasm` | §1.2, §7.1 |
 | **STYLE-RS-003** | Ubiquitous Semantic Newtypes | §2.1, §2.4, §7.1 |

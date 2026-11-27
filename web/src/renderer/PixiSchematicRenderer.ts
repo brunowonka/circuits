@@ -15,8 +15,13 @@ import type {
   WireSegment,
 } from '../core';
 import { createEmptySchematic } from '../core';
-import { SchematicScene } from './SchematicScene';
-import { type RendererAssets, createRendererAssets, destroyRendererAssets } from './assets';
+import { type ReadVramRegionFn, SchematicScene, type VramRegionSnapshot } from './SchematicScene';
+import {
+  type RendererAssets,
+  clearRendererAssetListeners,
+  createRendererAssets,
+  destroyRendererAssets,
+} from './assets';
 import {
   type CameraState,
   EMPTY_FIT_CAMERA,
@@ -35,6 +40,8 @@ import {
   createCanvasInteractionController,
 } from './interaction';
 import { RENDERER_COLORS } from './theme';
+
+export type { ReadVramRegionFn, VramRegionSnapshot };
 
 export type RendererLifecycle = 'idle' | 'initializing' | 'ready' | 'destroyed';
 
@@ -57,6 +64,7 @@ export interface SchematicRendererState {
   readonly heldButtons: ReadonlySet<ComponentId>;
   readonly getPendingSwitchLevel: (componentId: ComponentId) => LogicLevel | undefined;
   readonly getPendingByteInput?: (componentId: ComponentId) => number | undefined;
+  readonly readVramRegion?: ReadVramRegionFn;
   readonly toolMode: RendererToolMode;
   readonly armedTypeId: ComponentTypeId | null;
   readonly ghostRotation: RotationDeg;
@@ -68,7 +76,12 @@ export interface SchematicRendererState {
 
 export type LiveSignalSnapshot = Pick<
   SchematicRendererState,
-  'nodeStates' | 'activeNodeCount' | 'heldButtons' | 'getPendingSwitchLevel' | 'getPendingByteInput'
+  | 'nodeStates'
+  | 'activeNodeCount'
+  | 'heldButtons'
+  | 'getPendingSwitchLevel'
+  | 'getPendingByteInput'
+  | 'readVramRegion'
 >;
 
 export interface SchematicRendererCallbacks {
@@ -101,6 +114,8 @@ export interface SchematicRendererCallbacks {
     width: number,
     height: number,
   ) => void;
+  /** Invoked when the user double-clicks a `mem_rw_64k` component body in Select mode. */
+  readonly onOpenMemoryDetail?: (componentId: ComponentId) => void;
 }
 
 export interface PixiApplicationLike {
@@ -280,6 +295,7 @@ export class PixiSchematicRenderer {
       ...(snapshot.getPendingByteInput !== undefined
         ? { getPendingByteInput: snapshot.getPendingByteInput }
         : {}),
+      ...(snapshot.readVramRegion !== undefined ? { readVramRegion: snapshot.readVramRegion } : {}),
     };
     this.liveSignalsUpdatedDuringInit = false;
 
@@ -318,6 +334,7 @@ export class PixiSchematicRenderer {
         snapshot.heldButtons,
         snapshot.getPendingSwitchLevel,
         snapshot.getPendingByteInput,
+        snapshot.readVramRegion,
       );
       this.updateCanvasCursor();
       this.app.render();
@@ -341,6 +358,7 @@ export class PixiSchematicRenderer {
       snapshot.heldButtons,
       snapshot.getPendingSwitchLevel,
       snapshot.getPendingByteInput,
+      snapshot.readVramRegion,
     );
     this.app.render();
   }
@@ -443,6 +461,9 @@ export class PixiSchematicRenderer {
     this.dispatchEffects(effects);
     this.callbacks.onReleaseAllButtons();
 
+    if (this.assets !== null) {
+      clearRendererAssetListeners(this.assets);
+    }
     if (this.scene !== null) {
       this.scene.destroy();
       this.scene = null;
@@ -490,6 +511,7 @@ export class PixiSchematicRenderer {
         live.heldButtons,
         live.getPendingSwitchLevel,
         live.getPendingByteInput,
+        live.readVramRegion,
       );
     }
     this.app.render();
@@ -559,6 +581,9 @@ export class PixiSchematicRenderer {
             eff.height,
           );
           break;
+        case 'open-memory-detail':
+          this.callbacks.onOpenMemoryDetail?.(eff.componentId);
+          break;
       }
     }
   }
@@ -579,6 +604,7 @@ export class PixiSchematicRenderer {
         live.heldButtons,
         live.getPendingSwitchLevel,
         live.getPendingByteInput,
+        live.readVramRegion,
       );
     }
     this.updateCanvasCursor();
@@ -611,7 +637,10 @@ export class PixiSchematicRenderer {
       };
     };
 
+    let openedMemoryInPointerUp = false;
+
     const onPointerDown = (ev: PointerEvent): void => {
+      openedMemoryInPointerUp = false;
       if (typeof canvas.setPointerCapture === 'function') {
         try {
           canvas.setPointerCapture(ev.pointerId);
@@ -641,6 +670,26 @@ export class PixiSchematicRenderer {
       }
       const input = toPointerInput(ev);
       const effects = this.interaction.handlePointerUp(input, false);
+      openedMemoryInPointerUp = effects.some((eff) => eff.type === 'open-memory-detail');
+      this.applyInteractionPass(effects);
+    };
+
+    const onDoubleClick = (ev: MouseEvent): void => {
+      if (openedMemoryInPointerUp) {
+        openedMemoryInPointerUp = false;
+        return;
+      }
+      const local = this.clientToLocal(ev.clientX, ev.clientY);
+      const effects = this.interaction.handleDoubleClick({
+        pointerId: 0,
+        button: ev.button,
+        screenX: local.x,
+        screenY: local.y,
+        shiftKey: ev.shiftKey,
+        ctrlKey: ev.ctrlKey,
+        metaKey: ev.metaKey,
+        detail: ev.detail,
+      });
       this.applyInteractionPass(effects);
     };
 
@@ -709,6 +758,7 @@ export class PixiSchematicRenderer {
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('dblclick', onDoubleClick);
     canvas.addEventListener('pointercancel', onPointerCancel);
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -725,6 +775,7 @@ export class PixiSchematicRenderer {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('dblclick', onDoubleClick);
       canvas.removeEventListener('pointercancel', onPointerCancel);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);

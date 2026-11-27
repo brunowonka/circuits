@@ -30,6 +30,7 @@ import type {
   UIPreferences,
 } from '../../storage';
 import type {
+  MemoryReadResult,
   SimStatus,
   SimulationBackend,
   SimulationBridgeError,
@@ -37,6 +38,7 @@ import type {
   SimulationClientMode,
   StepClockEdgeResult,
   TelemetrySnapshot,
+  VramRegionReadResult,
 } from '../../worker';
 import {
   type ExportDownloadPayload,
@@ -225,6 +227,14 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       void revision;
       return logic.activeModal;
     },
+    get activeMemoryComponentId(): ComponentId | null {
+      void revision;
+      return logic.activeMemoryComponentId;
+    },
+    get sessionEpoch(): number {
+      void revision;
+      return logic.sessionEpoch;
+    },
     get projectManagerTab(): ProjectManagerTab {
       void revision;
       return logic.projectManagerTab;
@@ -367,6 +377,20 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     },
     isButtonHeld(componentId: ComponentId): boolean {
       return logic.isButtonHeld(componentId);
+    },
+    readVramRegion(componentId: ComponentId, out?: Uint8Array): VramRegionReadResult | null {
+      void revision;
+      return logic.readVramRegion(componentId, out);
+    },
+    readMemory(
+      componentId: ComponentId,
+      offset?: number,
+      length?: number,
+    ): Promise<MemoryReadResult> {
+      return logic.readMemory(componentId, offset, length);
+    },
+    writeMemory(componentId: ComponentId, offset: number, data: Uint8Array): Promise<void> {
+      return logic.writeMemory(componentId, offset, data);
     },
     registerFrameHook(callback: () => void): () => void {
       return logic.registerFrameHook(callback);
@@ -546,6 +570,9 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     },
     openPackageIcModal(): void {
       logic.openPackageIcModal();
+    },
+    openMemoryDetail(componentId: ComponentId): void {
+      logic.openMemoryDetail(componentId);
     },
     closeModal(): void {
       logic.closeModal();

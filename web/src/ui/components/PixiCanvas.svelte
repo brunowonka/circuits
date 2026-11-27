@@ -70,6 +70,7 @@ function buildRendererState(): SchematicRendererState {
     heldButtons: workspace.heldButtons,
     getPendingSwitchLevel: workspace.getPendingSwitchLevel,
     getPendingByteInput: workspace.getPendingByteInput,
+    readVramRegion: (id, out) => workspace.readVramRegion(id, out),
     toolMode: workspace.effectiveToolMode,
     armedTypeId: workspace.armedComponentTypeId,
     ghostRotation: workspace.ghostRotation,
@@ -112,6 +113,10 @@ onMount(() => {
         y,
         params: { width, height },
       });
+    },
+    onOpenMemoryDetail: (componentId) => {
+      if (workspace.activePeekIc !== null) return;
+      workspace.openMemoryDetail(componentId);
     },
   });
   rendererRef = renderer;
@@ -220,6 +225,7 @@ onMount(() => {
       heldButtons: workspace.heldButtons,
       getPendingSwitchLevel: workspace.getPendingSwitchLevel,
       getPendingByteInput: workspace.getPendingByteInput,
+      readVramRegion: (id, out) => workspace.readVramRegion(id, out),
     });
   });
 

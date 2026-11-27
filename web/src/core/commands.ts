@@ -9,6 +9,8 @@ import {
   asGridX,
   asGridY,
 } from './ids';
+import { cloneMemoryChunks } from './memory';
+import type { MemoryChunkDto } from './netlist';
 import { type GridPoint, planWireSplitCommit } from './routing';
 import { computeRubberBandPlan } from './rubberband';
 import {
@@ -280,7 +282,7 @@ export function createDuplicateComponentsCommand(
         y: asGridY(comp.y + offsetY),
         rotation: isAnnotationTypeId(comp.typeId) ? 0 : comp.rotation,
         label: comp.label,
-        params: { ...comp.params },
+        params: mergeComponentParams({}, comp.params),
       });
     }
   }
@@ -407,6 +409,8 @@ export function mergeComponentParams(
     radix?: DisplayRadix;
     signed?: boolean;
     activeLow?: boolean;
+    readOnly?: boolean;
+    initialChunks?: readonly MemoryChunkDto[];
     width?: number;
     height?: number;
     lineStyle?: AnnotationLineStyle;
@@ -438,6 +442,16 @@ export function mergeComponentParams(
   const activeLow = Object.hasOwn(patch, 'activeLow') ? patch.activeLow : base.activeLow;
   if (activeLow !== undefined) merged.activeLow = activeLow;
 
+  const readOnly = Object.hasOwn(patch, 'readOnly') ? patch.readOnly : base.readOnly;
+  if (readOnly !== undefined) merged.readOnly = readOnly;
+
+  const initialChunks = Object.hasOwn(patch, 'initialChunks')
+    ? patch.initialChunks
+    : base.initialChunks;
+  if (initialChunks !== undefined && initialChunks.length > 0) {
+    merged.initialChunks = cloneMemoryChunks(initialChunks);
+  }
+
   const width = Object.hasOwn(patch, 'width') ? patch.width : base.width;
   if (width !== undefined) merged.width = width;
 
@@ -453,6 +467,12 @@ export function mergeComponentParams(
   return merged;
 }
 
+function cloneParamsPatch(params: ComponentParams): ComponentParams {
+  return params.initialChunks !== undefined
+    ? { ...params, initialChunks: cloneMemoryChunks(params.initialChunks) }
+    : { ...params };
+}
+
 export class UpdateComponentPropsCommand implements SchematicCommand {
   readonly name = 'UpdateComponentProps';
   private readonly componentId: ComponentId;
@@ -461,7 +481,8 @@ export class UpdateComponentPropsCommand implements SchematicCommand {
 
   constructor(componentId: ComponentId, patch: ComponentPropsPatch) {
     this.componentId = componentId;
-    this.patch = patch;
+    this.patch =
+      patch.params !== undefined ? { ...patch, params: cloneParamsPatch(patch.params) } : patch;
   }
 
   execute(project: ProjectDocument): ProjectDocument {
@@ -477,7 +498,7 @@ export class UpdateComponentPropsCommand implements SchematicCommand {
           y: comp.y,
           label: comp.label,
           rotation: comp.rotation,
-          params: { ...comp.params },
+          params: mergeComponentParams({}, comp.params),
         };
       }
       const nextX = this.patch.x !== undefined ? asGridX(this.patch.x) : comp.x;
@@ -531,7 +552,7 @@ export class UpdateComponentPropsCommand implements SchematicCommand {
                 y: prev.y,
                 label: prev.label,
                 rotation: prev.rotation,
-                params: { ...prev.params },
+                params: mergeComponentParams({}, prev.params),
               }
             : comp,
         ),

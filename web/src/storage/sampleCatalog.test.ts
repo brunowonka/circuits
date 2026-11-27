@@ -101,7 +101,7 @@ describe('resolvePublicAssetUrl', () => {
 });
 
 describe('parseSampleManifest', () => {
-  it('parses valid 4-sample and empty manifests while omitting undefined docPath keys', () => {
+  it('parses valid 6-sample and empty manifests while omitting undefined docPath keys', () => {
     const raw = JSON.stringify({
       schemaVersion: SAMPLE_MANIFEST_SCHEMA_VERSION,
       samples: [
@@ -130,12 +130,26 @@ describe('parseSampleManifest', () => {
           description: 'BCD to 7-segment decoder with >9 LED.',
           path: '/samples/7-segment-encoder.json',
         },
+        {
+          id: 'hello-world-memory-display',
+          title: 'Hello World ASCII Memory Loop',
+          description: 'ROM to 25-char ASCII display with 0xFF clear loop.',
+          path: '/samples/hello-world-memory-display.json',
+          docPath: 'docs/samples/hello-world-memory-display.md',
+        },
+        {
+          id: 'dot-matrix-switch-scanner',
+          title: '256-Switch 16×16 Dot Matrix Scanner',
+          description: '16x16 switch grid scanned into 16x16 dot matrix display.',
+          path: '/samples/dot-matrix-switch-scanner.json',
+          docPath: 'docs/samples/dot-matrix-switch-scanner.md',
+        },
       ],
     });
 
     const parsed: SampleManifestV1 = parseSampleManifest(raw);
     expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.samples).toHaveLength(4);
+    expect(parsed.samples).toHaveLength(6);
     expect(parsed.samples[0]).toEqual({
       id: '8-bit-adder-with-gates',
       title: '8-Bit Adder with Gates',

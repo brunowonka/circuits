@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ALU_OPCODE_TABLE,
   ANNOTATION_CATALOG,
   BUILTIN_CATALOG,
   LED_COLOR_TOKENS,
+  PALETTE_CATEGORY_ORDER,
   PORT_MARKER_CATALOG,
   buildCustomIcDescriptor,
   formatByteValue,
@@ -24,9 +26,21 @@ import {
   createEmptySchematic,
 } from './schematic';
 
-describe('core component catalog (COMP-001..COMP-021)', () => {
-  it('defines all 21 built-in components with exact footprints, pins, and actuators', () => {
-    expect(BUILTIN_CATALOG).toHaveLength(21);
+describe('core component catalog (COMP-001..COMP-036)', () => {
+  it('defines all 36 built-in components with exact footprints, pins, and actuators', () => {
+    expect(BUILTIN_CATALOG).toHaveLength(36);
+    expect(PALETTE_CATEGORY_ORDER).toEqual([
+      'Logic Gates',
+      'Multiplexers',
+      'Sequential',
+      'Memory',
+      'Arithmetic',
+      'Inputs & Sources',
+      'Indicators & Displays',
+      'Subcircuit Ports',
+      'Annotations',
+      'Custom ICs',
+    ]);
 
     const notGate = getComponentDescriptor('gate_not');
     expect(notGate).toMatchObject({
@@ -333,10 +347,10 @@ describe('core component catalog (COMP-001..COMP-021)', () => {
   });
 
   it('defines ANNOTATION_CATALOG (anno_box, anno_label) with default params/labels and zero pins', () => {
-    expect(BUILTIN_CATALOG).toHaveLength(21);
+    expect(BUILTIN_CATALOG).toHaveLength(36);
     expect(PORT_MARKER_CATALOG).toHaveLength(2);
     expect(ANNOTATION_CATALOG).toHaveLength(2);
-    expect(getAllCatalogDescriptors()).toHaveLength(25);
+    expect(getAllCatalogDescriptors()).toHaveLength(40);
 
     const boxDesc = getComponentDescriptor('anno_box');
     expect(boxDesc).toMatchObject({
@@ -405,5 +419,368 @@ describe('core component catalog (COMP-001..COMP-021)', () => {
     expect(searchCatalog('Box').map((d) => d.typeId)).toEqual(['anno_box']);
     expect(searchCatalog('Label').map((d) => d.typeId)).toEqual(['anno_label']);
     expect(searchCatalog('REQ-EDIT-009').map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
+  });
+
+  it('defines COMP-022..COMP-036 descriptors, exact pins/coords, ALU_OPCODE_TABLE, and rotated pin positions', () => {
+    // Wide gates & XNOR
+    const and4 = getComponentDescriptor('gate_and_4');
+    expect(and4).toMatchObject({
+      reqId: 'COMP-028',
+      category: 'Logic Gates',
+      gridWidth: 3,
+      gridHeight: 5,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(and4?.inputs.map((p) => [p.name, p.index, p.localX, p.localY])).toEqual([
+      ['in0', 0, 0, 1],
+      ['in1', 1, 0, 2],
+      ['in2', 2, 0, 3],
+      ['in3', 3, 0, 4],
+    ]);
+    expect(and4?.outputs).toEqual([
+      { name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 2 },
+    ]);
+
+    const and8 = getComponentDescriptor('gate_and_8');
+    expect(and8).toMatchObject({
+      reqId: 'COMP-029',
+      category: 'Logic Gates',
+      gridWidth: 3,
+      gridHeight: 9,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(and8?.inputs).toHaveLength(8);
+    expect(and8?.inputs[0]).toMatchObject({ name: 'in0', index: 0, localX: 0, localY: 1 });
+    expect(and8?.inputs[7]).toMatchObject({ name: 'in7', index: 7, localX: 0, localY: 8 });
+    expect(and8?.outputs).toEqual([
+      { name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 4 },
+    ]);
+
+    const nor4 = getComponentDescriptor('gate_nor_4');
+    expect(nor4).toMatchObject({
+      reqId: 'COMP-030',
+      category: 'Logic Gates',
+      gridWidth: 3,
+      gridHeight: 5,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(nor4?.inputs.map((p) => p.name)).toEqual(['in0', 'in1', 'in2', 'in3']);
+    expect(nor4?.outputs[0]).toMatchObject({ name: 'out', localX: 3, localY: 2 });
+
+    const nor8 = getComponentDescriptor('gate_nor_8');
+    expect(nor8).toMatchObject({
+      reqId: 'COMP-031',
+      category: 'Logic Gates',
+      gridWidth: 3,
+      gridHeight: 9,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(nor8?.inputs).toHaveLength(8);
+    expect(nor8?.outputs[0]).toMatchObject({ name: 'out', localX: 3, localY: 4 });
+
+    const xnor = getComponentDescriptor('gate_xnor');
+    expect(xnor).toMatchObject({
+      reqId: 'COMP-032',
+      category: 'Logic Gates',
+      gridWidth: 3,
+      gridHeight: 2,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(xnor?.inputs.map((p) => [p.name, p.localX, p.localY])).toEqual([
+      ['a', 0, 0],
+      ['b', 0, 2],
+    ]);
+    expect(xnor?.outputs.map((p) => [p.name, p.localX, p.localY])).toEqual([['out', 3, 1]]);
+
+    // Multiplexers (COMP-023..COMP-027)
+    const mux2_1 = getComponentDescriptor('mux_2to1_1');
+    expect(mux2_1).toMatchObject({
+      reqId: 'COMP-023',
+      category: 'Multiplexers',
+      gridWidth: 3,
+      gridHeight: 5,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(mux2_1?.inputs.map((p) => [p.name, p.index, p.localX, p.localY])).toEqual([
+      ['a', 0, 0, 1],
+      ['b', 1, 0, 2],
+      ['sel', 2, 0, 4],
+    ]);
+    expect(mux2_1?.outputs.map((p) => [p.name, p.index, p.localX, p.localY])).toEqual([
+      ['out', 0, 3, 2],
+    ]);
+
+    const mux2_4 = getComponentDescriptor('mux_2to1_4');
+    expect(mux2_4).toMatchObject({
+      reqId: 'COMP-024',
+      category: 'Multiplexers',
+      gridWidth: 4,
+      gridHeight: 12,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(mux2_4?.inputs).toHaveLength(9);
+    expect(mux2_4?.inputs[0]).toMatchObject({ name: 'a0', index: 0, localX: 0, localY: 1 });
+    expect(mux2_4?.inputs[4]).toMatchObject({ name: 'b0', index: 4, localX: 0, localY: 6 });
+    expect(mux2_4?.inputs[8]).toMatchObject({ name: 'sel', index: 8, localX: 0, localY: 11 });
+    expect(mux2_4?.outputs.map((p) => [p.name, p.index, p.localX, p.localY])).toEqual([
+      ['out0', 0, 4, 4],
+      ['out1', 1, 4, 5],
+      ['out2', 2, 4, 6],
+      ['out3', 3, 4, 7],
+    ]);
+
+    const mux2_8 = getComponentDescriptor('mux_2to1_8');
+    expect(mux2_8).toMatchObject({
+      reqId: 'COMP-025',
+      category: 'Multiplexers',
+      gridWidth: 4,
+      gridHeight: 20,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(mux2_8?.inputs).toHaveLength(17);
+    expect(mux2_8?.inputs[0]).toMatchObject({ name: 'a0', index: 0, localX: 0, localY: 1 });
+    expect(mux2_8?.inputs[8]).toMatchObject({ name: 'b0', index: 8, localX: 0, localY: 10 });
+    expect(mux2_8?.inputs[16]).toMatchObject({ name: 'sel', index: 16, localX: 0, localY: 19 });
+    expect(mux2_8?.outputs).toHaveLength(8);
+    expect(mux2_8?.outputs[0]).toMatchObject({ name: 'out0', index: 0, localX: 4, localY: 6 });
+    expect(mux2_8?.outputs[7]).toMatchObject({ name: 'out7', index: 7, localX: 4, localY: 13 });
+
+    const mux4_1 = getComponentDescriptor('mux_4to1_1');
+    expect(mux4_1).toMatchObject({
+      reqId: 'COMP-026',
+      category: 'Multiplexers',
+      gridWidth: 3,
+      gridHeight: 8,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(mux4_1?.inputs.map((p) => [p.name, p.index, p.localX, p.localY])).toEqual([
+      ['a', 0, 0, 1],
+      ['b', 1, 0, 2],
+      ['c', 2, 0, 3],
+      ['d', 3, 0, 4],
+      ['sel0', 4, 0, 6],
+      ['sel1', 5, 0, 7],
+    ]);
+    expect(mux4_1?.outputs).toEqual([
+      { name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 4 },
+    ]);
+
+    const mux4_4 = getComponentDescriptor('mux_4to1_4');
+    expect(mux4_4).toMatchObject({
+      reqId: 'COMP-027',
+      category: 'Multiplexers',
+      gridWidth: 4,
+      gridHeight: 23,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(mux4_4?.inputs).toHaveLength(18);
+    expect(mux4_4?.inputs[0]).toMatchObject({ name: 'a0', index: 0, localX: 0, localY: 1 });
+    expect(mux4_4?.inputs[4]).toMatchObject({ name: 'b0', index: 4, localX: 0, localY: 6 });
+    expect(mux4_4?.inputs[8]).toMatchObject({ name: 'c0', index: 8, localX: 0, localY: 11 });
+    expect(mux4_4?.inputs[12]).toMatchObject({ name: 'd0', index: 12, localX: 0, localY: 16 });
+    expect(mux4_4?.inputs[16]).toMatchObject({ name: 'sel0', index: 16, localX: 0, localY: 21 });
+    expect(mux4_4?.inputs[17]).toMatchObject({ name: 'sel1', index: 17, localX: 0, localY: 22 });
+    expect(mux4_4?.outputs[0]).toMatchObject({ name: 'out0', index: 0, localX: 4, localY: 9 });
+    expect(mux4_4?.outputs[3]).toMatchObject({ name: 'out3', index: 3, localX: 4, localY: 12 });
+
+    // Rolling 8-bit latch (COMP-022)
+    const rollLatch = getComponentDescriptor('seq_roll_latch_8');
+    expect(rollLatch).toMatchObject({
+      reqId: 'COMP-022',
+      category: 'Sequential',
+      gridWidth: 5,
+      gridHeight: 16,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(rollLatch?.inputs).toHaveLength(14);
+    expect(rollLatch?.inputs[0]).toMatchObject({ name: 'd0', index: 0, localX: 0, localY: 1 });
+    expect(rollLatch?.inputs.slice(8).map((p) => [p.name, p.index, p.localX, p.localY])).toEqual([
+      ['load', 8, 0, 10],
+      ['dir', 9, 0, 11],
+      ['cin', 10, 0, 12],
+      ['thru_c', 11, 0, 13],
+      ['clk', 12, 0, 14],
+      ['rst', 13, 0, 15],
+    ]);
+    expect(rollLatch?.outputs).toHaveLength(9);
+    expect(rollLatch?.outputs[0]).toMatchObject({ name: 'q0', index: 0, localX: 5, localY: 1 });
+    expect(rollLatch?.outputs[8]).toMatchObject({ name: 'cout', index: 8, localX: 5, localY: 10 });
+
+    // 8-bit ALU (COMP-033)
+    const alu = getComponentDescriptor('arith_alu_8');
+    expect(alu).toMatchObject({
+      reqId: 'COMP-033',
+      category: 'Arithmetic',
+      gridWidth: 6,
+      gridHeight: 22,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(alu?.inputs).toHaveLength(19);
+    expect(alu?.inputs[0]).toMatchObject({ name: 'a0', index: 0, localX: 0, localY: 1 });
+    expect(alu?.inputs[8]).toMatchObject({ name: 'b0', index: 8, localX: 0, localY: 10 });
+    expect(alu?.inputs.slice(16).map((p) => [p.name, p.index, p.localX, p.localY])).toEqual([
+      ['op0', 16, 0, 19],
+      ['op1', 17, 0, 20],
+      ['op2', 18, 0, 21],
+    ]);
+    expect(alu?.outputs).toHaveLength(12);
+    expect(alu?.outputs[0]).toMatchObject({ name: 'out0', index: 0, localX: 6, localY: 5 });
+    expect(alu?.outputs.slice(8).map((p) => [p.name, p.index, p.localX, p.localY])).toEqual([
+      ['zero', 8, 6, 14],
+      ['carry', 9, 6, 15],
+      ['neg', 10, 6, 16],
+      ['ovf', 11, 6, 17],
+    ]);
+    expect(ALU_OPCODE_TABLE.map((row) => [row.bits, row.mnemonic])).toEqual([
+      ['000', 'ADD'],
+      ['001', 'SUB'],
+      ['010', 'ROL'],
+      ['011', 'ROR'],
+      ['100', 'AND'],
+      ['101', 'OR'],
+      ['110', 'XOR'],
+      ['111', 'NEG'],
+    ]);
+    for (const row of ALU_OPCODE_TABLE) {
+      expect(alu?.description).toContain(row.bits);
+      expect(alu?.description).toContain(row.mnemonic);
+    }
+    expect(alu?.description).toContain('zero (Z)');
+    expect(alu?.description).toContain('neg (N)');
+
+    // Memory (COMP-035)
+    const mem = getComponentDescriptor('mem_rw_64k');
+    expect(mem).toMatchObject({
+      reqId: 'COMP-035',
+      category: 'Memory',
+      gridWidth: 7,
+      gridHeight: 30,
+      hasInnerActuator: false,
+      defaultParams: { readOnly: false },
+    });
+    expect(mem?.inputs).toHaveLength(26);
+    expect(mem?.inputs[0]).toMatchObject({ name: 'a0', index: 0, localX: 0, localY: 1 });
+    expect(mem?.inputs[15]).toMatchObject({ name: 'a15', index: 15, localX: 0, localY: 16 });
+    expect(mem?.inputs[16]).toMatchObject({ name: 'din0', index: 16, localX: 0, localY: 18 });
+    expect(mem?.inputs[23]).toMatchObject({ name: 'din7', index: 23, localX: 0, localY: 25 });
+    expect(mem?.inputs[24]).toMatchObject({ name: 'rw', index: 24, localX: 0, localY: 27 });
+    expect(mem?.inputs[25]).toMatchObject({ name: 'clk', index: 25, localX: 0, localY: 28 });
+    expect(mem?.outputs).toHaveLength(8);
+    expect(mem?.outputs[0]).toMatchObject({ name: 'dout0', index: 0, localX: 7, localY: 10 });
+    expect(mem?.outputs[7]).toMatchObject({ name: 'dout7', index: 7, localX: 7, localY: 17 });
+
+    // ASCII Rolling Display (COMP-034)
+    const ascii = getComponentDescriptor('io_ascii_display');
+    expect(ascii).toMatchObject({
+      reqId: 'COMP-034',
+      category: 'Indicators & Displays',
+      gridWidth: 15,
+      gridHeight: 12,
+      hasInnerActuator: false,
+      defaultParams: {},
+    });
+    expect(ascii?.inputs).toHaveLength(10);
+    expect(ascii?.inputs[0]).toMatchObject({ name: 'd0', index: 0, localX: 0, localY: 1 });
+    expect(ascii?.inputs[8]).toMatchObject({ name: 'clk', index: 8, localX: 0, localY: 10 });
+    expect(ascii?.inputs[9]).toMatchObject({ name: 'rst', index: 9, localX: 0, localY: 11 });
+    expect(ascii?.outputs).toEqual([]);
+
+    // 16x16 Dot Matrix (COMP-036)
+    const dotMatrix = getComponentDescriptor('io_dot_matrix_16');
+    expect(dotMatrix).toMatchObject({
+      reqId: 'COMP-036',
+      category: 'Indicators & Displays',
+      gridWidth: 14,
+      gridHeight: 14,
+      hasInnerActuator: false,
+      defaultParams: { color: 'red' },
+    });
+    expect(dotMatrix?.inputs).toHaveLength(11);
+    expect(dotMatrix?.inputs[0]).toMatchObject({ name: 'a0', index: 0, localX: 0, localY: 1 });
+    expect(dotMatrix?.inputs[8]).toMatchObject({ name: 'val', index: 8, localX: 0, localY: 10 });
+    expect(dotMatrix?.inputs[9]).toMatchObject({ name: 'clk', index: 9, localX: 0, localY: 11 });
+    expect(dotMatrix?.inputs[10]).toMatchObject({ name: 'rst', index: 10, localX: 0, localY: 12 });
+    expect(dotMatrix?.outputs).toEqual([]);
+
+    // searchCatalog continues filtering on name/category/typeId/reqId only (not description)
+    expect(searchCatalog('Multiplexers').map((d) => d.typeId)).toEqual([
+      'mux_2to1_1',
+      'mux_2to1_4',
+      'mux_2to1_8',
+      'mux_4to1_1',
+      'mux_4to1_4',
+    ]);
+    expect(searchCatalog('Memory').map((d) => d.typeId)).toEqual(['mem_rw_64k']);
+    expect(searchCatalog('logic').map((d) => d.typeId)).not.toContain('arith_alu_8');
+
+    // Pin world positions across 0/90/180/270 for asymmetric footprints
+    const checkRotation = (
+      typeId: PlacedComponent['typeId'],
+      pinName: string,
+      expectedByRot: Record<0 | 90 | 180 | 270, [number, number]>,
+    ) => {
+      for (const rot of [0, 90, 180, 270] as const) {
+        const pins = getComponentPinWorldPositions({
+          id: asComponentId(1),
+          typeId,
+          x: asGridX(10),
+          y: asGridY(20),
+          rotation: rot,
+          label: '',
+          params: {},
+        });
+        const pin = pins.find((p) => p.name === pinName);
+        expect([pin?.x, pin?.y]).toEqual(expectedByRot[rot]);
+      }
+    };
+
+    checkRotation('seq_roll_latch_8', 'cout', {
+      0: [15, 21 + 9], // (5, 10) -> (15, 30)
+      90: [10 + 16 - 10, 20 + 5], // (16, 25)
+      180: [10 + 5 - 5, 20 + 16 - 10], // (10, 26)
+      270: [10 + 10, 20 + 5 - 5], // (20, 20)
+    });
+    checkRotation('mux_4to1_4', 'sel1', {
+      0: [10, 42], // (0, 22)
+      90: [10 + 23 - 22, 20], // (11, 20)
+      180: [10 + 4, 20 + 23 - 22], // (14, 21)
+      270: [10 + 22, 20 + 4], // (32, 24)
+    });
+    checkRotation('arith_alu_8', 'ovf', {
+      0: [16, 37], // (6, 17)
+      90: [10 + 22 - 17, 26], // (15, 26)
+      180: [10, 20 + 22 - 17], // (10, 25)
+      270: [10 + 17, 20], // (27, 20)
+    });
+    checkRotation('mem_rw_64k', 'clk', {
+      0: [10, 48], // (0, 28)
+      90: [10 + 30 - 28, 20], // (12, 20)
+      180: [17, 20 + 30 - 28], // (17, 22)
+      270: [10 + 28, 27], // (38, 27)
+    });
+    checkRotation('io_dot_matrix_16', 'rst', {
+      0: [10, 32], // (0, 12)
+      90: [10 + 14 - 12, 20], // (12, 20)
+      180: [24, 20 + 14 - 12], // (24, 22)
+      270: [10 + 12, 34], // (22, 34)
+    });
+    checkRotation('gate_xnor', 'b', {
+      0: [10, 22], // (0, 2)
+      90: [10, 20],
+      180: [13, 20],
+      270: [12, 23],
+    });
   });
 });

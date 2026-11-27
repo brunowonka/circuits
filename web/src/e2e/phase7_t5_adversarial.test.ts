@@ -43,7 +43,6 @@ import {
   SAMPLE_MANIFEST_RAW,
   SAMPLE_SLUGS,
   SEVEN_SEG_DIGIT_TRUTH_TABLE,
-  buildRendererStateFromWorkspace,
   collectDisplayTexts,
   createSampleFetchFn,
   createSampleRenderer,
@@ -53,6 +52,7 @@ import {
   readLedLevel,
   readScopeByte,
   readSevenSegPins,
+  subscribeSampleRenderer,
 } from './sampleFixtures';
 
 const activeHarnesses: E2EWorkspaceHarness[] = [];
@@ -441,7 +441,7 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     await hEmpty.workspace.openProjectManagerModal();
     hEmpty.workspace.setProjectManagerTab('samples');
     await vi.waitFor(() => expect(hEmpty.workspace.samplesManifestStatus).toBe('ready'));
-    expect(hEmpty.workspace.samplesList).toHaveLength(4);
+    expect(hEmpty.workspace.samplesList).toHaveLength(6);
 
     // 2) dispose() mid-save during resolvePendingUnsavedAction('save') emits zero post-dispose notifications
     let releaseSave: (() => void) | undefined;
@@ -982,7 +982,7 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     expect(readLedLevel(h4.workspace, gt9Led.id)).toBe(0);
   });
 
-  it('T5-P7-13: all 4 sample circuits have 0 compiler diagnostics and 0 mid-wire unconnected pin pass-throughs', async () => {
+  it('T5-P7-13: all 6 sample circuits have 0 compiler diagnostics and 0 mid-wire unconnected pin pass-throughs', async () => {
     const h = await makeHarness();
     for (const slug of SAMPLE_SLUGS) {
       await loadSampleSlug(h, slug);
@@ -994,30 +994,61 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
       });
       expect(compiled.ok).toBe(true);
 
-      const pinCoords = new Map<string, ComponentId[]>();
+      const pinsByY = new Map<number, Array<{ coord: number; compId: ComponentId }>>();
+      const pinsByX = new Map<number, Array<{ coord: number; compId: ComponentId }>>();
       for (const comp of schematic.components) {
         for (const pin of getComponentPinWorldPositions(comp, h.workspace.customIcRegistry)) {
-          const key = `${pin.x},${pin.y}`;
-          const list = pinCoords.get(key) ?? [];
-          list.push(comp.id);
-          pinCoords.set(key, list);
+          if (!Number.isInteger(pin.x) || !Number.isInteger(pin.y)) continue;
+          const row = pinsByY.get(pin.y) ?? [];
+          row.push({ coord: pin.x, compId: comp.id });
+          pinsByY.set(pin.y, row);
+          const col = pinsByX.get(pin.x) ?? [];
+          col.push({ coord: pin.y, compId: comp.id });
+          pinsByX.set(pin.x, col);
         }
       }
 
+      const crossings: string[] = [];
       for (const wire of schematic.wires) {
-        const minX = Math.min(wire.x1, wire.x2);
-        const maxX = Math.max(wire.x1, wire.x2);
-        const minY = Math.min(wire.y1, wire.y2);
-        const maxY = Math.max(wire.y1, wire.y2);
-        for (let x = minX; x <= maxX; x++) {
-          for (let y = minY; y <= maxY; y++) {
-            const isEndpoint = (x === wire.x1 && y === wire.y1) || (x === wire.x2 && y === wire.y2);
-            if (!isEndpoint) {
-              expect(pinCoords.has(`${x},${y}`)).toBe(false);
+        if (wire.y1 === wire.y2) {
+          const minX = Math.min(wire.x1, wire.x2);
+          const maxX = Math.max(wire.x1, wire.x2);
+          const rowPins = pinsByY.get(wire.y1);
+          if (rowPins) {
+            for (const pin of rowPins) {
+              if (pin.coord > minX && pin.coord < maxX) {
+                crossings.push(`${wire.id}->${pin.compId}@(${pin.coord},${wire.y1})`);
+              }
+            }
+          }
+        } else if (wire.x1 === wire.x2) {
+          const minY = Math.min(wire.y1, wire.y2);
+          const maxY = Math.max(wire.y1, wire.y2);
+          const colPins = pinsByX.get(wire.x1);
+          if (colPins) {
+            for (const pin of colPins) {
+              if (pin.coord > minY && pin.coord < maxY) {
+                crossings.push(`${wire.id}->${pin.compId}@(${wire.x1},${pin.coord})`);
+              }
+            }
+          }
+        } else {
+          const minX = Math.min(wire.x1, wire.x2);
+          const maxX = Math.max(wire.x1, wire.x2);
+          const minY = Math.min(wire.y1, wire.y2);
+          const maxY = Math.max(wire.y1, wire.y2);
+          for (let x = minX; x <= maxX; x++) {
+            for (let y = minY; y <= maxY; y++) {
+              const isEndpoint =
+                (x === wire.x1 && y === wire.y1) || (x === wire.x2 && y === wire.y2);
+              if (!isEndpoint && pinsByY.get(y)?.some((pin) => pin.coord === x)) {
+                crossings.push(`${wire.id}@(${x},${y})`);
+              }
             }
           }
         }
       }
+      expect(crossings).toEqual([]);
     }
   });
 
@@ -1025,15 +1056,14 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     const h = await makeHarness();
     const { renderer, stage } = await createSampleRenderer(h.workspace);
     activeRenderers.push(renderer);
-    h.workspace.subscribe(() => {
-      renderer.syncState(buildRendererStateFromWorkspace(h.workspace));
-    });
+    subscribeSampleRenderer(h.workspace, renderer);
     h.workspace.registerFitHandler(() => renderer.fitToView());
 
     for (const slug of SAMPLE_SLUGS) {
       await loadSampleSlug(h, slug);
       const schematic = h.workspace.activeProject.schematic;
 
+      const actuatorMismatches: string[] = [];
       for (const vp of [
         { width: 1000, height: 700 },
         { width: 600, height: 400 },
@@ -1044,14 +1074,19 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
             const cx = (zone.zone.bounds.minX + zone.zone.bounds.maxX) / 2;
             const cy = (zone.zone.bounds.minY + zone.zone.bounds.maxY) / 2;
             const hit = hitTestCanvasPoint(cx, cy, schematic, cam.zoom);
-            expect(hit?.kind).toBe('inner-actuator');
-            if (hit?.kind === 'inner-actuator') {
-              expect(hit.component.id).toBe(comp.id);
-              expect(hit.actuatorId).toBe(zone.id);
+            if (hit?.kind !== 'inner-actuator') {
+              actuatorMismatches.push(
+                `${slug}@${vp.width}x${vp.height} comp#${comp.id} zone=${zone.id} kind=${String(hit?.kind)}`,
+              );
+            } else if (hit.component.id !== comp.id || hit.actuatorId !== zone.id) {
+              actuatorMismatches.push(
+                `${slug}@${vp.width}x${vp.height} comp#${comp.id} zone=${zone.id} got=${hit.component.id}:${String(hit.actuatorId)}`,
+              );
             }
           }
         }
       }
+      expect(actuatorMismatches).toEqual([]);
 
       const firstBox = schematic.components.find((c) => c.typeId === 'anno_box');
       expect(firstBox).toBeDefined();

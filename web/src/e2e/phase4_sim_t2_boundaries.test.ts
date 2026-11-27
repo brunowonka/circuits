@@ -1055,7 +1055,7 @@ describe('Phase 4 Tier 2: Simulation Engine Boundaries, Corners & Negative Valid
             components: [
               {
                 id: 1,
-                typeId: 'gate_xnor',
+                typeId: 'gate_unknown',
                 inputs: [{ bitWidth: 1, nodes: [0] }],
                 outputs: [],
                 params: {},

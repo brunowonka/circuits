@@ -2,6 +2,7 @@ import {
   type ComponentId,
   type FlattenedNetlist,
   type LogicLevel,
+  MAX_SAFE_COMPONENT_ID,
   type NodeId,
   asComponentId,
 } from '../core';
@@ -10,6 +11,10 @@ import {
   ArenaReader,
   DEFAULT_INITIAL_MAX_NODES,
   DEFAULT_RING_CAPACITY,
+  DEFAULT_VRAM_DIR_ENTRIES,
+  type VramDescriptor,
+  type VramRegionReadResult,
+  alignUp64,
   allocateArena,
 } from './arena';
 import { MockSimEngine } from './mockSimEngine';
@@ -45,8 +50,40 @@ export interface WorkerLike {
     type: 'message' | 'error',
     listener: (ev: { readonly data?: unknown; readonly message?: string }) => void,
   ): void;
-  postMessage(message: MainToWorkerMessage): void;
+  postMessage(message: MainToWorkerMessage, transfer?: Transferable[]): void;
   terminate(): void;
+}
+
+export interface NetlistVramRequirements {
+  readonly requiredVramEntries: number;
+  readonly requiredVramBytes: number;
+}
+
+export function computeNetlistVramRequirements(netlist: FlattenedNetlist): NetlistVramRequirements {
+  let requiredVramEntries = 0;
+  let poolCursor = 0;
+  for (const comp of netlist.components) {
+    if (comp.typeId === 'io_ascii_display') {
+      requiredVramEntries += 1;
+      poolCursor = alignUp64(poolCursor) + 25;
+    } else if (comp.typeId === 'io_dot_matrix_16') {
+      requiredVramEntries += 1;
+      poolCursor = alignUp64(poolCursor) + 256;
+    }
+  }
+  return {
+    requiredVramEntries,
+    requiredVramBytes: poolCursor,
+  };
+}
+
+export interface MemoryReadResult {
+  readonly componentId: ComponentId;
+  readonly offset: number;
+  readonly data: Uint8Array;
+  readonly tick: bigint;
+  readonly arenaGeneration: number;
+  readonly netlistGeneration: number;
 }
 
 export interface SimulationClientOptions {
@@ -80,10 +117,21 @@ export interface SimulationClientErrorInfo {
   readonly diagnostic?: NetlistDiagnosticDto;
 }
 
-interface PendingRequest {
-  readonly resolve: (ack: Extract<WorkerToMainMessage, { readonly type: 'CommandAck' }>) => void;
-  readonly reject: (err: Error) => void;
-}
+type PendingRequest =
+  | {
+      readonly expect: 'CommandAck';
+      readonly resolve: (
+        ack: Extract<WorkerToMainMessage, { readonly type: 'CommandAck' }>,
+      ) => void;
+      readonly reject: (err: Error) => void;
+    }
+  | {
+      readonly expect: 'MemoryData';
+      readonly resolve: (
+        data: Extract<WorkerToMainMessage, { readonly type: 'MemoryData' }>,
+      ) => void;
+      readonly reject: (err: Error) => void;
+    };
 
 function getFaultCodeFromError(error: SimulationClientErrorInfo | null): number {
   if (error === null) {
@@ -147,6 +195,8 @@ export class SimulationClient {
   private mockWindowStartMs = 0;
   private mockWindowTicks = 0n;
   private mockSnapshotBuf = new Uint8Array(0);
+  private mockVramDirtyGens: number[] = [];
+  private readonly mockVramDirtyGenByComponentId = new Map<ComponentId, number>();
 
   constructor(options: SimulationClientOptions = {}) {
     this.workerFactory = options.workerFactory;
@@ -365,8 +415,44 @@ export class SimulationClient {
     this.mockPublishSeq = 1;
     this.mockTickAccum = 0;
     this.mockWindowTicks = 0n;
+    this.mockVramDirtyGens = [];
+    this.mockVramDirtyGenByComponentId.clear();
     this._mode = 'degraded-mock';
     this._backend = 'degraded-mock';
+  }
+
+  private syncMockVramDirtyGens(resetAll = false): void {
+    if (this.mockEngine === null) {
+      return;
+    }
+    if (resetAll) {
+      this.mockVramDirtyGenByComponentId.clear();
+    }
+    const descriptors = this.mockEngine.getVramDescriptors();
+    const nextGens = new Array<number>(descriptors.length);
+    const activeIds = new Set<ComponentId>();
+    for (let slot = 0; slot < descriptors.length; slot++) {
+      const desc = descriptors[slot];
+      if (desc === undefined) {
+        nextGens[slot] = 0;
+        continue;
+      }
+      activeIds.add(desc.componentId);
+      let gen = resetAll ? 0 : (this.mockVramDirtyGenByComponentId.get(desc.componentId) ?? 0);
+      if (this.mockEngine.takeVramDirtyFlag(slot)) {
+        gen = (gen + 1) >>> 0;
+      }
+      this.mockVramDirtyGenByComponentId.set(desc.componentId, gen);
+      nextGens[slot] = gen;
+    }
+    if (!resetAll) {
+      for (const existingId of this.mockVramDirtyGenByComponentId.keys()) {
+        if (!activeIds.has(existingId)) {
+          this.mockVramDirtyGenByComponentId.delete(existingId);
+        }
+      }
+    }
+    this.mockVramDirtyGens = nextGens;
   }
 
   private allocateRequestId(): number {
@@ -380,7 +466,34 @@ export class SimulationClient {
       const pending = this.pendingRequests.get(msg.requestId);
       if (pending !== undefined) {
         this.pendingRequests.delete(msg.requestId);
-        pending.resolve(msg);
+        if (pending.expect === 'CommandAck') {
+          pending.resolve(msg);
+        } else {
+          pending.reject(
+            new SimulationBridgeError(
+              'WORKER_FAULTED',
+              'Expected MemoryData response, received CommandAck.',
+            ),
+          );
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'MemoryData') {
+      const pending = this.pendingRequests.get(msg.requestId);
+      if (pending !== undefined) {
+        this.pendingRequests.delete(msg.requestId);
+        if (pending.expect === 'MemoryData') {
+          pending.resolve(msg);
+        } else {
+          pending.reject(
+            new SimulationBridgeError(
+              'WORKER_FAULTED',
+              'Expected CommandAck response, received MemoryData.',
+            ),
+          );
+        }
       }
       return;
     }
@@ -410,7 +523,21 @@ export class SimulationClient {
       );
     }
     return new Promise((resolve, reject) => {
-      this.pendingRequests.set(msg.requestId, { resolve, reject });
+      this.pendingRequests.set(msg.requestId, { expect: 'CommandAck', resolve, reject });
+      this.worker?.postMessage(msg);
+    });
+  }
+
+  private sendMemoryReadCommand(
+    msg: Extract<MainToWorkerMessage, { readonly type: 'ReadMemory' }>,
+  ): Promise<Extract<WorkerToMainMessage, { readonly type: 'MemoryData' }>> {
+    if (this.worker === null) {
+      return Promise.reject(
+        new SimulationBridgeError('ARENA_UNINITIALIZED', 'Simulation worker not initialized.'),
+      );
+    }
+    return new Promise((resolve, reject) => {
+      this.pendingRequests.set(msg.requestId, { expect: 'MemoryData', resolve, reject });
       this.worker?.postMessage(msg);
     });
   }
@@ -445,6 +572,7 @@ export class SimulationClient {
         };
         throw new SimulationBridgeError('COMMAND_FAILED', res.message);
       }
+      this.syncMockVramDirtyGens(normalizedMode === 'coldReset');
       this._lastError = null;
       this.mockPublishSeq = (this.mockPublishSeq + 1) >>> 0;
       return;
@@ -464,15 +592,37 @@ export class SimulationClient {
 
     let nextArenaAttachment: ArenaAttachment | undefined;
     const currentMaxNodes = this.reader.getMaxNodes();
-    if (netlist.nodeCount > currentMaxNodes) {
+    const currentVramDirEntries = this.reader.getVramDirMaxEntries();
+    const currentVramPoolBytes = this.reader.getVramPoolByteLength();
+    const { requiredVramEntries, requiredVramBytes } = computeNetlistVramRequirements(netlist);
+
+    if (
+      netlist.nodeCount > currentMaxNodes ||
+      requiredVramEntries > currentVramDirEntries ||
+      requiredVramBytes > currentVramPoolBytes
+    ) {
       let grownMaxNodes = currentMaxNodes;
       while (grownMaxNodes < netlist.nodeCount) {
         grownMaxNodes *= 2;
+      }
+      let grownVramDirEntries = Math.max(DEFAULT_VRAM_DIR_ENTRIES, currentVramDirEntries);
+      while (grownVramDirEntries < requiredVramEntries) {
+        grownVramDirEntries *= 2;
+      }
+      let grownVramPoolBytes = currentVramPoolBytes;
+      if (requiredVramBytes > grownVramPoolBytes) {
+        grownVramPoolBytes = Math.max(256, currentVramPoolBytes);
+        while (grownVramPoolBytes < requiredVramBytes) {
+          grownVramPoolBytes *= 2;
+        }
+        grownVramPoolBytes = alignUp64(grownVramPoolBytes);
       }
       const nextGen = this.nextArenaGen++;
       const allocated = allocateArena({
         arenaGeneration: nextGen,
         maxNodes: grownMaxNodes,
+        vramDirMaxEntries: grownVramDirEntries,
+        vramPoolByteLength: grownVramPoolBytes,
         ringCapacity: this.ringCapacity,
         initialTargetMilliHz: this.readTelemetry().targetMilliHz,
       });
@@ -545,6 +695,7 @@ export class SimulationClient {
         this.mockAchievedMilliHz = 0n;
       }
       this.mockEngine.stepSingleTick();
+      this.syncMockVramDirtyGens(false);
       this._lastError = null;
       this.mockPublishSeq = (this.mockPublishSeq + 1) >>> 0;
       return;
@@ -570,6 +721,7 @@ export class SimulationClient {
         this.mockAchievedMilliHz = 0n;
       }
       const res = this.mockEngine.stepClockEdge(maxActiveTicksBudget);
+      this.syncMockVramDirtyGens(false);
       this._lastError = null;
       this.mockPublishSeq = (this.mockPublishSeq + 1) >>> 0;
       return {
@@ -605,6 +757,7 @@ export class SimulationClient {
         this.mockAchievedMilliHz = 0n;
       }
       this.mockEngine.reset(heldButtons);
+      this.syncMockVramDirtyGens(false);
       this.mockTickAccum = 0;
       this.mockWindowTicks = 0n;
       this._lastError = null;
@@ -746,7 +899,7 @@ export class SimulationClient {
         appliedNetlistGen: this.mockEngine.getNetlistGeneration(),
         framePublishSeq: this.mockPublishSeq,
         lastFaultCode: getFaultCodeFromError(this._lastError),
-        activeVramCount: 0,
+        activeVramCount: this.mockEngine.getVramRegionCount(),
       };
     }
 
@@ -765,6 +918,162 @@ export class SimulationClient {
     }
 
     return this.reader.readTelemetry();
+  }
+
+  getVramDescriptors(): readonly VramDescriptor[] {
+    if (this._mode === 'degraded-mock' && this.mockEngine !== null) {
+      this.syncMockVramDirtyGens(false);
+      const raw = this.mockEngine.getVramDescriptors();
+      const descriptors: VramDescriptor[] = [];
+      let poolCursor = 0;
+      for (let slot = 0; slot < raw.length; slot++) {
+        const entry = raw[slot];
+        if (entry === undefined) {
+          continue;
+        }
+        const byteOffset = alignUp64(poolCursor);
+        poolCursor = byteOffset + entry.byteLength;
+        descriptors.push({
+          slot,
+          componentId: entry.componentId,
+          byteOffset,
+          byteLength: entry.byteLength,
+          width: entry.width,
+          height: entry.height,
+          pixelFormat: entry.pixelFormat,
+          strideBytes: entry.strideBytes,
+          dirtyGeneration: this.mockVramDirtyGens[slot] ?? 0,
+        });
+      }
+      return descriptors;
+    }
+    if (this.reader === null) {
+      return [];
+    }
+    return this.reader.getVramDescriptors();
+  }
+
+  readVramRegion(componentId: ComponentId, out?: Uint8Array): VramRegionReadResult | null {
+    if (this._mode === 'degraded-mock' && this.mockEngine !== null) {
+      const descriptors = this.getVramDescriptors();
+      for (const desc of descriptors) {
+        if (desc.componentId !== componentId) {
+          continue;
+        }
+        const isSharedOut =
+          typeof SharedArrayBuffer === 'function' &&
+          out !== undefined &&
+          out.buffer instanceof SharedArrayBuffer;
+        const target =
+          out !== undefined && !isSharedOut && out.byteLength >= desc.byteLength
+            ? out.byteLength === desc.byteLength
+              ? out
+              : out.subarray(0, desc.byteLength)
+            : new Uint8Array(desc.byteLength);
+        this.mockEngine.copyVramSliceTo(desc.slot, target);
+        return {
+          descriptor: desc,
+          dirtyGeneration: desc.dirtyGeneration,
+          data: target,
+        };
+      }
+      return null;
+    }
+    if (this.reader === null) {
+      return null;
+    }
+    return this.reader.readVramRegion(componentId, out);
+  }
+
+  async readMemory(
+    componentId: ComponentId,
+    offset: number,
+    length: number,
+  ): Promise<MemoryReadResult> {
+    this.ensureInitialized();
+    const epoch = this.initEpoch;
+
+    if (this._mode === 'degraded-mock' && this.mockEngine !== null) {
+      if (
+        !Number.isSafeInteger(componentId) ||
+        componentId < 1 ||
+        componentId > MAX_SAFE_COMPONENT_ID
+      ) {
+        const message = `Invalid memory ComponentId: ${String(componentId)}.`;
+        this._lastError = { code: 'INVALID_COMMAND_ARGS', message };
+        throw new SimulationBridgeError('COMMAND_FAILED', message);
+      }
+      if (!Number.isInteger(offset) || offset < 0 || offset > 65_535) {
+        const message = `Memory offset ${String(offset)} out of bounds 0..=65535.`;
+        this._lastError = { code: 'INVALID_COMMAND_ARGS', message };
+        throw new SimulationBridgeError('COMMAND_FAILED', message);
+      }
+      if (!Number.isInteger(length) || length < 1 || offset + length > 65_536) {
+        const message = `Memory length ${String(length)} at offset ${offset} out of bounds 1..=65536.`;
+        this._lastError = { code: 'INVALID_COMMAND_ARGS', message };
+        throw new SimulationBridgeError('COMMAND_FAILED', message);
+      }
+      const out = new Uint8Array(length);
+      const res = this.mockEngine.copyMemorySlice(componentId, offset, out);
+      if (!res.ok) {
+        this._lastError = { code: res.code, message: res.message };
+        throw new SimulationBridgeError('COMMAND_FAILED', res.message);
+      }
+      this._lastError = null;
+      return {
+        componentId,
+        offset,
+        data: out,
+        tick: this.mockEngine.getCurrentTick(),
+        arenaGeneration: 0,
+        netlistGeneration: this.mockEngine.getNetlistGeneration(),
+      };
+    }
+
+    const res = await this.sendMemoryReadCommand({
+      type: 'ReadMemory',
+      requestId: this.allocateRequestId(),
+      componentId,
+      offset,
+      length,
+    });
+    if (this.initEpoch === epoch) {
+      this._lastError = null;
+    }
+    return {
+      componentId: res.componentId,
+      offset: res.offset,
+      data: res.data,
+      tick: res.tick,
+      arenaGeneration: res.arenaGeneration,
+      netlistGeneration: res.netlistGeneration,
+    };
+  }
+
+  async writeMemory(componentId: ComponentId, offset: number, data: Uint8Array): Promise<void> {
+    this.ensureInitialized();
+    const epoch = this.initEpoch;
+
+    if (this._mode === 'degraded-mock' && this.mockEngine !== null) {
+      const res = this.mockEngine.writeMemorySlice(componentId, offset, data);
+      if (!res.ok) {
+        this._lastError = { code: res.code, message: res.message };
+        throw new SimulationBridgeError('COMMAND_FAILED', res.message);
+      }
+      this._lastError = null;
+      return;
+    }
+
+    await this.sendCommand({
+      type: 'WriteMemory',
+      requestId: this.allocateRequestId(),
+      componentId,
+      offset,
+      data,
+    });
+    if (this.initEpoch === epoch) {
+      this._lastError = null;
+    }
   }
 
   readNodeState(nodeId: NodeId): LogicLevel {
@@ -817,6 +1126,7 @@ export class SimulationClient {
       if (batch > 0) {
         this.mockTickAccum -= batch;
         this.mockEngine.advanceTicks(BigInt(batch));
+        this.syncMockVramDirtyGens(false);
         this.mockWindowTicks += BigInt(batch);
       }
 
@@ -885,6 +1195,8 @@ export class SimulationClient {
     this.mockTickAccum = 0;
     this.mockWindowStartMs = 0;
     this.mockWindowTicks = 0n;
+    this.mockVramDirtyGens = [];
+    this.mockVramDirtyGenByComponentId.clear();
     this._mode = 'uninitialized';
     this._backend = 'uninitialized';
   }

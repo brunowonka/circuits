@@ -5,8 +5,8 @@ use std::fmt;
 
 use crate::types::{
     BitWidth, ByteValue, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, LogicLevel,
-    NetlistGeneration, NodeCount, NodeId, PinDirection, PinIndex, SchemaVersion,
-    SUPPORTED_SCHEMA_VERSION,
+    MemoryChunk, MemoryOffset, NetlistGeneration, NodeCount, NodeId, PinDirection, PinIndex,
+    SchemaVersion, SUPPORTED_SCHEMA_VERSION,
 };
 
 /// Untrusted wire-level pin binding (`bitWidth` + LSB-first `nodes`).
@@ -16,12 +16,21 @@ pub struct RawPinBinding {
     pub nodes: Vec<u32>,
 }
 
+/// Untrusted sparse initial memory chunk (`IPC_PROTOCOL.md` §3.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawMemoryChunk {
+    pub offset: u64,
+    pub data_b64: String,
+}
+
 /// Untrusted wire-level component parameter bag.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RawComponentParams {
     pub default_state: Option<u8>,
     pub half_period_ticks: Option<u64>,
     pub value: Option<u64>,
+    pub read_only: Option<bool>,
+    pub initial_chunks: Option<Vec<RawMemoryChunk>>,
 }
 
 /// Untrusted wire-level component descriptor.
@@ -234,7 +243,7 @@ impl fmt::Display for NetlistError {
 impl std::error::Error for NetlistError {}
 
 /// Validated component entry whose pin bindings and parameters are proven well-formed (`STYLE-RS-004`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedComponent {
     id: ComponentId,
     kind: ComponentKind,
@@ -249,8 +258,8 @@ impl ValidatedComponent {
 
     /// Returns the component's validated `ComponentKind` with proven pin `NodeId`s and parameters.
     #[must_use]
-    pub const fn kind(&self) -> ComponentKind {
-        self.kind
+    pub const fn kind(&self) -> &ComponentKind {
+        &self.kind
     }
 }
 
@@ -337,110 +346,117 @@ fn validate_pin_bindings(
     Ok(validated)
 }
 
-fn take_one_node(
+fn take_exact_nodes<const N: usize>(
     component_id: ComponentId,
     direction: PinDirection,
     nodes: &[NodeId],
     expected: usize,
-) -> Result<NodeId, NetlistError> {
-    let &[node] = nodes else {
-        return Err(NetlistError::InvalidPinArity {
-            component_id,
-            direction,
-            expected,
-            found: nodes.len(),
-        });
-    };
-    Ok(node)
+) -> Result<[NodeId; N], NetlistError> {
+    <[NodeId; N]>::try_from(nodes).map_err(|_| NetlistError::InvalidPinArity {
+        component_id,
+        direction,
+        expected,
+        found: nodes.len(),
+    })
 }
 
-fn take_two_nodes(
-    component_id: ComponentId,
-    direction: PinDirection,
-    nodes: &[NodeId],
-    expected: usize,
-) -> Result<(NodeId, NodeId), NetlistError> {
-    let &[first, second] = nodes else {
-        return Err(NetlistError::InvalidPinArity {
-            component_id,
-            direction,
-            expected,
-            found: nodes.len(),
-        });
-    };
-    Ok((first, second))
+const fn decode_b64_char(b: u8) -> Option<u8> {
+    match b {
+        b'A'..=b'Z' => Some(b - b'A'),
+        b'a'..=b'z' => Some(b - b'a' + 26),
+        b'0'..=b'9' => Some(b - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
 }
 
-fn take_three_nodes(
-    component_id: ComponentId,
-    direction: PinDirection,
-    nodes: &[NodeId],
-    expected: usize,
-) -> Result<(NodeId, NodeId, NodeId), NetlistError> {
-    let &[first, second, third] = nodes else {
-        return Err(NetlistError::InvalidPinArity {
-            component_id,
-            direction,
-            expected,
-            found: nodes.len(),
-        });
-    };
-    Ok((first, second, third))
-}
+fn decode_rfc4648_base64(b64: &str) -> Result<Vec<u8>, String> {
+    const MAX_ENCODED_LEN: usize = 87_384; // ceil(65536 / 3) * 4
 
-fn take_eight_nodes(
-    component_id: ComponentId,
-    direction: PinDirection,
-    nodes: &[NodeId],
-    expected: usize,
-) -> Result<[NodeId; 8], NetlistError> {
-    let &[n0, n1, n2, n3, n4, n5, n6, n7] = nodes else {
-        return Err(NetlistError::InvalidPinArity {
-            component_id,
-            direction,
-            expected,
-            found: nodes.len(),
-        });
-    };
-    Ok([n0, n1, n2, n3, n4, n5, n6, n7])
-}
+    let bytes = b64.as_bytes();
+    if bytes.is_empty() {
+        return Err("dataB64 must decode to at least 1 byte".to_string());
+    }
+    if bytes.len() % 4 != 0 {
+        return Err("dataB64 length must be a multiple of 4".to_string());
+    }
+    if bytes.len() > MAX_ENCODED_LEN {
+        return Err(format!(
+            "dataB64 encoded length {} exceeds maximum {MAX_ENCODED_LEN} bytes for 64 KiB",
+            bytes.len()
+        ));
+    }
 
-fn take_nine_nodes(
-    component_id: ComponentId,
-    direction: PinDirection,
-    nodes: &[NodeId],
-    expected: usize,
-) -> Result<([NodeId; 8], NodeId), NetlistError> {
-    let &[n0, n1, n2, n3, n4, n5, n6, n7, last] = nodes else {
-        return Err(NetlistError::InvalidPinArity {
-            component_id,
-            direction,
-            expected,
-            found: nodes.len(),
-        });
+    let Some(last_quantum) = bytes.get(bytes.len() - 4..) else {
+        return Err("invalid base64 quantum".to_string());
     };
-    Ok(([n0, n1, n2, n3, n4, n5, n6, n7], last))
-}
+    let &[_c0, _c1, c2, c3] = last_quantum else {
+        return Err("invalid base64 quantum".to_string());
+    };
 
-fn take_seventeen_nodes(
-    component_id: ComponentId,
-    direction: PinDirection,
-    nodes: &[NodeId],
-    expected: usize,
-) -> Result<([NodeId; 8], [NodeId; 8], NodeId), NetlistError> {
-    let &[a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, cin] = nodes else {
-        return Err(NetlistError::InvalidPinArity {
-            component_id,
-            direction,
-            expected,
-            found: nodes.len(),
-        });
+    let pad_count = match (c2, c3) {
+        (b'=', b'=') => 2_usize,
+        (b'=', _) => return Err("invalid base64 padding: '=' must appear only at end".to_string()),
+        (_, b'=') => 1_usize,
+        _ => 0_usize,
     };
-    Ok((
-        [a0, a1, a2, a3, a4, a5, a6, a7],
-        [b0, b1, b2, b3, b4, b5, b6, b7],
-        cin,
-    ))
+
+    let decoded_len = (bytes.len() / 4) * 3 - pad_count;
+    if decoded_len == 0 || decoded_len > 65_536 {
+        return Err(format!(
+            "decoded chunk length {decoded_len} out of bounds 1..=65536"
+        ));
+    }
+
+    let mut out = Vec::with_capacity(decoded_len);
+    let num_quanta = bytes.len() / 4;
+
+    for (q_idx, chunk) in bytes.chunks_exact(4).enumerate() {
+        let &[q0, q1, q2, q3] = chunk else {
+            return Err("invalid base64 quantum".to_string());
+        };
+        let is_last = q_idx + 1 == num_quanta;
+
+        let Some(v0) = decode_b64_char(q0) else {
+            return Err("dataB64 contains invalid base64 character".to_string());
+        };
+        let Some(v1) = decode_b64_char(q1) else {
+            return Err("dataB64 contains invalid base64 character".to_string());
+        };
+
+        if is_last && pad_count == 2 {
+            if (v1 & 0x0F) != 0 {
+                return Err(
+                    "dataB64 has non-zero canonical padding bits in final quantum".to_string(),
+                );
+            }
+            out.push((v0 << 2) | (v1 >> 4));
+        } else if is_last && pad_count == 1 {
+            let Some(v2) = decode_b64_char(q2) else {
+                return Err("dataB64 contains invalid base64 character".to_string());
+            };
+            if (v2 & 0x03) != 0 {
+                return Err(
+                    "dataB64 has non-zero canonical padding bits in final quantum".to_string(),
+                );
+            }
+            out.push((v0 << 2) | (v1 >> 4));
+            out.push((v1 << 4) | (v2 >> 2));
+        } else {
+            let Some(v2) = decode_b64_char(q2) else {
+                return Err("dataB64 contains invalid base64 character".to_string());
+            };
+            let Some(v3) = decode_b64_char(q3) else {
+                return Err("dataB64 contains invalid base64 character".to_string());
+            };
+            out.push((v0 << 2) | (v1 >> 4));
+            out.push((v1 << 4) | (v2 >> 2));
+            out.push((v2 << 6) | v3);
+        }
+    }
+
+    Ok(out)
 }
 
 impl TryFrom<RawNetlist> for ValidatedNetlist {
@@ -517,9 +533,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
 
             let kind = match kind_id {
                 ComponentKindId::GateNot => {
-                    let input =
-                        take_one_node(comp_id, PinDirection::Input, &input_nodes, expected_inputs)?;
-                    let output = take_one_node(
+                    let [input] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -528,13 +548,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::GateNot { input, output }
                 }
                 ComponentKindId::GateAnd => {
-                    let (a, b) = take_two_nodes(
+                    let [a, b] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let output = take_one_node(
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -543,13 +563,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::GateAnd { a, b, output }
                 }
                 ComponentKindId::GateNand => {
-                    let (a, b) = take_two_nodes(
+                    let [a, b] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let output = take_one_node(
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -558,13 +578,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::GateNand { a, b, output }
                 }
                 ComponentKindId::GateOr => {
-                    let (a, b) = take_two_nodes(
+                    let [a, b] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let output = take_one_node(
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -573,13 +593,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::GateOr { a, b, output }
                 }
                 ComponentKindId::GateNor => {
-                    let (a, b) = take_two_nodes(
+                    let [a, b] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let output = take_one_node(
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -588,13 +608,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::GateNor { a, b, output }
                 }
                 ComponentKindId::GateXor => {
-                    let (a, b) = take_two_nodes(
+                    let [a, b] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let output = take_one_node(
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -602,14 +622,192 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     )?;
                     ComponentKind::GateXor { a, b, output }
                 }
-                ComponentKindId::FfD => {
-                    let (d, clk) = take_two_nodes(
+                ComponentKindId::GateAnd4 => {
+                    let inputs = take_exact_nodes::<4>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let (q, q_bar) = take_two_nodes(
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::GateAnd4 { inputs, output }
+                }
+                ComponentKindId::GateAnd8 => {
+                    let inputs = take_exact_nodes::<8>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::GateAnd8 { inputs, output }
+                }
+                ComponentKindId::GateNor4 => {
+                    let inputs = take_exact_nodes::<4>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::GateNor4 { inputs, output }
+                }
+                ComponentKindId::GateNor8 => {
+                    let inputs = take_exact_nodes::<8>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::GateNor8 { inputs, output }
+                }
+                ComponentKindId::GateXnor => {
+                    let [a, b] = take_exact_nodes::<2>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::GateXnor { a, b, output }
+                }
+                ComponentKindId::Mux2To1_1 => {
+                    let [a, b, sel] = take_exact_nodes::<3>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Mux2To1_1 { a, b, sel, output }
+                }
+                ComponentKindId::Mux2To1_4 => {
+                    let [a0, a1, a2, a3, b0, b1, b2, b3, sel] = take_exact_nodes::<9>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let outputs = take_exact_nodes::<4>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Mux2To1_4 {
+                        a: [a0, a1, a2, a3],
+                        b: [b0, b1, b2, b3],
+                        sel,
+                        outputs,
+                    }
+                }
+                ComponentKindId::Mux2To1_8 => {
+                    let [a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, sel] =
+                        take_exact_nodes::<17>(
+                            comp_id,
+                            PinDirection::Input,
+                            &input_nodes,
+                            expected_inputs,
+                        )?;
+                    let outputs = take_exact_nodes::<8>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Mux2To1_8 {
+                        a: [a0, a1, a2, a3, a4, a5, a6, a7],
+                        b: [b0, b1, b2, b3, b4, b5, b6, b7],
+                        sel,
+                        outputs,
+                    }
+                }
+                ComponentKindId::Mux4To1_1 => {
+                    let [a, b, c, d, sel0, sel1] = take_exact_nodes::<6>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Mux4To1_1 {
+                        a,
+                        b,
+                        c,
+                        d,
+                        sel0,
+                        sel1,
+                        output,
+                    }
+                }
+                ComponentKindId::Mux4To1_4 => {
+                    let [a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, sel0, sel1] =
+                        take_exact_nodes::<18>(
+                            comp_id,
+                            PinDirection::Input,
+                            &input_nodes,
+                            expected_inputs,
+                        )?;
+                    let outputs = take_exact_nodes::<4>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Mux4To1_4 {
+                        a: [a0, a1, a2, a3],
+                        b: [b0, b1, b2, b3],
+                        c: [c0, c1, c2, c3],
+                        d: [d0, d1, d2, d3],
+                        sel0,
+                        sel1,
+                        outputs,
+                    }
+                }
+                ComponentKindId::FfD => {
+                    let [d, clk] = take_exact_nodes::<2>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [q, q_bar] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -618,13 +816,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::FfD { d, clk, q, q_bar }
                 }
                 ComponentKindId::FfSr => {
-                    let (s, clk, r) = take_three_nodes(
+                    let [s, clk, r] = take_exact_nodes::<3>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let (q, q_bar) = take_two_nodes(
+                    let [q, q_bar] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -639,13 +837,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     }
                 }
                 ComponentKindId::FfJk => {
-                    let (j, clk, k) = take_three_nodes(
+                    let [j, clk, k] = take_exact_nodes::<3>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let (q, q_bar) = take_two_nodes(
+                    let [q, q_bar] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -660,13 +858,13 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     }
                 }
                 ComponentKindId::FfT => {
-                    let (t, clk) = take_two_nodes(
+                    let [t, clk] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let (q, q_bar) = take_two_nodes(
+                    let [q, q_bar] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -675,28 +873,32 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::FfT { t, clk, q, q_bar }
                 }
                 ComponentKindId::SeqLatch8 => {
-                    let (d, en) = take_nine_nodes(
+                    let [d0, d1, d2, d3, d4, d5, d6, d7, en] = take_exact_nodes::<9>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let q = take_eight_nodes(
+                    let q = take_exact_nodes::<8>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
                         expected_outputs,
                     )?;
-                    ComponentKind::SeqLatch8 { d, en, q }
+                    ComponentKind::SeqLatch8 {
+                        d: [d0, d1, d2, d3, d4, d5, d6, d7],
+                        en,
+                        q,
+                    }
                 }
                 ComponentKindId::SeqCounter8 => {
-                    let (clk, rst) = take_two_nodes(
+                    let [clk, rst] = take_exact_nodes::<2>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
-                    let q = take_eight_nodes(
+                    let q = take_exact_nodes::<8>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -704,29 +906,168 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     )?;
                     ComponentKind::SeqCounter8 { clk, rst, q }
                 }
-                ComponentKindId::ArithAdder8 => {
-                    let (a, b, cin) = take_seventeen_nodes(
+                ComponentKindId::SeqRollLatch8 => {
+                    let [d0, d1, d2, d3, d4, d5, d6, d7, load, dir, cin, thru_c, clk, rst] =
+                        take_exact_nodes::<14>(
+                            comp_id,
+                            PinDirection::Input,
+                            &input_nodes,
+                            expected_inputs,
+                        )?;
+                    let [q0, q1, q2, q3, q4, q5, q6, q7, cout] = take_exact_nodes::<9>(
                         comp_id,
-                        PinDirection::Input,
-                        &input_nodes,
-                        expected_inputs,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
                     )?;
-                    let (sum, cout) = take_nine_nodes(
+                    ComponentKind::SeqRollLatch8 {
+                        d: [d0, d1, d2, d3, d4, d5, d6, d7],
+                        load,
+                        dir,
+                        cin,
+                        thru_c,
+                        clk,
+                        rst,
+                        q: [q0, q1, q2, q3, q4, q5, q6, q7],
+                        cout,
+                    }
+                }
+                ComponentKindId::ArithAdder8 => {
+                    let [a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, cin] =
+                        take_exact_nodes::<17>(
+                            comp_id,
+                            PinDirection::Input,
+                            &input_nodes,
+                            expected_inputs,
+                        )?;
+                    let [s0, s1, s2, s3, s4, s5, s6, s7, cout] = take_exact_nodes::<9>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
                         expected_outputs,
                     )?;
                     ComponentKind::ArithAdder8 {
-                        a,
-                        b,
+                        a: [a0, a1, a2, a3, a4, a5, a6, a7],
+                        b: [b0, b1, b2, b3, b4, b5, b6, b7],
                         cin,
-                        sum,
+                        sum: [s0, s1, s2, s3, s4, s5, s6, s7],
                         cout,
                     }
                 }
+                ComponentKindId::ArithAlu8 => {
+                    let [a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, op0, op1, op2] =
+                        take_exact_nodes::<19>(
+                            comp_id,
+                            PinDirection::Input,
+                            &input_nodes,
+                            expected_inputs,
+                        )?;
+                    let [o0, o1, o2, o3, o4, o5, o6, o7, zero, carry, neg, ovf] =
+                        take_exact_nodes::<12>(
+                            comp_id,
+                            PinDirection::Output,
+                            &output_nodes,
+                            expected_outputs,
+                        )?;
+                    ComponentKind::ArithAlu8 {
+                        a: [a0, a1, a2, a3, a4, a5, a6, a7],
+                        b: [b0, b1, b2, b3, b4, b5, b6, b7],
+                        op: [op0, op1, op2],
+                        out: [o0, o1, o2, o3, o4, o5, o6, o7],
+                        zero,
+                        carry,
+                        neg,
+                        ovf,
+                    }
+                }
+                ComponentKindId::MemRw64k => {
+                    let all_in = take_exact_nodes::<26>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let dout = take_exact_nodes::<8>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    let read_only = comp.params.read_only.unwrap_or(false);
+                    let raw_chunks = comp.params.initial_chunks.as_deref().unwrap_or(&[]);
+                    let mut initial_chunks = Vec::with_capacity(raw_chunks.len());
+                    let mut intervals: Vec<(usize, usize)> = Vec::with_capacity(raw_chunks.len());
+
+                    for (idx, chunk) in raw_chunks.iter().enumerate() {
+                        let Ok(offset_u16) = u16::try_from(chunk.offset) else {
+                            return Err(NetlistError::InvalidParam {
+                                component_id: Some(comp_id),
+                                param: "initialChunks",
+                                reason: format!(
+                                    "initialChunks[{idx}].offset {} out of bounds 0..=65535",
+                                    chunk.offset
+                                ),
+                            });
+                        };
+                        let data = decode_rfc4648_base64(&chunk.data_b64).map_err(|reason| {
+                            NetlistError::InvalidParam {
+                                component_id: Some(comp_id),
+                                param: "initialChunks",
+                                reason: format!("initialChunks[{idx}].dataB64: {reason}"),
+                            }
+                        })?;
+                        let start = usize::from(offset_u16);
+                        let end = start.saturating_add(data.len());
+                        let Some(validated_chunk) =
+                            MemoryChunk::new(MemoryOffset(offset_u16), data)
+                        else {
+                            return Err(NetlistError::InvalidParam {
+                                component_id: Some(comp_id),
+                                param: "initialChunks",
+                                reason: format!(
+                                    "initialChunks[{idx}] range [{start}..{end}) exceeds 65536 bytes"
+                                ),
+                            });
+                        };
+                        intervals.push((start, end));
+                        initial_chunks.push(validated_chunk);
+                    }
+
+                    intervals.sort_unstable();
+                    for pair in intervals.windows(2) {
+                        if let [prev, next] = pair {
+                            if prev.1 > next.0 {
+                                return Err(NetlistError::InvalidParam {
+                                    component_id: Some(comp_id),
+                                    param: "initialChunks",
+                                    reason: format!(
+                                        "overlapping or duplicate initialChunks ranges [{}..{}) and [{}..{})",
+                                        prev.0, prev.1, next.0, next.1
+                                    ),
+                                });
+                            }
+                        }
+                    }
+
+                    ComponentKind::MemRw64k {
+                        addr: [
+                            all_in[0], all_in[1], all_in[2], all_in[3], all_in[4], all_in[5],
+                            all_in[6], all_in[7], all_in[8], all_in[9], all_in[10], all_in[11],
+                            all_in[12], all_in[13], all_in[14], all_in[15],
+                        ],
+                        din: [
+                            all_in[16], all_in[17], all_in[18], all_in[19], all_in[20], all_in[21],
+                            all_in[22], all_in[23],
+                        ],
+                        rw: all_in[24],
+                        clk: all_in[25],
+                        dout,
+                        read_only,
+                        initial_chunks,
+                    }
+                }
                 ComponentKindId::IoButton => {
-                    let output = take_one_node(
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -735,7 +1076,7 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::IoButton { output }
                 }
                 ComponentKindId::IoSwitch => {
-                    let output = take_one_node(
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -756,7 +1097,7 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     }
                 }
                 ComponentKindId::IoClock => {
-                    let output = take_one_node(
+                    let [output] = take_exact_nodes::<1>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -777,7 +1118,7 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     }
                 }
                 ComponentKindId::IoInput8 => {
-                    let outputs = take_eight_nodes(
+                    let outputs = take_exact_nodes::<8>(
                         comp_id,
                         PinDirection::Output,
                         &output_nodes,
@@ -803,12 +1144,16 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     }
                 }
                 ComponentKindId::IoLed => {
-                    let input =
-                        take_one_node(comp_id, PinDirection::Input, &input_nodes, expected_inputs)?;
+                    let [input] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
                     ComponentKind::IoLed { input }
                 }
                 ComponentKindId::Io7Seg => {
-                    let segments = take_eight_nodes(
+                    let segments = take_exact_nodes::<8>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
@@ -817,7 +1162,7 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::Io7Seg { segments }
                 }
                 ComponentKindId::IoColorLed => {
-                    let inputs = take_eight_nodes(
+                    let inputs = take_exact_nodes::<8>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
@@ -826,13 +1171,40 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                     ComponentKind::IoColorLed { inputs }
                 }
                 ComponentKindId::IoScope8 => {
-                    let inputs = take_eight_nodes(
+                    let inputs = take_exact_nodes::<8>(
                         comp_id,
                         PinDirection::Input,
                         &input_nodes,
                         expected_inputs,
                     )?;
                     ComponentKind::IoScope8 { inputs }
+                }
+                ComponentKindId::IoAsciiDisplay => {
+                    let [d0, d1, d2, d3, d4, d5, d6, d7, clk, rst] = take_exact_nodes::<10>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    ComponentKind::IoAsciiDisplay {
+                        d: [d0, d1, d2, d3, d4, d5, d6, d7],
+                        clk,
+                        rst,
+                    }
+                }
+                ComponentKindId::IoDotMatrix16 => {
+                    let [a0, a1, a2, a3, a4, a5, a6, a7, val, clk, rst] = take_exact_nodes::<11>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    ComponentKind::IoDotMatrix16 {
+                        a: [a0, a1, a2, a3, a4, a5, a6, a7],
+                        val,
+                        clk,
+                        rst,
+                    }
                 }
             };
 

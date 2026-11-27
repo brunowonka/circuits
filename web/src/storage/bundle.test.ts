@@ -395,4 +395,106 @@ describe('storage/bundle', () => {
     });
     expect(() => importProjectBundle(dupSubIdCross)).toThrowError(StorageError);
   });
+
+  it('round-trips mem_rw_64k initialChunks in ProjectBundleV1 at root and inside Custom IC and rejects tampered bundles', () => {
+    const romIc: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-rom-wrap'),
+      typeId: 'custom_rom_wrap',
+      name: 'ROM Wrapper',
+      inputs: [{ name: 'clk', direction: 'input', x: asGridX(0), y: asGridY(0), bitWidth: 1 }],
+      outputs: [{ name: 'd0', direction: 'output', x: asGridX(10), y: asGridY(0), bitWidth: 1 }],
+      schematic: {
+        components: [
+          makeComponent(1, 'port_input', 0, 0, 'clk'),
+          makeComponent(2, 'mem_rw_64k', 2, 0, 'INNER_ROM', {
+            readOnly: true,
+            initialChunks: [{ offset: 0, dataB64: 'SGVsbG8=' }],
+          }),
+          makeComponent(3, 'port_output', 10, 0, 'd0'),
+        ],
+        wires: [],
+      },
+      updatedAt: '2026-11-26T00:00:00.000Z',
+    };
+
+    const base = createEmptyProject('proj-mem', 'Memory Bundle', '2026-11-26T00:00:00.000Z');
+    const project = {
+      ...base,
+      schematic: {
+        components: [
+          makeComponent(1, 'mem_rw_64k', 0, 0, 'MAIN_ROM', {
+            readOnly: true,
+            initialChunks: [{ offset: 0, dataB64: 'SGVsbG8gV29ybGQgICAgIP8=' }],
+          }),
+          makeComponent(2, 'custom_rom_wrap', 12, 0, 'U1'),
+        ],
+        wires: [],
+      },
+      customIcs: [romIc],
+    };
+
+    const jsonText = exportProjectBundle(project, () => undefined, {
+      exportedAt: '2026-11-26T01:00:00.000Z',
+    });
+    const imported = importProjectBundle(jsonText);
+
+    expect(imported.schematic.components[0]?.params).toEqual({
+      readOnly: true,
+      initialChunks: [{ offset: 0, dataB64: 'SGVsbG8gV29ybGQgICAgIP8=' }],
+    });
+    expect(imported.customIcs[0]?.schematic.components[1]?.params).toEqual({
+      readOnly: true,
+      initialChunks: [{ offset: 0, dataB64: 'SGVsbG8=' }],
+    });
+
+    const compiled = compileSchematic(imported.schematic, {
+      netlistGeneration: 1,
+      customIcs: createCustomIcRegistry(imported.customIcs),
+    });
+    expect(compiled.ok).toBe(true);
+    if (compiled.ok) {
+      expect(compiled.primitiveCount).toBe(2);
+      expect(compiled.netlist.components[0]?.params).toEqual({
+        readOnly: true,
+        initialChunks: [{ offset: 0, dataB64: 'SGVsbG8gV29ybGQgICAgIP8=' }],
+      });
+      expect(compiled.netlist.components[1]?.params).toEqual({
+        readOnly: true,
+        initialChunks: [{ offset: 0, dataB64: 'SGVsbG8=' }],
+      });
+    }
+
+    // Tampered bundle with overlapping or non-canonical initialChunks must be rejected
+    const parsedBundle = JSON.parse(jsonText) as Record<string, unknown>;
+    const tamperedOverlapping = structuredClone(parsedBundle) as {
+      project: { schematic: { components: Array<{ params: unknown }> } };
+    };
+    const firstComp = tamperedOverlapping.project.schematic.components[0];
+    if (firstComp) {
+      firstComp.params = {
+        readOnly: true,
+        initialChunks: [
+          { offset: 0, dataB64: 'AQI=' },
+          { offset: 1, dataB64: 'Aw==' },
+        ],
+      };
+    }
+    expect(() => importProjectBundle(JSON.stringify(tamperedOverlapping))).toThrowError(
+      StorageError,
+    );
+
+    const tamperedNonCanonical = structuredClone(parsedBundle) as {
+      project: { schematic: { components: Array<{ params: unknown }> } };
+    };
+    const firstComp2 = tamperedNonCanonical.project.schematic.components[0];
+    if (firstComp2) {
+      firstComp2.params = {
+        readOnly: true,
+        initialChunks: [{ offset: 0, dataB64: 'AB==' }],
+      };
+    }
+    expect(() => importProjectBundle(JSON.stringify(tamperedNonCanonical))).toThrowError(
+      StorageError,
+    );
+  });
 });

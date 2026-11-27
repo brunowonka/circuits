@@ -1081,4 +1081,106 @@ describe('core commands & bounded CommandHistory', () => {
     });
     expect(boxOmitted.component.params).toEqual({ width: 8, height: 6, lineStyle: 'dashed' });
   });
+
+  it('deep-clones mem_rw_64k initialChunks across merge, place, duplicate, and UpdateComponentPropsCommand undo/redo', () => {
+    const allocator = new ComponentIdAllocator();
+    const history = new CommandHistory();
+    let project = createEmptyProject('p-mem', 'Memory Isolation', '2026-11-26T00:00:00Z');
+
+    const sourceChunks = [{ offset: 0, dataB64: 'SGVsbG8=' }];
+    const placeMem = createPlaceComponentCommand(allocator, {
+      typeId: 'mem_rw_64k',
+      x: asGridX(0),
+      y: asGridY(0),
+      params: { readOnly: false, initialChunks: sourceChunks },
+    });
+    // Mutating caller source array/object after command creation must not affect placed component
+    (sourceChunks as unknown as Array<{ offset: number; dataB64: string }>)[0] = {
+      offset: 99,
+      dataB64: 'AAAA',
+    };
+    expect(placeMem.component.params).toEqual({
+      readOnly: false,
+      initialChunks: [{ offset: 0, dataB64: 'SGVsbG8=' }],
+    });
+    project = history.execute(placeMem, project);
+    const memId = placeMem.component.id;
+
+    // Duplicate isolates initialChunks array & items from original
+    const dupCmd = createDuplicateComponentsCommand(
+      project.schematic,
+      [memId],
+      allocator,
+      () => asWireId('unused'),
+      { offsetX: 10, offsetY: 0 },
+    );
+    project = history.execute(dupCmd, project);
+    const origComp = project.schematic.components[0];
+    const dupComp = project.schematic.components[1];
+    expect(dupComp?.params).toEqual(origComp?.params);
+    expect(dupComp?.params.initialChunks).not.toBe(origComp?.params.initialChunks);
+    expect(dupComp?.params.initialChunks?.[0]).not.toBe(origComp?.params.initialChunks?.[0]);
+
+    // UpdateComponentPropsCommand isolates snapshots across execute -> undo -> redo
+    const patchChunks = [{ offset: 16, dataB64: 'AQID' }];
+    project = history.execute(
+      new UpdateComponentPropsCommand(memId, {
+        params: { readOnly: true, initialChunks: patchChunks },
+      }),
+      project,
+    );
+    (patchChunks[0] as { offset: number; dataB64: string }).offset = 1234;
+    expect(project.schematic.components[0]?.params).toEqual({
+      readOnly: true,
+      initialChunks: [{ offset: 16, dataB64: 'AQID' }],
+    });
+
+    project = history.undo(project) as ProjectDocument;
+    const afterUndoChunks = project.schematic.components[0]?.params.initialChunks;
+    expect(afterUndoChunks).toEqual([{ offset: 0, dataB64: 'SGVsbG8=' }]);
+    // Even if caller mutates afterUndoChunks, redoing and undoing again still yields clean original snapshot
+    if (afterUndoChunks?.[0]) {
+      (afterUndoChunks[0] as { offset: number; dataB64: string }).offset = 777;
+    }
+    project = history.redo(project) as ProjectDocument;
+    expect(project.schematic.components[0]?.params).toEqual({
+      readOnly: true,
+      initialChunks: [{ offset: 16, dataB64: 'AQID' }],
+    });
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components[0]?.params).toEqual({
+      readOnly: false,
+      initialChunks: [{ offset: 0, dataB64: 'SGVsbG8=' }],
+    });
+
+    // Empty [] or undefined initialChunks are omitted cleanly, and extra keys/__proto__ are stripped
+    const emptyMerged = mergeComponentParams(
+      { readOnly: true, initialChunks: [{ offset: 0, dataB64: 'AQ==' }] },
+      { initialChunks: [] },
+    );
+    expect(emptyMerged).toEqual({ readOnly: true });
+    expect(Object.hasOwn(emptyMerged, 'initialChunks')).toBe(false);
+
+    const undefMerged = mergeComponentParams(
+      { readOnly: false, initialChunks: [{ offset: 0, dataB64: 'AQ==' }] },
+      { initialChunks: undefined as unknown as [] },
+    );
+    expect(undefMerged).toEqual({ readOnly: false });
+    expect(Object.hasOwn(undefMerged, 'initialChunks')).toBe(false);
+
+    const jsonDirtyChunk = JSON.parse(
+      '{"readOnly": true, "initialChunks": [{"offset": -0, "dataB64": "AQ==", "__proto__": {"polluted": true}, "extra": 1}]}',
+    ) as ComponentParams;
+    const cleanMerged = mergeComponentParams({}, jsonDirtyChunk);
+    expect(cleanMerged).toEqual({
+      readOnly: true,
+      initialChunks: [{ offset: 0, dataB64: 'AQ==' }],
+    });
+    expect(Object.is(cleanMerged.initialChunks?.[0]?.offset, 0)).toBe(true);
+    expect(Object.hasOwn(cleanMerged.initialChunks?.[0] ?? {}, 'extra')).toBe(false);
+    expect((cleanMerged.initialChunks?.[0] as Record<string, unknown> | undefined)?.polluted).toBe(
+      undefined,
+    );
+    expect(() => structuredClone(cleanMerged)).not.toThrow();
+  });
 });

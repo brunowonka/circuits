@@ -1,4 +1,4 @@
-import type { ComponentId, LogicLevel } from '../core';
+import { type ComponentId, type LogicLevel, MAX_SAFE_COMPONENT_ID } from '../core';
 import {
   ArenaConsumer,
   type ArenaLayout,
@@ -11,6 +11,17 @@ import {
   U64_ACHIEVED_MILLIHZ,
   U64_CURRENT_TICK,
   U64_TARGET_MILLIHZ,
+  VRAM_DIR_ENTRY_BYTES,
+  VRAM_DIR_U16_HEIGHT_OFFSET,
+  VRAM_DIR_U16_PIXEL_FORMAT_OFFSET,
+  VRAM_DIR_U16_STRIDE_BYTES_OFFSET,
+  VRAM_DIR_U16_WIDTH_OFFSET,
+  VRAM_DIR_U32_BYTE_LENGTH_OFFSET,
+  VRAM_DIR_U32_BYTE_OFFSET_OFFSET,
+  VRAM_DIR_U32_DIRTY_GENERATION_OFFSET,
+  VRAM_DIR_U32_RESERVED_OFFSET,
+  VRAM_DIR_U64_COMPONENT_ID_OFFSET,
+  alignUp64,
   validateArenaHeader,
 } from './arena';
 import {
@@ -24,7 +35,7 @@ import {
   type WorkerToMainMessage,
   workerErrorCodeToFaultCode,
 } from './protocol';
-import { type SimBackend, createDefaultSimBackend } from './wasmEngine';
+import { type SimBackend, type VramRegionMetadata, createDefaultSimBackend } from './wasmEngine';
 
 export interface WorkerMessagePort {
   addEventListener(
@@ -35,7 +46,7 @@ export interface WorkerMessagePort {
     type: 'message',
     listener: (ev: { readonly data: MainToWorkerMessage }) => void,
   ): void;
-  postMessage(message: WorkerToMainMessage): void;
+  postMessage(message: WorkerToMainMessage, transfer?: Transferable[]): void;
 }
 
 export interface CreateWorkerRuntimeOptions {
@@ -61,6 +72,40 @@ function isPromiseLike(val: SimBackend | Promise<SimBackend>): val is Promise<Si
   );
 }
 
+function estimateVramRequirementsFromJson(
+  netlistJson: string,
+): { readonly entries: number; readonly bytes: number } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(netlistJson);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  const components = (parsed as { readonly components?: unknown }).components;
+  if (!Array.isArray(components)) {
+    return null;
+  }
+  let entries = 0;
+  let poolCursor = 0;
+  for (const rawComp of components) {
+    if (typeof rawComp !== 'object' || rawComp === null || Array.isArray(rawComp)) {
+      continue;
+    }
+    const typeId = (rawComp as { readonly typeId?: unknown }).typeId;
+    if (typeId === 'io_ascii_display') {
+      entries += 1;
+      poolCursor = alignUp64(poolCursor) + 25;
+    } else if (typeId === 'io_dot_matrix_16') {
+      entries += 1;
+      poolCursor = alignUp64(poolCursor) + 256;
+    }
+  }
+  return { entries, bytes: poolCursor };
+}
+
 export function createWorkerRuntime(
   port: WorkerMessagePort,
   options?: CreateWorkerRuntimeOptions,
@@ -74,11 +119,15 @@ export function createWorkerRuntime(
   let activeSab: SharedArrayBuffer | null = null;
   let activeLayout: ArenaLayout | null = null;
   let consumer: ArenaConsumer | null = null;
+  let u16: Uint16Array | null = null;
   let u32: Uint32Array | null = null;
   let i32: Int32Array | null = null;
   let u64: BigUint64Array | null = null;
   let sabNodeStates: Uint8Array | null = null;
   let sabVramSlices: readonly Uint8Array[] = [];
+  let vramDirtyGenWords: readonly number[] = [];
+  let vramSlotComponentIds: readonly ComponentId[] = [];
+  const vramDirtyGensByComponentId = new Map<ComponentId, number>();
 
   let simStatus: SimStatus = SIM_STATUS_PAUSED;
   let targetHz = 1;
@@ -131,19 +180,122 @@ export function createWorkerRuntime(
     } else {
       consumer.switchArena(sab);
     }
+    u16 = new Uint16Array(sab);
     u32 = new Uint32Array(sab);
     i32 = new Int32Array(sab);
     u64 = new BigUint64Array(sab);
     sabNodeStates = new Uint8Array(sab, layout.nodeStatesOffset, layout.maxNodes);
-    sabVramSlices =
-      layout.vramPoolByteLength > 0
-        ? [new Uint8Array(sab, layout.vramPoolOffset, layout.vramPoolByteLength)]
-        : [];
+    sabVramSlices = [];
+    vramDirtyGenWords = [];
+    vramSlotComponentIds = [];
     framePublishSeq = Atomics.load(u32, U32_FRAME_PUBLISH_SEQ);
     return layout;
   };
 
-  const publishSnapshot = (): void => {
+  const writeVramDirectoryToActiveSab = (
+    descriptors: readonly VramRegionMetadata[],
+    preserveDirtyGens = false,
+  ): void => {
+    if (
+      activeSab === null ||
+      activeLayout === null ||
+      u16 === null ||
+      u32 === null ||
+      u64 === null
+    ) {
+      return;
+    }
+
+    if (!preserveDirtyGens) {
+      vramDirtyGensByComponentId.clear();
+    }
+
+    const slices: Uint8Array[] = [];
+    const genWords: number[] = [];
+    const slotCompIds: ComponentId[] = [];
+    const activeCompIds = new Set<ComponentId>();
+    let poolCursor = activeLayout.vramPoolOffset;
+    const poolEnd = activeLayout.vramPoolOffset + activeLayout.vramPoolByteLength;
+    const limit = Math.min(descriptors.length, activeLayout.vramDirMaxEntries);
+
+    for (let slot = 0; slot < limit; slot++) {
+      const desc = descriptors[slot];
+      if (desc === undefined) {
+        break;
+      }
+      const byteOffset = alignUp64(poolCursor);
+      if (byteOffset + desc.byteLength > poolEnd) {
+        break;
+      }
+      poolCursor = byteOffset + desc.byteLength;
+
+      const entryBase = activeLayout.vramDirOffset + slot * VRAM_DIR_ENTRY_BYTES;
+      const u64Base = entryBase >>> 3;
+      const u32Base = entryBase >>> 2;
+      const u16Base = entryBase >>> 1;
+
+      Atomics.store(u64, u64Base + VRAM_DIR_U64_COMPONENT_ID_OFFSET, BigInt(desc.componentId));
+      u32[u32Base + VRAM_DIR_U32_BYTE_OFFSET_OFFSET] = byteOffset;
+      u32[u32Base + VRAM_DIR_U32_BYTE_LENGTH_OFFSET] = desc.byteLength;
+      u16[u16Base + VRAM_DIR_U16_WIDTH_OFFSET] = desc.width;
+      u16[u16Base + VRAM_DIR_U16_HEIGHT_OFFSET] = desc.height;
+      u16[u16Base + VRAM_DIR_U16_PIXEL_FORMAT_OFFSET] = desc.pixelFormat;
+      u16[u16Base + VRAM_DIR_U16_STRIDE_BYTES_OFFSET] = desc.strideBytes;
+      const dirtyGenWord = u32Base + VRAM_DIR_U32_DIRTY_GENERATION_OFFSET;
+      const initialGen = preserveDirtyGens
+        ? (vramDirtyGensByComponentId.get(desc.componentId) ?? 0)
+        : 0;
+      Atomics.store(u32, dirtyGenWord, initialGen);
+      u32[u32Base + VRAM_DIR_U32_RESERVED_OFFSET] = 0;
+
+      activeCompIds.add(desc.componentId);
+      slices.push(new Uint8Array(activeSab, byteOffset, desc.byteLength));
+      genWords.push(dirtyGenWord);
+      slotCompIds.push(desc.componentId);
+    }
+
+    if (preserveDirtyGens) {
+      for (const existingId of vramDirtyGensByComponentId.keys()) {
+        if (!activeCompIds.has(existingId)) {
+          vramDirtyGensByComponentId.delete(existingId);
+        }
+      }
+    }
+
+    for (let slot = slices.length; slot < activeLayout.vramDirMaxEntries; slot++) {
+      const entryBase = activeLayout.vramDirOffset + slot * VRAM_DIR_ENTRY_BYTES;
+      const u64Base = entryBase >>> 3;
+      const u32Base = entryBase >>> 2;
+      Atomics.store(u64, u64Base + VRAM_DIR_U64_COMPONENT_ID_OFFSET, 0n);
+      u32[u32Base + 2] = 0;
+      u32[u32Base + 3] = 0;
+      u32[u32Base + 4] = 0;
+      u32[u32Base + 5] = 0;
+      Atomics.store(u32, u32Base + VRAM_DIR_U32_DIRTY_GENERATION_OFFSET, 0);
+      u32[u32Base + VRAM_DIR_U32_RESERVED_OFFSET] = 0;
+    }
+
+    sabVramSlices = slices;
+    vramDirtyGenWords = genWords;
+    vramSlotComponentIds = slotCompIds;
+  };
+
+  const bumpDirtyGen = (slot: number): void => {
+    if (u32 === null) {
+      return;
+    }
+    const word = vramDirtyGenWords[slot];
+    if (word !== undefined) {
+      const nextGen = (Atomics.load(u32, word) + 1) >>> 0;
+      Atomics.store(u32, word, nextGen);
+      const compId = vramSlotComponentIds[slot];
+      if (compId !== undefined) {
+        vramDirtyGensByComponentId.set(compId, nextGen);
+      }
+    }
+  };
+
+  const publishSnapshot = (forceAllVram = false): void => {
     if (
       backend === null ||
       activeSab === null ||
@@ -158,7 +310,9 @@ export function createWorkerRuntime(
 
     const activeNodes = Math.min(backend.getNodeCount(), activeLayout.maxNodes);
     backend.copyNodeStatesTo(sabNodeStates);
-    const activeVramCount = backend.copyDirtyVramTo(sabVramSlices);
+    const activeVramCount = forceAllVram
+      ? backend.copyAllVramTo(sabVramSlices, bumpDirtyGen)
+      : backend.copyDirtyVramTo(sabVramSlices, bumpDirtyGen);
 
     Atomics.store(u64, U64_CURRENT_TICK, backend.getCurrentTick());
     Atomics.store(u64, U64_ACHIEVED_MILLIHZ, achievedMilliHz);
@@ -225,9 +379,10 @@ export function createWorkerRuntime(
     code: WorkerErrorCode,
     message: string,
     diagnostic?: Extract<WorkerToMainMessage, { readonly type: 'CommandError' }>['diagnostic'],
+    forceAllVram = false,
   ): void => {
     lastFaultCode = workerErrorCodeToFaultCode(code);
-    publishSnapshot();
+    publishSnapshot(forceAllVram);
     const msg: WorkerToMainMessage = {
       type: 'CommandError',
       requestId,
@@ -335,9 +490,10 @@ export function createWorkerRuntime(
             );
             return;
           }
+          writeVramDirectoryToActiveSab(backend.getVramDescriptors(), true);
           lastFaultCode = 0;
           drainAndApplyPokes();
-          publishSnapshot();
+          publishSnapshot(true);
           if (loopTimer === null) {
             scheduleLoop();
           }
@@ -369,6 +525,25 @@ export function createWorkerRuntime(
             return;
           }
 
+          const vramReq = estimateVramRequirementsFromJson(msg.netlistJson);
+          if (
+            vramReq !== null &&
+            (vramReq.entries > activeLayout.vramDirMaxEntries ||
+              vramReq.bytes > activeLayout.vramPoolByteLength)
+          ) {
+            if (msg.nextArena !== undefined) {
+              writeVramDirectoryToActiveSab(backend.getVramDescriptors(), true);
+            }
+            sendError(
+              msg.requestId,
+              'ARENA_CAPACITY_EXCEEDED',
+              `Netlist VRAM requirement (${vramReq.entries} entries, ${vramReq.bytes} bytes) exceeds arena capacity (${activeLayout.vramDirMaxEntries} entries, ${activeLayout.vramPoolByteLength} bytes).`,
+              undefined,
+              msg.nextArena !== undefined,
+            );
+            return;
+          }
+
           const resolvedHeldButtons =
             msg.mode === 'coldReset'
               ? resolveHeldButtons(msg.heldButtons, msg.ringWriteIdxAtSend, prevArenaGen)
@@ -381,10 +556,20 @@ export function createWorkerRuntime(
             activeLayout.maxNodes,
           );
           if (!loadRes.ok) {
-            sendError(msg.requestId, loadRes.code, loadRes.message, loadRes.diagnostic);
+            if (msg.nextArena !== undefined) {
+              writeVramDirectoryToActiveSab(backend.getVramDescriptors(), true);
+            }
+            sendError(
+              msg.requestId,
+              loadRes.code,
+              loadRes.message,
+              loadRes.diagnostic,
+              msg.nextArena !== undefined,
+            );
             return;
           }
 
+          writeVramDirectoryToActiveSab(backend.getVramDescriptors(), msg.mode === 'preserveState');
           lastFaultCode = 0;
           drainAndApplyPokes();
           publishSnapshot();
@@ -491,6 +676,107 @@ export function createWorkerRuntime(
           lastFaultCode = 0;
           publishSnapshot();
           sendAck(msg.requestId, 'SetTargetHz');
+          return;
+        }
+
+        case 'ReadMemory': {
+          if (
+            !Number.isSafeInteger(msg.componentId) ||
+            msg.componentId < 1 ||
+            msg.componentId > MAX_SAFE_COMPONENT_ID
+          ) {
+            sendError(
+              msg.requestId,
+              'INVALID_COMMAND_ARGS',
+              `Invalid memory ComponentId: ${String(msg.componentId)}.`,
+            );
+            return;
+          }
+          if (!Number.isInteger(msg.offset) || msg.offset < 0 || msg.offset > 65_535) {
+            sendError(
+              msg.requestId,
+              'INVALID_COMMAND_ARGS',
+              `Memory offset ${String(msg.offset)} out of bounds 0..=65535.`,
+            );
+            return;
+          }
+          if (!Number.isInteger(msg.length) || msg.length < 1 || msg.offset + msg.length > 65_536) {
+            sendError(
+              msg.requestId,
+              'INVALID_COMMAND_ARGS',
+              `Memory length ${String(msg.length)} at offset ${msg.offset} out of bounds 1..=65536.`,
+            );
+            return;
+          }
+          const out = new Uint8Array(msg.length);
+          const readRes = backend.copyMemorySlice(msg.componentId, msg.offset, out);
+          if (!readRes.ok) {
+            sendError(msg.requestId, readRes.code, readRes.message, readRes.diagnostic);
+            return;
+          }
+          if (lastFaultCode !== 0) {
+            lastFaultCode = 0;
+            publishSnapshot();
+          }
+          port.postMessage(
+            {
+              type: 'MemoryData',
+              requestId: msg.requestId,
+              componentId: msg.componentId,
+              offset: msg.offset,
+              data: out,
+              tick: backend.getCurrentTick(),
+              arenaGeneration: getArenaGeneration(),
+              netlistGeneration: backend.getNetlistGeneration(),
+            },
+            [out.buffer],
+          );
+          return;
+        }
+
+        case 'WriteMemory': {
+          if (
+            !Number.isSafeInteger(msg.componentId) ||
+            msg.componentId < 1 ||
+            msg.componentId > MAX_SAFE_COMPONENT_ID
+          ) {
+            sendError(
+              msg.requestId,
+              'INVALID_COMMAND_ARGS',
+              `Invalid memory ComponentId: ${String(msg.componentId)}.`,
+            );
+            return;
+          }
+          if (!Number.isInteger(msg.offset) || msg.offset < 0 || msg.offset > 65_535) {
+            sendError(
+              msg.requestId,
+              'INVALID_COMMAND_ARGS',
+              `Memory offset ${String(msg.offset)} out of bounds 0..=65535.`,
+            );
+            return;
+          }
+          if (
+            !(msg.data instanceof Uint8Array) ||
+            msg.data.byteLength < 1 ||
+            msg.offset + msg.data.byteLength > 65_536
+          ) {
+            sendError(
+              msg.requestId,
+              'INVALID_COMMAND_ARGS',
+              'WriteMemory requires a non-empty Uint8Array within 0..=65535.',
+            );
+            return;
+          }
+          const writeRes = backend.writeMemorySlice(msg.componentId, msg.offset, msg.data);
+          if (!writeRes.ok) {
+            sendError(msg.requestId, writeRes.code, writeRes.message, writeRes.diagnostic);
+            return;
+          }
+          if (lastFaultCode !== 0) {
+            lastFaultCode = 0;
+            publishSnapshot();
+          }
+          sendAck(msg.requestId, 'WriteMemory');
           return;
         }
       }

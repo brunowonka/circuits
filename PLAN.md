@@ -1,15 +1,15 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`101` tracked items)
-- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7 follow-ups
+- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`119` tracked items)
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
 ---
 
 ## Current Focus
 
-- **Active Phase**: **Phase 7 — Sample Project Picker & Curated Sample Circuits — Complete (Milestones M1–M4 + E2E Track Complete)** (`100/101` tracked requirements `[x]`; only future extension `REQ-REND-004` remains `[ ]`)
+- **Active Phase**: **Project Complete — Phases 1–9 Complete** (`119/119` tracked requirements `[x]`, `0` `[~]`, `0` `[ ]`, plus all `6/6` curated samples `SAMPLE-01`–`SAMPLE-06` `[x]` in [STATUS.md](STATUS.md))
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -45,7 +45,17 @@
       - **M2 (Sample Loader & Tabbed Project Manager UI)**: Implemented `web/src/storage/sampleCatalog.ts` (`SampleManifestV1`, `resolvePublicAssetUrl`, `parseSampleManifest`, `createSampleCatalogService`, URL traversal/scheme guards, `sampleCatalog.test.ts`), extended `WorkspaceLogic`/`WorkspaceStore` (`fetchFn`, `AbortController`, `sessionEpoch`, `PendingUnsavedAction` `'load-sample'`, `isResolvingUnsavedAction`, clean in-memory bundle load, `fitToView()`), and updated `ProjectManagerModal.svelte` + `modalFocus.ts` with WAI-ARIA `tablist` (`Saved Projects` | `Sample Projects`), arrow/Home/End navigation, sidebar hiding, and loading/empty/error-retry states (`workspaceLogic.test.ts`, `modalFocus.test.ts`).
       - **M3 (Static Sample Manifest & Four Curated Sample Circuits)**: Shipped `web/public/samples/manifest.json` and all 4 `ProjectBundleV1` circuits (`8-bit-adder-with-gates.json`, `8-bit-counter-with-gates.json`, `flip-flops-with-gates.json`, `7-segment-encoder.json`) with `anno_box`/`anno_label` organizational annotations, clean `compileSchematic` output, Vite build copying (`web/dist/samples/`), and `scripts/serve-static.py` `application/json` + COOP/COEP serving.
       - **E2E & M4 (Tiers 1–5 E2E Verification, Adversarial Hardening & Gate Closure)**: Passed `105/105` Phase 7 E2E tests across `5` files (`phase7_t1_features.test.ts` `35`, `phase7_t2_boundaries.test.ts` `35`, `phase7_t3_pairwise.test.ts` `14`, `phase7_t4_scenarios.test.ts` `7`, `phase7_t5_adversarial.test.ts` `14`), resolved 4 Tier 5 modal/async-token concurrency bugs across `workspaceLogic.ts`/`workspace.svelte.ts`/`ProjectManagerModal.svelte`, updated [STATUS.md](STATUS.md) (`100/101` `[x]`, `REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`, `SAMPLE-01`–`SAMPLE-04` `[x]`), and passed full workspace gates (`58/58` Vitest files / `974/974` tests, `64/64` Rust tests, `114` Biome files, `svelte-check`/`tsc` `0` errors, `vite build`, `audit-status.sh`, `validate-wireframes.py`).
-- **Next Actionable Step**: Phase 7 is complete (`100/101` `[x]`); only future extension `REQ-REND-004` (Crisp Pixel-Screen Scaling) remains `[ ]` for a post-MVP peripheral phase.
+  14. **Phase 8 Complete — Milestones M1–M5 (`COMP-022`–`036`, `REQ-REND-004`, `REQ-UI-006`, `REQ-STOR-007`, `IPC-004`)**:
+      - **M1 (Specs, Decision Log `008`, IPC & Wireframes)**: Authored [decision-log/008-component-library-expansion-and-samples.md](decision-log/008-component-library-expansion-and-samples.md) (indexed in [decision-log/README.md](decision-log/README.md)), updated [IPC_PROTOCOL.md](IPC_PROTOCOL.md), [COMPONENTS.md](COMPONENTS.md), and [REQUIREMENTS.md](REQUIREMENTS.md), and authored wireframes [10-component-library-expansion-2.md](docs/wireframes/10-component-library-expansion-2.md), [11-memory-detail-modal.md](docs/wireframes/11-memory-detail-modal.md), and [12-expanded-palette-and-inspector-2.md](docs/wireframes/12-expanded-palette-and-inspector-2.md) (`validate-wireframes.py` `48/48` PASS).
+      - **M2 (Headless Core Catalog, Compiler & Compact Memory Storage)**: Expanded `web/src/core/catalog.ts` to `10` ordered categories with `COMP-022`–`036`, added `web/src/core/memory.ts` (RFC 4648 base64 sparse chunks), enforced `{ requireOrdered: true }` in `compiler.ts`/`codec.ts`/`workspaceLogic.ts` (`BUG-T5-02`), and added unit tests (`catalog.test.ts`, `memory.test.ts`, `compiler.test.ts`, `codec.test.ts`).
+      - **M3 (Rust `sim-core`, `sim-wasm` FFI & Worker VRAM / Memory RPC)**: Enlarged `OutputNodes` to `12` (`types.rs`), implemented `COMP-022`–`036` + VRAM dirty tracking + `read_memory_slice`/`write_memory_slice` (`netlist.rs`, `engine.rs`, `sim-wasm`), rebuilt Wasm, added `nextArena` VRAM growth + `ReadMemory`/`WriteMemory` RPCs + `vramDirtyGensByComponentId`/`mockVramDirtyGenByComponentId` `preserveState` retention (`BUG-T5-01`), and verified `MockSimEngine` parity (`77/77` Rust, `parity.test.ts`).
+      - **M4 (PixiJS v8 Renderer, Nearest-Neighbor VRAM & Memory Detail Modal)**: Added cached symbols for `COMP-022`–`036`, `io_dot_matrix_16` `BufferImageSource` (`scaleMode: 'nearest'`, reusable staging `Uint8Array`, **REQ-REND-004**), `io_ascii_display` (`25×1` VRAM), `mem_rw_64k` (`RAM`/`ROM` badge + double-click trigger), `PropertyInspector.svelte` ALU truth table, `activePeekIc` isolation (`BUG-T5-03`), and **Modal D (`MemoryDetailModal.svelte`, `REQ-UI-006`)** with `4,096`-row virtualized `4×32-bit` table, `BE`/`LE` toggle, inline hex/ASCII edit, ROM lock, and `sessionEpoch`/`lastLoadedSessionEpoch`/edit-state guards (`BUG-T5-04`).
+      - **M5 (E2E Tiers 1–5, Tier 5 Adversarial Hardening & Tech Lead Sign-Off)**: Passed `230/230` Phase 8 E2E tests (`phase8_t1..t5_*.test.ts`), `1,250/1,250` Vitest across `65` files, `77/77` Rust tests, `124` Biome files, `svelte-check`/`tsc` (`0` errors), `vite build` (`928` modules), `audit-codebase.sh` (`0` violations), and `validate-wireframes.py` (`48/48` PASS); transitioned all 18 Phase 8 items to `[x]` in [STATUS.md](STATUS.md) (`118/119 [x]`).
+  15. **Phase 9 Complete — Milestones M1–M3 & Final Closeout (`SAMPLE-05`, `SAMPLE-06`, `REQ-STOR-008`)**:
+      - **M1 (Pre-Condition Gate & Per-Sample Specs)**: Confirmed `118/119 [x]` Phase 8 exit gate, authored [docs/samples/hello-world-memory-display.md](docs/samples/hello-world-memory-display.md) (`SAMPLE-05`) and [docs/samples/dot-matrix-switch-scanner.md](docs/samples/dot-matrix-switch-scanner.md) (`SAMPLE-06`), and updated [docs/samples/README.md](docs/samples/README.md) (`SAMPLE-01`–`SAMPLE-06`).
+      - **M2 (Curated Sample Circuits & Manifest)**: Shipped `web/public/samples/hello-world-memory-display.json` (`13` components, `54` wires, `mem_rw_64k` ROM `"Hello World     \xFF"` -> `io_ascii_display` + `gate_and_8` reset), `web/public/samples/dot-matrix-switch-scanner.json` (`360` components incl. `256 × io_switch` `16×16` grid + `85 × mux_4to1_1` `256:1` tree -> `io_dot_matrix_16`, `1,780` wires), and updated `web/public/samples/manifest.json` (`6` entries).
+      - **M3 (E2E Verification, Performance Optimization & Final Sign-Off)**: Added `web/src/e2e/phase9_samples.test.ts` (`6/6`: `T1-P9-01`, `T2-P9-02`, `T3-P9-03`, `T2-P9-04`, `T4-P9-05`, `T3-P9-06`) and updated `phase7_t1..t5`, `sampleCatalog.test.ts`, and `tier1`/`tier4` E2E checks; applied non-weakening `O(W log W)` compiler/routing (`compiler.ts`, `routing.ts`), `SchematicScene.ts` pooling/`syncState` short-circuit/`clearRendererAssetListeners`, `hitTest.ts` Step 1 AABB pre-filter, and `getCustomIcRegistry()` memoization; passed Tech Lead Final Sign-Off Audit (`77/77` Rust, `1,259/1,259` Vitest across `66` files, `125` Biome files, `0` `svelte-check`/`tsc` errors, `vite build` `928` modules, `audit-codebase.sh` `0` violations, `validate-wireframes.py` `48/48` PASS) and transitioned `REQ-STOR-008`, `SAMPLE-05`, and `SAMPLE-06` to `[x]` in [STATUS.md](STATUS.md) (`119/119 [x]`, `audit-status.sh` 100% parity).
+- **Next Actionable Step**: **None — Project Complete (Phases 1–9 Complete, `119/119 [x]` requirements & `6/6` curated samples verified).** Run `./scripts/check.sh` to re-verify or `./scripts/dev.sh --host localhost` to launch the app.
 
 ---
 
@@ -60,6 +70,8 @@ We build **outside-in from a rock-solid boundary contract**:
 5. **Phase 5 — Component Library Expansion (`COMP-011`–`COMP-021`)** *(Completed — Milestones 5A–5E Complete)*
 6. **Phase 6 — Clock Synchronization & Visual Organizational Components** *(Completed — Milestones M1–M5 Complete)*
 7. **Phase 7 — Sample Project Picker & Curated Sample Circuits** *(Completed — Milestones M1–M4 & E2E Track Complete)*
+8. **Phase 8 — Component Library Expansion II (`COMP-022`–`COMP-036`), VRAM Pipeline & Memory Detail Modal** *(Completed — Milestones M1–M5 & Tech Lead Sign-Off Complete)*
+9. **Phase 9 — Expanded Curated Sample Circuits (`SAMPLE-05` & `SAMPLE-06`)** *(Completed — Milestones M1–M3 & Final Tech Lead / PM Sign-Off Complete)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -277,3 +289,59 @@ We build **outside-in from a rock-solid boundary contract**:
 - All four curated sample circuits (`SAMPLE-01`–`SAMPLE-04`) are documented in `docs/samples/`, shipped as valid `ProjectBundleV1` JSONs under `web/public/samples/` indexed by `manifest.json`, annotated with `anno_box`/`anno_label`, and verified end-to-end (`105/105` Phase 7 E2E tests across Tiers 1–5) against every documented truth table and timing requirement.
 - Users can browse **Sample Projects** inside the Project Manager modal, handle unsaved edits safely, retry failed manifest fetches, and load any sample cleanly in memory with automatic `fitToView()`.
 - `REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`, and `SAMPLE-01`–`SAMPLE-04` are `[x]` in [STATUS.md](STATUS.md) (`100/101` `[x]`, leaving only future `REQ-REND-004`), and `58/58` Vitest files (`974/974` tests), `64/64` Rust tests, `audit-status.sh` (`100%` parity), `validate-wireframes.py`, and `vite build` pass with zero errors/warnings.
+
+---
+
+### Phase 8: Component Library Expansion II (`COMP-022`–`COMP-036`), VRAM Pipeline & Memory Detail Modal *(Completed — Milestones M1–M5 Complete)*
+**Objective**: Add 15 new built-in simulation primitives (`seq_roll_latch_8`, `mux_2to1_1`, `mux_2to1_4`, `mux_2to1_8`, `mux_4to1_1`, `mux_4to1_4`, `gate_and_4`, `gate_and_8`, `gate_nor_4`, `gate_nor_8`, `gate_xnor`, `arith_alu_8`, `io_ascii_display`, `mem_rw_64k`, `io_dot_matrix_16`), activate SAB VRAM streaming (`IPC-004`) and nearest-neighbor pixel rendering (**REQ-REND-004**), implement sparse `64 KiB` memory image persistence (**REQ-STOR-007**), and ship the virtualized hybrid Hex/ASCII Memory Detail View Modal (**REQ-UI-006**) backed by `ReadMemory`/`WriteMemory` Worker RPCs.
+
+#### Milestones
+1. **Milestone M1 — Specifications, Decision Log `008`, IPC & Wireframes** *(Completed)*:
+   - Authored [decision-log/008-component-library-expansion-and-samples.md](decision-log/008-component-library-expansion-and-samples.md) (indexed in [decision-log/README.md](decision-log/README.md)).
+   - Updated [IPC_PROTOCOL.md](IPC_PROTOCOL.md) (§3.1–3.4 `COMP-022`–`036`, `MemRw64kParams`, §4.1–4.2 `ReadMemory`/`WriteMemory`, §4.3 & §5.6–5.7 dynamic SAB VRAM allocation & publish ordering, §7.1–7.2 FFI), [COMPONENTS.md](COMPONENTS.md) (`10` categories, `COMP-022`–`COMP-036`), [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-REND-004`, `REQ-UI-006`, `REQ-STOR-007`, `REQ-STOR-008`), [PLAN.md](PLAN.md), and [STATUS.md](STATUS.md).
+   - Authored low-fi wireframes in `docs/wireframes/10-component-library-expansion-2.{md,svg}`, `11-memory-detail-modal.{md,svg}`, and `12-expanded-palette-and-inspector-2.{md,svg}`, registered in `docs/wireframes/README.md`, and verified `validate-wireframes.py` & `audit-status.sh`.
+2. **Milestone M2 — Headless Core Catalog, Compiler & Compact Memory Storage (`Catalog` sub-stage)** *(Completed)*:
+   - Extended `web/src/core/{catalog,netlist,schematic,compiler,commands}.ts`: expanded `PaletteCategory` to `10` ordered groups (`'Multiplexers'`, `'Memory'`), registered `COMP-022`–`COMP-036` descriptors/pinouts, updated `mergeComponentParams` & `compileSchematic` (`mem_rw_64k` `readOnly`/`initialChunks`, visual `color` stripping on `io_dot_matrix_16`).
+   - Added `web/src/core/memory.ts` and extended `web/src/storage/codec.ts` & `web/src/core/compiler.ts` with canonical sparse RFC 4648 base64 `initialChunks` encoding/decoding (`>= 16`-zero-byte gap splitting, `{ requireOrdered: true }`) and `readOnly` validation (**REQ-STOR-007**), plus unit tests (`catalog.test.ts`, `memory.test.ts`, `compiler.test.ts`, `codec.test.ts`).
+3. **Milestone M3 — Rust `sim-core`, `sim-wasm` FFI & Worker VRAM / Memory RPC (`Sim Engine` sub-stage)** *(Completed)*:
+   - Enlarged `OutputNodes` in `crates/sim-core/src/types.rs` (`MAX_COMPONENT_OUTPUTS = 12`), added `COMP-022`–`COMP-036` `ComponentKind`/`ComponentKindId` variants and `ValidatedNetlist` param checks (`netlist.rs`), and implemented unit-delay evaluation, `Tick(0→1)` settling (`gate_nor_4/8`, `gate_xnor`, `arith_alu_8`), `clear_idle_queue()` `curr_clk != prev_clk` guards, `PreserveState` migration, `read_memory_slice` / `write_memory_slice`, and VRAM dirty tracking (`engine.rs`) with `60` `sim-core` tests (incl. `8` `proptest`).
+   - Extended `crates/sim-wasm/src/{dto,lib}.rs` with VRAM metadata/staging and `copy_memory_slice`/`write_memory_slice` FFI exports (`17` `sim-wasm` tests), rebuilt Wasm (`./scripts/build-wasm.sh`), and implemented SAB VRAM `nextArena` growth (`arena.ts`), `sim.worker.ts`, `wasmEngine.ts`, `client.ts` (`ReadMemory`/`WriteMemory`, `vramDirtyGensByComponentId`/`mockVramDirtyGenByComponentId` retention), and `MockSimEngine` parity (`parity.test.ts`).
+4. **Milestone M4 — PixiJS v8 Renderer, Nearest-Neighbor VRAM & Memory Detail Modal (`Render/UX` sub-stage)** *(Completed)*:
+   - Extended `web/src/renderer/{theme,assets,hitTest,interaction,SchematicScene,PixiSchematicRenderer}.ts`: cached trapezoid MUXes, wide 4-/8-input gates & XNOR, rolling latch, ALU + dirty-checked live opcode badge, `io_ascii_display` (`25×1` VRAM dirty-checked `Pixi.Text`), `io_dot_matrix_16` (`16×16` `BufferImageSource` with `scaleMode: 'nearest'` & reusable non-shared staging `Uint8Array`, **REQ-REND-004**), `mem_rw_64k` (`RAM`/`ROM` badge, `sig` including `readOnly` & excluding `initialChunks`, canvas double-click Modal D trigger).
+   - Extended `web/src/ui/` (`PartsPalette.svelte` `10` categories, `PropertyInspector.svelte` ALU truth table + memory/display readouts, `workspaceLogic.ts` / `workspace.svelte.ts` with `activePeekIc` isolation) and built **Modal D (`MemoryDetailModal.svelte`, `memoryDetailHelpers.ts`, `REQ-UI-006`)** with `modalFocus.ts` focus trapping, `4,096`-row virtualized `4×32-bit` word table (`BE` default + `LE` toggle), inline hex/ASCII editing, `Save edits to Initial Image`, ROM lock/unlock, 2-step Clear/Restore, and `sessionEpoch`/`lastLoadedSessionEpoch`/edit-state cleanup.
+5. **Milestone M5 — E2E Verification, Adversarial Hardening & Gate Closure** *(Completed)*:
+   - Verified `230/230` Phase 8 E2E Tiers 1–5 tests (`phase8_t1_features.test.ts` `96`, `phase8_t2_boundaries.test.ts` `96`, `phase8_t3_pairwise.test.ts` `19`, `phase8_t4_scenarios.test.ts` `9`, `phase8_t5_adversarial.test.ts` `10`), resolving `BUG-T5-01..04`.
+   - Passed `./scripts/check.sh` (`77/77` Rust, `1,250/1,250` Vitest across `65` files, `124` Biome files, `0` `svelte-check`/`tsc` errors), `vite build` (`928` modules), `audit-codebase.sh` (`0` violations), `validate-wireframes.py` (`48/48` PASS), and `audit-status.sh` (`118/119 [x]`), transitioning all 18 Phase 8 items to `[x]` in [STATUS.md](STATUS.md) and advancing `Current Focus` to Phase 9.
+
+#### Targeted Requirements
+- `COMP-022` – `COMP-036` *(Verified `[x]`)*
+- `REQ-REND-004`, `REQ-UI-006`, `REQ-STOR-007` *(Verified `[x]`)*
+- `IPC-004`, `IPC-005`, `REQ-SIM-001` – `011`, `REQ-NET-002`, `REQ-NET-003`, `REQ-EDIT-002`, `REQ-EDIT-003`, `REQ-UI-001`, `REQ-UI-003`, `ARCH-003`, `ARCH-005`, `STYLE-*` *(Supporting invariants — Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- All `COMP-022`–`COMP-036` rows `[x]` across `Catalog`, `Render/UX`, and `Sim Engine`, plus `REQ-REND-004`, `REQ-UI-006`, and `REQ-STOR-007` `[x]` in [STATUS.md](STATUS.md).
+- `./scripts/check.sh`, `audit-codebase.sh`, `audit-status.sh`, and `validate-wireframes.py` pass with zero errors/warnings.
+
+---
+
+### Phase 9: Expanded Curated Sample Circuits (`SAMPLE-05` & `SAMPLE-06`) *(Completed — Milestones M1–M3 Complete)*
+**Objective**: Strictly after **Phase 8** passes all component, rendering, simulation, modal, and audit gates (`ORIGINAL_REQUEST.md:23`), author, ship, and E2E-verify two new annotated curated sample projects (**REQ-STOR-008**): **Sample 5 (`hello-world-memory-display`)** and **Sample 6 (`dot-matrix-switch-scanner`)**.
+
+#### Milestones
+1. **Milestone M1 — Pre-Condition Gate & Per-Sample Specifications (`docs/samples/`)** *(Completed)*:
+   - Confirmed Phase 8 exit criteria 100% `[x]` in [STATUS.md](STATUS.md) (`118/119 [x]`).
+   - Authored `docs/samples/hello-world-memory-display.md` (`SAMPLE-05`) and `docs/samples/dot-matrix-switch-scanner.md` (`SAMPLE-06`) and registered both in [docs/samples/README.md](docs/samples/README.md).
+2. **Milestone M2 — Curated `ProjectBundleV1` Circuits & Manifest (`web/public/samples/`)** *(Completed)*:
+   - Built `web/public/samples/hello-world-memory-display.json` (`13` components: `io_clock` `halfPeriodTicks: 10`, `gate_not` `!clock`, `seq_counter_8`, `mem_rw_64k` ROM `"Hello World     \xFF"`, `gate_and_8`, `io_ascii_display` + `3` `anno_box` + `4` `anno_label`; `54` wires).
+   - Built `web/public/samples/dot-matrix-switch-scanner.json` (`360` components: `256 × io_switch` in a `16 × 16` grid matching the display + `85 × mux_4to1_1` `256:1` tree + `seq_counter_8` + `io_clock` + `gate_not` + `io_dot_matrix_16` + `13` `anno_box` + `2` `anno_label`; `1,780` wires).
+   - Registered both in `web/public/samples/manifest.json` (`6` entries) and verified `importProjectBundle()` + `compileSchematic()` emit zero diagnostics.
+3. **Milestone M3 — E2E Verification & Gate Closure** *(Completed)*:
+   - Added `web/src/e2e/phase9_samples.test.ts` (`6/6`: `T1-P9-01`..`T3-P9-06`) verifying `SAMPLE-05` (`"Hello World     "` shift-in, `0xFF` clear & wrap to index `0` with zero duplicate `'H'`) and `SAMPLE-06` (`256`-switch `16 × 16` layout alignment, `REQ-EDIT-007`, `REQ-REND-004`, full scan cycle updating all `256` pixels on `io_dot_matrix_16`), alongside `phase7_t1..t5`, `sampleCatalog.test.ts`, and `WasmSimBackend` vs `MockSimBackend` parity.
+   - Passed `./scripts/check.sh` (`77/77` Rust, `1,259/1,259` Vitest across `66` files, `125` Biome files, `0` `svelte-check`/`tsc` errors), `vite build` (`928` modules), `audit-codebase.sh` (`0` violations), `audit-status.sh` (`119/119 [x]`, 100% parity), and `validate-wireframes.py` (`48/48` PASS), transitioning `REQ-STOR-008` and `SAMPLE-05`–`SAMPLE-06` to `[x]` in [STATUS.md](STATUS.md) and closing Phase 9.
+
+#### Targeted Requirements
+- `REQ-STOR-008`, `SAMPLE-05`, `SAMPLE-06` *(Verified `[x]`)*
+- `REQ-STOR-005`, `REQ-STOR-006`, `REQ-STOR-007`, `REQ-EDIT-009`, `COMP-023`–`027`, `COMP-029`, `COMP-034`–`036` *(Supporting dependencies — Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- `SAMPLE-05` and `SAMPLE-06` are documented in `docs/samples/`, registered in `web/public/samples/manifest.json`, pass `importProjectBundle()` and `compileSchematic()`, and pass E2E behavioral verification against `SimEngine` (`REQ-STOR-008` and `SAMPLE-05`–`SAMPLE-06` `[x]` in [STATUS.md](STATUS.md), `119/119` `[x]`, `audit-status.sh` 100% parity, `validate-wireframes.py` PASS, `audit-codebase.sh` PASS).

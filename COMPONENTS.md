@@ -1,15 +1,15 @@
 # Component Library Specification (`COMPONENTS.md`)
 
-**Document Status**: Active Specification (`COMP-001`–`COMP-021`, plus Non-Simulation Schematic Annotations)  
+**Document Status**: Active Specification (`COMP-001`–`COMP-036`, plus Non-Simulation Schematic Annotations)  
 **Companion Specifications**:
 - [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Normative functional requirements (`REQ-*`)
 - [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — System architecture & `SharedArrayBuffer` IPC (`ARCH-*`, `IPC-*`)
 
 **Conventions**:
 - Every supported built-in component has a permanent requirement ID (`COMP-NNN`) for implementation and test tracking, and a unique `snake_case` **Code Identifier (`typeId`)** shared across TypeScript schemas, serialized project JSON, and the Rust/Wasm netlist compiler.
-- Built-in Palette Categories are `'Logic Gates'`, `'Sequential'`, `'Arithmetic'`, `'Inputs & Sources'`, `'Indicators & Displays'`, `'Subcircuit Ports'`, `'Annotations'`, and `'Custom ICs'`.
+- Built-in Palette Categories (`10` ordered groups) are `'Logic Gates'`, `'Multiplexers'`, `'Sequential'`, `'Memory'`, `'Arithmetic'`, `'Inputs & Sources'`, `'Indicators & Displays'`, `'Subcircuit Ports'`, `'Annotations'`, and `'Custom ICs'`.
 - Pin positions and visual orientations are described at default rotation (`0°`), where inputs enter on the **West (left)** edge (`localX = 0`) and outputs exit on the **East (right)** edge (`localX = gridWidth`). All components support `0°`, `90°`, `180°`, and `270°` rotation (**REQ-EDIT-003**) and the common `label: string` property (**REQ-COMP-004**); only component-specific properties are listed under **Configurable Properties** below.
-- All pins in v1 have `bitWidth = 1` (**REQ-NET-003**), carrying binary values `0` or `1` (**REQ-SIM-001**), with undriven inputs defaulting to `0` (**REQ-SIM-002**). Multi-bit ports (`COMP-015`–`COMP-021`) expose discrete 1-bit pins indexed **LSB-first** from top (`bit 0` at `localY = 1`) to bottom (`bit 7` at `localY = 8`) at `0°` rotation.
+- All pins in v1 have `bitWidth = 1` (**REQ-NET-003**), carrying binary values `0` or `1` (**REQ-SIM-001**), with undriven inputs defaulting to `0` (**REQ-SIM-002**). Multi-bit ports (`COMP-015`–`COMP-036`) expose discrete 1-bit pins indexed **LSB-first** from top (`bit 0` at lowest `localY`, e.g., `localY = 1`) to bottom (`bit N-1`) at `0°` rotation.
 
 ---
 
@@ -38,6 +38,21 @@
 | **COMP-019** | `io_7seg` | 7-Segment Display | Indicators & Displays | 8 (`a`, `b`, `c`, `d`, `e`, `f`, `g`, `dp`) | 0 | No |
 | **COMP-020** | `io_color_led` | 8-Bit Color LED | Indicators & Displays | 8 (`b0`, `b1`, `g0`, `g1`, `g2`, `r0`, `r1`, `r2`) | 0 | No |
 | **COMP-021** | `io_scope_8` | 8-Bit Scope | Indicators & Displays | 8 (`in0..in7`) | 0 | No |
+| **COMP-022** | `seq_roll_latch_8` | Rolling 8-Bit Latch | Sequential | 14 (`d0..d7`, `load`, `dir`, `cin`, `thru_c`, `clk`, `rst`) | 9 (`q0..q7`, `cout`) | Clocked (`0→1`) + Async `rst` |
+| **COMP-023** | `mux_2to1_1` | 2:1 MUX (1-Bit) | Multiplexers | 3 (`a`, `b`, `sel`) | 1 (`out`) | No |
+| **COMP-024** | `mux_2to1_4` | 2:1 MUX (4-Bit) | Multiplexers | 9 (`a0..a3`, `b0..b3`, `sel`) | 4 (`out0..out3`) | No |
+| **COMP-025** | `mux_2to1_8` | 2:1 MUX (8-Bit) | Multiplexers | 17 (`a0..a7`, `b0..b7`, `sel`) | 8 (`out0..out7`) | No |
+| **COMP-026** | `mux_4to1_1` | 4:1 MUX (1-Bit) | Multiplexers | 6 (`a`, `b`, `c`, `d`, `sel0`, `sel1`) | 1 (`out`) | No |
+| **COMP-027** | `mux_4to1_4` | 4:1 MUX (4-Bit) | Multiplexers | 18 (`a0..a3`, `b0..b3`, `c0..c3`, `d0..d3`, `sel0`, `sel1`) | 4 (`out0..out3`) | No |
+| **COMP-028** | `gate_and_4` | 4-Input AND Gate | Logic Gates | 4 (`in0..in3`) | 1 (`out`) | No |
+| **COMP-029** | `gate_and_8` | 8-Input AND Gate | Logic Gates | 8 (`in0..in7`) | 1 (`out`) | No |
+| **COMP-030** | `gate_nor_4` | 4-Input NOR Gate | Logic Gates | 4 (`in0..in3`) | 1 (`out`) | No |
+| **COMP-031** | `gate_nor_8` | 8-Input NOR Gate | Logic Gates | 8 (`in0..in7`) | 1 (`out`) | No |
+| **COMP-032** | `gate_xnor` | XNOR Gate | Logic Gates | 2 (`a`, `b`) | 1 (`out`) | No |
+| **COMP-033** | `arith_alu_8` | 8-Bit ALU | Arithmetic | 19 (`a0..a7`, `b0..b7`, `op0..op2`) | 12 (`out0..out7`, `zero`, `carry`, `neg`, `ovf`) | No |
+| **COMP-034** | `io_ascii_display` | ASCII Rolling Display | Indicators & Displays | 10 (`d0..d7`, `clk`, `rst`) | 0 | Clocked (`0→1`) + Async `rst` (25B VRAM) |
+| **COMP-035** | `mem_rw_64k` | 64 KiB R/W Memory | Memory | 26 (`a0..a15`, `din0..din7`, `rw`, `clk`) | 8 (`dout0..dout7`) | Clocked (`0→1`) 64 KiB RAM/ROM |
+| **COMP-036** | `io_dot_matrix_16` | 16×16 Dot Matrix | Indicators & Displays | 11 (`a0..a7`, `val`, `clk`, `rst`) | 0 | Clocked (`0→1`) + Async `rst` (256B VRAM) |
 
 ---
 
@@ -134,6 +149,81 @@
   - Boolean equation: $\text{out} = a \oplus b$.
   - Truth table: `out = 1` when `a != b`; `out = 0` when `a == b`.
   - Propagation delay: `1 simulation tick`. Power-on / Reset output: `0`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-028: 4-Input AND Gate
+- **Code Identifier (`typeId`)**: `gate_and_4`
+- **Visual Style**:
+  - Tall IEEE/ANSI D-shaped AND symbol with flat vertical West backplate, direct horizontal input stubs at `(0, 1..4)` (zero vertical-bus collision), and curved East nose to `out`.
+  - Grid footprint: `3 × 5` grid units.
+- **Inputs & Outputs**:
+  - **Inputs**: `in0`..`in3` (indices `0..3`, West at `(0, 1)`..`(0, 4)`, 1-bit each)
+  - **Outputs**: `out` (index `0`, East at `(3, 2)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Boolean equation: $\text{out} = \bigwedge_{i=0}^{3} \text{in}_i$ (`1` iff all 4 inputs are `1`; otherwise `0`).
+  - Undriven inputs default to `0` (**REQ-SIM-002**). Propagation delay: `1 simulation tick` (**REQ-SIM-004**). Power-on / Reset output: `0`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-029: 8-Input AND Gate
+- **Code Identifier (`typeId`)**: `gate_and_8`
+- **Visual Style**:
+  - Tall IEEE/ANSI D-shaped AND symbol with flat vertical West backplate, direct horizontal input stubs at `(0, 1..8)` (aligning 1-to-1 with 8-bit outputs such as `mem_rw_64k.dout0..7` for `0xFF` decoding), and curved East nose to `out`.
+  - Grid footprint: `3 × 9` grid units.
+- **Inputs & Outputs**:
+  - **Inputs**: `in0`..`in7` (indices `0..7`, West at `(0, 1)`..`(0, 8)`, 1-bit each)
+  - **Outputs**: `out` (index `0`, East at `(3, 4)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Boolean equation: $\text{out} = \bigwedge_{i=0}^{7} \text{in}_i$ (`1` iff all 8 inputs are `1`, i.e., `0xFF`; otherwise `0`).
+  - Undriven inputs default to `0` (**REQ-SIM-002**). Propagation delay: `1 simulation tick` (**REQ-SIM-004**). Power-on / Reset output: `0`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-030: 4-Input NOR Gate
+- **Code Identifier (`typeId`)**: `gate_nor_4`
+- **Visual Style**:
+  - Tall IEEE/ANSI curved OR shield with direct horizontal input stubs at `(0, 1..4)` and a circular East inversion bubble (`r = 4.5px`) before `out`.
+  - Grid footprint: `3 × 5` grid units.
+- **Inputs & Outputs**:
+  - **Inputs**: `in0`..`in3` (indices `0..3`, West at `(0, 1)`..`(0, 4)`, 1-bit each)
+  - **Outputs**: `out` (index `0`, East at `(3, 2)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Boolean equation: $\text{out} = \neg \bigvee_{i=0}^{3} \text{in}_i$ (`1` iff all 4 inputs are `0`; otherwise `0`).
+  - Propagation delay: `1 simulation tick` (**REQ-SIM-004**). Initial netlist load schedules an evaluation on tick `0 → 1` so `out` settles `0 → 1` when all inputs are `0`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-031: 8-Input NOR Gate
+- **Code Identifier (`typeId`)**: `gate_nor_8`
+- **Visual Style**:
+  - Tall IEEE/ANSI curved OR shield with direct horizontal input stubs at `(0, 1..8)` (zero-flag / `0x00` detector) and a circular East inversion bubble (`r = 4.5px`) before `out`.
+  - Grid footprint: `3 × 9` grid units.
+- **Inputs & Outputs**:
+  - **Inputs**: `in0`..`in7` (indices `0..7`, West at `(0, 1)`..`(0, 8)`, 1-bit each)
+  - **Outputs**: `out` (index `0`, East at `(3, 4)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Boolean equation: $\text{out} = \neg \bigvee_{i=0}^{7} \text{in}_i$ (`1` iff all 8 inputs are `0`, i.e., `0x00`; otherwise `0`).
+  - Propagation delay: `1 simulation tick` (**REQ-SIM-004**). Initial netlist load schedules an evaluation on tick `0 → 1` so `out` settles `0 → 1` when all inputs are `0`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-032: XNOR Gate
+- **Code Identifier (`typeId`)**: `gate_xnor`
+- **Visual Style**:
+  - Standard IEEE/ANSI XOR body (**COMP-006**) with stepped West lead-ins at `(0, 0)` and `(0, 2)`, dual concave West input arc, and a circular East inversion bubble (`r = 4.5px`) before `out`.
+  - Grid footprint: `3 × 2` grid units.
+- **Inputs & Outputs**:
+  - **Inputs**: `a` (index `0`, West-top at `(0, 0)`, 1-bit), `b` (index `1`, West-bottom at `(0, 2)`, 1-bit)
+  - **Outputs**: `out` (index `0`, East at `(3, 1)`, 1-bit)
+- **Internal Signal Behavior**:
+  - Boolean equation: $\text{out} = \neg(a \oplus b)$ (`1` iff `a == b`; `0` iff `a != b`).
+  - Propagation delay: `1 simulation tick` (**REQ-SIM-004**). Initial netlist load schedules an evaluation on tick `0 → 1` so `out` settles `0 → 1` when `a == 0` and `b == 0`.
 - **Configurable Properties**: None.
 
 ---
@@ -297,6 +387,47 @@
 
 ---
 
+### COMP-034: ASCII Rolling Display
+- **Code Identifier (`typeId`)**: `io_ascii_display`
+- **Visual Style**:
+  - Wide terminal bezel (`15 × 12` grid units) with a `2.5u` West pin column (`d0..d7`, `CLK` triangular chevron `>`, `RST`) separated from a recessed `#0D1117` OLED text well rendering a single-line **25-character** monospace ASCII marquee.
+  - Renderer updates the cached `Pixi.Text` only when the component's SAB `VRAM_DIR.DIRTY_GENERATION` advances (**IPC-004**, **ARCH-005**, **REQ-REND-001**).
+- **Inputs & Outputs**:
+  - **Inputs**: `d0`..`d7` (indices `0..7`, West at `(0, 1)`..`(0, 8)`, 1-bit each, LSB-first ASCII byte), `clk` (index `8`, `(0, 10)`, 1-bit), `rst` (index `9`, `(0, 11)`, 1-bit)
+  - **Outputs**: None (stateful VRAM observational sink)
+- **Internal Signal Behavior**:
+  - Maintains a `25`-byte display buffer (`1 × 25`, indices `0..24`), initialized to `25 × 0x20` (ASCII space `' '`) on initial load and **Reset** (`prev_clk = 0`).
+  - Backed by a `25 × 1` `R8_UNORM` (`PIXEL_FORMAT = 1`, `STRIDE_BYTES = 25`, `BYTE_LENGTH = 25`, `64B`-aligned pool stride) SAB VRAM slice (**IPC-004**).
+  - **Asynchronous Active-High Reset (`rst == 1`)**: Clears all 25 slots to `0x20` (`' '`) in `1 simulation tick` regardless of `clk`, updating `prev_clk = curr_clk` and marking VRAM dirty if changed.
+  - **Rising `clk` (`rst == 0 && prev_clk == 0 && curr_clk == 1`)** (`byte = Σ (d[i] << i)`):
+    - `0x00`: **No-op** (buffer unchanged).
+    - `0xFF`: **Clear screen** (sets all 25 bytes to `0x20` `' '`).
+    - `0x20..=0x7E` (printable ASCII): Shifts existing characters left (`buf[0..23] = buf[1..24]`) and appends `buf[24] = byte`.
+    - `0x01..=0x1F` or `0x7F..=0xFE` (non-printable control/extended bytes): Shifts existing characters left and appends replacement `0x3F` (`'?'`) at `buf[24]`.
+  - Live hot-reload preserves `(buf, prev_clk)` across matching `(ComponentId, typeId)` and marks VRAM dirty (**REQ-SIM-011**).
+- **Configurable Properties**: None.
+
+---
+
+### COMP-036: 16×16 Dot Matrix
+- **Code Identifier (`typeId`)**: `io_dot_matrix_16`
+- **Visual Style**:
+  - Square pixel-matrix housing (`14 × 14` grid units) with a `2.5u` West pin column (`a0..a7`, `VAL`, `CLK` chevron `>`, `RST`) and a centered `16 × 16` LED pixel grid over a subtle unlit cell backing.
+  - Backed by a `16 × 16` `R8_UNORM` SAB VRAM slice (**IPC-004**) copied into a reusable non-shared `Uint8Array` staging buffer only on dirty frames and uploaded to a PixiJS `BufferImageSource` with **`scaleMode = 'nearest'`** (**REQ-REND-004**, **ARCH-005**), tinted by `LED_COLOR_TOKENS[color].lit` (**COMP-010**).
+- **Inputs & Outputs**:
+  - **Inputs**: `a0`..`a7` (indices `0..7`, West at `(0, 1)`..`(0, 8)`, 1-bit each, LSB-first pixel address), `val` (index `8`, `(0, 10)`, 1-bit pixel value `0 = Off`, `1 = Lit`), `clk` (index `9`, `(0, 11)`, 1-bit), `rst` (index `10`, `(0, 12)`, 1-bit)
+  - **Outputs**: None (stateful VRAM observational sink)
+- **Internal Signal Behavior**:
+  - Maintains a `256`-byte raster pixel buffer (`0x00` = Off, `0xFF` = Lit), cleared to all `0x00` on initial load and **Reset** (`prev_clk = 0`).
+  - **Raster Coordinate Mapping**: `addr = Σ (a[i] << i)` (`0..255`); `row (Y) = (addr >> 4) & 0x0F` (`0` = top .. `15` = bottom); `col (X) = addr & 0x0F` (`0` = left .. `15` = right); pixel index = `row * 16 + col = addr`.
+  - **Asynchronous Active-High Reset (`rst == 1`)**: Clears all 256 pixels to `0x00` in `1 simulation tick` while updating `prev_clk = curr_clk`, marking VRAM dirty if changed.
+  - **Rising `clk` (`rst == 0 && prev_clk == 0 && curr_clk == 1`)**: Writes `pixels[addr] = (val == 1) ? 0xFF : 0x00`, marking VRAM dirty if changed.
+  - Live hot-reload preserves `(pixels, prev_clk)` across matching `(ComponentId, typeId)` and marks VRAM dirty (**REQ-SIM-011**).
+- **Configurable Properties**:
+  - `color?: LedColor` (`'red' | 'green' | 'yellow' | 'blue'`, default `'red'`) — visual pixel tint using **COMP-010** `LED_COLOR_TOKENS` (stripped prior to `FlattenedNetlist` per **ARCH-003**).
+
+---
+
 ## 4. Sequential Logic & Flip-Flops
 
 ### COMP-011: D Flip-Flop
@@ -408,6 +539,26 @@
 
 ---
 
+### COMP-022: Rolling 8-Bit Latch
+- **Code Identifier (`typeId`)**: `seq_roll_latch_8`
+- **Visual Style**:
+  - Tall rectangular sequential IC block (`5 × 16` grid units) with West parallel inputs `D0..D7` at `(0, 1..8)`, a `1u` spacer/hairline at `localY = 9`, West control pins `LOAD @(0, 10)`, `DIR @(0, 11)`, `CIN @(0, 12)`, `THRU_C @(0, 13)`, `CLK @(0, 14)` (ANSI `>` chevron), `RST @(0, 15)`, and East outputs `Q0..Q7` at `(5, 1..8)` plus `COUT` at `(5, 10)`.
+- **Inputs & Outputs**:
+  - **Inputs**: `d0`..`d7` (indices `0..7`, `(0, 1)`..`(0, 8)`), `load` (index `8`, `(0, 10)`), `dir` (index `9`, `(0, 11)`), `cin` (index `10`, `(0, 12)`), `thru_c` (index `11`, `(0, 13)`), `clk` (index `12`, `(0, 14)`), `rst` (index `13`, `(0, 15)`) — 1-bit each
+  - **Outputs**: `q0`..`q7` (indices `0..7`, `(5, 1)`..`(5, 8)`), `cout` (index `8`, `(5, 10)`) — 1-bit each
+- **Internal Signal Behavior**:
+  - **Asynchronous Active-High Reset (`rst == 1`)**: Overrides `clk` and `load`; sets `stored_value = 0x00`, `stored_cout = 0` at `T + 1` while still updating `prev_clk = curr_clk` (preventing false rising edges when `rst` releases while `clk == 1`).
+  - **Rising `clk` (`rst == 0 && prev_clk == 0 && curr_clk == 1`)** (`1 simulation tick` propagation delay, **REQ-SIM-004**):
+    - `load == 1`: captures `next_val = d_byte`, `next_cout = 0`.
+    - `load == 0` and `dir == 0` (Roll Left): `next_cout = (stored_value >> 7) & 1`; `bit_in = (thru_c == 1) ? cin : next_cout`; `next_val = ((stored_value << 1) & 0xFF) | bit_in`.
+    - `load == 0` and `dir == 1` (Roll Right): `next_cout = stored_value & 1`; `bit_in = (thru_c == 1) ? cin : next_cout`; `next_val = (stored_value >> 1) | (bit_in << 7)`.
+  - Undriven inputs default to `0` (**REQ-SIM-002**), so leaving `thru_c` unwired performs true 8-bit circular rotation while outputting the rolled-out bit on `cout`.
+  - Initial power-on / Reset: `stored_value = 0x00`, `stored_cout = 0`, `prev_clk = 0`.
+  - Live hot-reload preserves `(stored_value, stored_cout, prev_clk, out_current, out_cout_current)` across matching `(ComponentId, typeId)` (**REQ-SIM-011**).
+- **Configurable Properties**: None.
+
+---
+
 ## 5. Arithmetic Blocks
 
 ### COMP-017: 8-Bit Adder
@@ -427,7 +578,123 @@
 
 ---
 
-## 6. Non-Simulation Schematic Annotations
+### COMP-033: 8-Bit ALU
+- **Code Identifier (`typeId`)**: `arith_alu_8`
+- **Visual Style**:
+  - Tall rectangular arithmetic block (`6 × 22` grid units) with grouped West inputs `A0..A7` (`(0, 1..8)`), `1u` spacer at `y = 9`, `B0..B7` (`(0, 10..17)`), `1u` spacer at `y = 18`, and `OP0..OP2` (`(0, 19..21)`), plus centered East outputs `OUT0..OUT7` (`(6, 5..12)`), `1u` spacer at `y = 13`, and status flags `ZERO`, `CARRY`, `NEG`, `OVF` (`(6, 14..17)`).
+  - Upper-right body renders a dirty-checked live decoded operation mnemonic badge (`ADD`, `SUB`, `ROL`, `ROR`, `AND`, `OR`, `XOR`, `NEG`) read from `op0..op2` (**ARCH-005**, **REQ-REND-001**). When selected, the Property Inspector (**REQ-UI-003**) **MUST** display the full `000`–`111` opcode truth table with the active opcode highlighted and live `Z/C/N/V` flag states.
+- **Inputs & Outputs**:
+  - **Inputs**: `a0`..`a7` (indices `0..7`, `(0, 1)`..`(0, 8)`), `b0`..`b7` (indices `8..15`, `(0, 10)`..`(0, 17)`), `op0`..`op2` (indices `16..18`, `(0, 19)`..`(0, 21)`) — 1-bit each
+  - **Outputs**: `out0`..`out7` (indices `0..7`, `(6, 5)`..`(6, 12)`), `zero` (index `8`, `(6, 14)`), `carry` (index `9`, `(6, 15)`), `neg` (index `10`, `(6, 16)`), `ovf` (index `11`, `(6, 17)`) — 1-bit each
+- **Internal Signal Behavior**:
+  - **Strictly Combinatorial (`1 simulation tick` propagation delay, zero clocks, zero latches, **REQ-SIM-004**)**: Let $A = \sum_{i=0}^{7} a_i 2^i$, $B = \sum_{i=0}^{7} b_i 2^i$, and $\text{op} = (\text{op}_2 \ll 2) \mid (\text{op}_1 \ll 1) \mid \text{op}_0$:
+
+  | `op` (`op2 op1 op0`) | Mnemonic | Operation (`out` 8-bit) | `carry` (`C`) | `ovf` (`V`) |
+  | :---: | :--- | :--- | :--- | :--- |
+  | `0` (`000`) | `ADD` | `(A + B) & 0xFF` | `1` if `A + B > 255` else `0` | `((!(A ^ B)) & (A ^ out) & 0x80) != 0` |
+  | `1` (`001`) | `SUB` | `(A - B) & 0xFF` | `1` if `A < B` (unsigned borrow) else `0` | `((A ^ B) & (A ^ out) & 0x80) != 0` |
+  | `2` (`010`) | `ROL` | `((A << 1) \| (A >> 7)) & 0xFF` (`B` ignored) | `(A >> 7) & 1` (MSB rolled out) | `0` |
+  | `3` (`011`) | `ROR` | `((A >> 1) \| (A << 7)) & 0xFF` (`B` ignored) | `A & 1` (LSB rolled out) | `0` |
+  | `4` (`100`) | `AND` | `A & B` | `0` | `0` |
+  | `5` (`101`) | `OR` | `A \| B` | `0` | `0` |
+  | `6` (`110`) | `XOR` | `A ^ B` | `0` | `0` |
+  | `7` (`111`) | `NEG` | `(!A + 1) & 0xFF` (2's complement of `A`, `B` ignored) | `1` if `A != 0` (borrow from `0 - A`) else `0` | `1` if `A == 0x80` (`-128`) else `0` |
+
+  - *(Bitwise `~A` is achievable via `XOR` (`110`) with `B = 0xFF`.)*
+  - **Universal Status Flags** (computed identically for all 8 opcodes):
+    - `zero` (`Z`): `1` iff `out == 0x00`; otherwise `0`.
+    - `neg` (`N`): `(out >> 7) & 1` (MSB / 2's-complement sign bit of `out`).
+  - Undriven inputs default to `0` (`op = 000 ADD`, `A = 0`, `B = 0`, settling `out = 0x00`, `zero = 1` on `Tick(0 → 1)`).
+- **Configurable Properties**: None.
+
+---
+
+## 6. Multiplexers
+
+All multiplexers use a **tapered trapezoid silhouette** (full West channel span tapering linearly to wrap the East output span, with internal `dividerStroke` channel separators and centered `"2:1"` / `"4:1"` badge), `1u` vertical spacers between channels and select lines, and execute purely combinational selection with `1 simulation tick` propagation delay (**REQ-SIM-004**). Unwired select inputs default to `0` (selecting channel `a`, **REQ-SIM-002**).
+
+### COMP-023: 2:1 MUX (1-Bit)
+- **Code Identifier (`typeId`)**: `mux_2to1_1`
+- **Visual Style**: Tapered trapezoid (`3 × 5` grid units).
+- **Inputs & Outputs**:
+  - **Inputs**: `a` (index `0`, `(0, 1)`), `b` (index `1`, `(0, 2)`), `sel` (index `2`, `(0, 4)`) — 1-bit each
+  - **Outputs**: `out` (index `0`, `(3, 2)`, 1-bit)
+- **Internal Signal Behavior**: $\text{out} = (\text{sel} == 0) \ ? \ a : b$ (`1 tick`). Power-on / Reset: `0`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-024: 2:1 MUX (4-Bit)
+- **Code Identifier (`typeId`)**: `mux_2to1_4`
+- **Visual Style**: Tapered trapezoid (`4 × 12` grid units) with horizontal dividers at `y = 5` and `y = 10`.
+- **Inputs & Outputs**:
+  - **Inputs**: `a0`..`a3` (indices `0..3`, `(0, 1)`..`(0, 4)`), `b0`..`b3` (indices `4..7`, `(0, 6)`..`(0, 9)`), `sel` (index `8`, `(0, 11)`) — 1-bit each
+  - **Outputs**: `out0`..`out3` (indices `0..3`, `(4, 4)`..`(4, 7)`, 1-bit each)
+- **Internal Signal Behavior**: For $i \in 0..3$: $\text{out}_i = (\text{sel} == 0) \ ? \ a_i : b_i$ (`1 tick`). Power-on / Reset: `0x0`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-025: 2:1 MUX (8-Bit)
+- **Code Identifier (`typeId`)**: `mux_2to1_8`
+- **Visual Style**: Tapered trapezoid (`4 × 20` grid units) with horizontal dividers at `y = 9` and `y = 18`.
+- **Inputs & Outputs**:
+  - **Inputs**: `a0`..`a7` (indices `0..7`, `(0, 1)`..`(0, 8)`), `b0`..`b7` (indices `8..15`, `(0, 10)`..`(0, 17)`), `sel` (index `16`, `(0, 19)`) — 1-bit each
+  - **Outputs**: `out0`..`out7` (indices `0..7`, `(4, 6)`..`(4, 13)`, 1-bit each)
+- **Internal Signal Behavior**: For $i \in 0..7$: $\text{out}_i = (\text{sel} == 0) \ ? \ a_i : b_i$ (`1 tick`). Power-on / Reset: `0x00`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-026: 4:1 MUX (1-Bit)
+- **Code Identifier (`typeId`)**: `mux_4to1_1`
+- **Visual Style**: Tapered trapezoid (`3 × 8` grid units) with horizontal divider at `y = 5`.
+- **Inputs & Outputs**:
+  - **Inputs**: `a` (index `0`, `(0, 1)`), `b` (index `1`, `(0, 2)`), `c` (index `2`, `(0, 3)`), `d` (index `3`, `(0, 4)`), `sel0` (index `4`, `(0, 6)`), `sel1` (index `5`, `(0, 7)`) — 1-bit each
+  - **Outputs**: `out` (index `0`, `(3, 4)`, 1-bit)
+- **Internal Signal Behavior**: Let $s = (\text{sel}_1 \ll 1) \mid \text{sel}_0$. Outputs `[a, b, c, d][s]` (`1 tick`). Power-on / Reset: `0`.
+- **Configurable Properties**: None.
+
+---
+
+### COMP-027: 4:1 MUX (4-Bit)
+- **Code Identifier (`typeId`)**: `mux_4to1_4`
+- **Visual Style**: Tapered trapezoid (`4 × 23` grid units) with horizontal dividers at `y = 5, 10, 15, 20`.
+- **Inputs & Outputs**:
+  - **Inputs**: `a0`..`a3` (indices `0..3`, `(0, 1..4)`), `b0`..`b3` (indices `4..7`, `(0, 6..9)`), `c0`..`c3` (indices `8..11`, `(0, 11..14)`), `d0`..`d3` (indices `12..15`, `(0, 16..19)`), `sel0` (index `16`, `(0, 21)`), `sel1` (index `17`, `(0, 22)`) — 1-bit each
+  - **Outputs**: `out0`..`out3` (indices `0..3`, `(4, 9)`..`(4, 12)`, 1-bit each)
+- **Internal Signal Behavior**: Let $s = (\text{sel}_1 \ll 1) \mid \text{sel}_0$. For $i \in 0..3$: outputs `[a_i, b_i, c_i, d_i][s]` (`1 tick`). Power-on / Reset: `0x0`.
+- **Configurable Properties**: None.
+
+---
+
+## 7. Memory
+
+### COMP-035: 64 KiB R/W Memory
+- **Code Identifier (`typeId`)**: `mem_rw_64k`
+- **Visual Style**:
+  - Tall rectangular IC housing (`7 × 30` grid units) displaying a **`RAM (R/W)`** or **`ROM (RO)`** mode badge (`readOnly`) in the upper body, West address pins `A0..A15` at `(0, 1..16)`, `1u` spacer at `y = 17`, West data input `DIN0..DIN7` at `(0, 18..25)`, `1u` spacer at `y = 26`, West controls `RW @(0, 27)` and `CLK @(0, 28)` (`>` chevron), and East data output `DOUT0..DOUT7` at `(7, 10..17)`.
+  - Uses a split data bus (`din0..din7` West + `dout0..dout7` East) to preserve strict `0 | 1` logic (**REQ-SIM-001**) and single-driver net invariants (**REQ-NET-002**).
+  - Double-clicking the component body on the canvas (Select mode `V`, outside Custom IC Peek) or clicking **`Inspect / Edit Memory...`** in the Property Inspector opens the **Memory Detail View Modal** (**REQ-UI-006**). The renderer's component `sig` includes `readOnly` and **MUST NOT** serialize `initialChunks` (**ARCH-005**).
+- **Inputs & Outputs**:
+  - **Inputs**: `a0`..`a15` (indices `0..15`, `(0, 1)`..`(0, 16)`, LSB-first 16-bit address), `din0`..`din7` (indices `16..23`, `(0, 18)`..`(0, 25)`, LSB-first 8-bit write data), `rw` (index `24`, `(0, 27)`, `0 = Read`, `1 = Write`), `clk` (index `25`, `(0, 28)`, rising-edge `0 → 1`) — 1-bit each
+  - **Outputs**: `dout0`..`dout7` (indices `0..7`, `(7, 10)`..`(7, 17)`, LSB-first 8-bit read data) — 1-bit each
+- **Internal Signal Behavior**:
+  - Holds `65,536` bytes (`64 KiB`, addresses `0x0000..0xFFFF`).
+  - **Initial Load / Simulation `Reset`**: Initializes `mem[0..65536]` from `initialChunks` (zero-filled wherever unspecified), sets `dout_current = 0x00`, and `prev_clk = 0`.
+  - **Rising `clk` (`prev_clk == 0 && curr_clk == 1`)** (`1 simulation tick` propagation delay, **REQ-SIM-004**):
+    - `addr = Σ (a[i] << i)` (`0..65535`).
+    - If `rw == 0` (**Read**, safe default when `rw` is unwired per **REQ-SIM-002**): latches `dout_next = mem[addr]` onto `dout0..dout7` at `T + 1`.
+    - If `rw == 1` (**Write**): if `!readOnly`, writes `mem[addr] = Σ (din[i] << i)`; if `readOnly == true` (ROM mode), ignores the write edge (`mem` unchanged). During write edges, `dout` holds `dout_current` unchanged (No-Change synchronous SRAM semantics).
+  - **On-Demand Inspection & Live Editing**: `ReadMemory` and `WriteMemory` Worker RPCs read/overwrite live `mem[0..65536]` slices on demand (`WriteMemory` succeeds regardless of `readOnly` when explicitly unlocked in Modal D).
+  - **Live Hot-Reload (`REQ-SIM-011`)**: Preserves live `mem[0..65536]`, `dout_current`, and `prev_clk` across matching `(ComponentId, typeId)` while updating `readOnly` and `initialChunks` (for subsequent `Reset`).
+- **Configurable Properties**:
+  - `readOnly?: boolean` (default `false`) — when `true`, operates as ROM (ignores `rw == 1` simulation clock edges and opens Modal D with ROM protection locked).
+  - `initialChunks?: readonly MemoryChunkDto[]` (omitted when empty) — sparse non-zero initial byte runs `{ offset: number; dataB64: string }` (`offset` integer `0..65535`, RFC 4648 base64 `dataB64` decoding to `1..=65536` bytes with `offset + len <= 65536`) persisted compactly per **REQ-STOR-007**.
+
+---
+
+## 8. Non-Simulation Schematic Annotations
 
 The items in this section are **schematic/editor annotations** rather than `COMP-NNN` simulation primitives: they are tracked under **REQ-NET-007** (`port_input`, `port_output`) and **REQ-EDIT-009** (`anno_box`, `anno_label`), and are stripped prior to `FlattenedNetlist` upload (**ARCH-003**) so they never enter `sim-core` or `sim-wasm`.
 

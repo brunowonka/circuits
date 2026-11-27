@@ -451,6 +451,23 @@ export function hitTestCanvasPoint(
   for (let i = schematic.components.length - 1; i >= 0; i--) {
     const comp = schematic.components[i];
     if (comp === undefined) continue;
+    const isInput8 = comp.typeId === 'io_input_8';
+    if (!isInput8 && comp.typeId !== 'io_button' && comp.typeId !== 'io_switch') {
+      continue;
+    }
+    const minX = comp.x * UNIT_PX;
+    const minY = comp.y * UNIT_PX;
+    const rotated90 = comp.rotation === 90 || comp.rotation === 270;
+    const wUnits = isInput8 ? (rotated90 ? 9 : 5) : 2;
+    const hUnits = isInput8 ? (rotated90 ? 5 : 9) : 2;
+    if (
+      worldX < minX ||
+      worldX > minX + wUnits * UNIT_PX ||
+      worldY < minY ||
+      worldY > minY + hUnits * UNIT_PX
+    ) {
+      continue;
+    }
     const zones = getInnerActuatorZones(comp, customIcs);
     for (const tagged of zones) {
       if (pointInActuatorZone(worldX, worldY, tagged.zone)) {

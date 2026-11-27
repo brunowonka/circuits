@@ -6,8 +6,8 @@ use serde::Serialize;
 use serde_json::Value;
 use sim_core::{
     ComponentId, ComponentKindId, LogicLevel, NetlistError, NodeId, PinDirection, RawComponent,
-    RawComponentParams, RawNetlist, RawPinBinding, ValidatedNetlist, MAX_SAFE_COMPONENT_ID,
-    SUPPORTED_SCHEMA_VERSION,
+    RawComponentParams, RawMemoryChunk, RawNetlist, RawPinBinding, ValidatedNetlist,
+    MAX_SAFE_COMPONENT_ID, SUPPORTED_SCHEMA_VERSION,
 };
 
 pub const CODE_NETLIST_JSON_SYNTAX_ERROR: &str = "NETLIST_JSON_SYNTAX_ERROR";
@@ -81,6 +81,10 @@ fn invalid_command_args(message: String) -> WasmCommandErrorDto {
         message,
         diagnostic: None,
     }
+}
+
+pub fn invalid_memory_rpc_args(message: String) -> WasmCommandErrorDto {
+    invalid_command_args(message)
 }
 
 fn validation_error_no_diag(message: String) -> WasmCommandErrorDto {
@@ -539,8 +543,7 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
                 }
                 RawComponentParams {
                     default_state: Some(default_state_u8),
-                    half_period_ticks: None,
-                    value: None,
+                    ..RawComponentParams::default()
                 }
             }
             ComponentKindId::IoClock => {
@@ -556,9 +559,8 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
                     ));
                 };
                 RawComponentParams {
-                    default_state: None,
                     half_period_ticks: Some(half_period),
-                    value: None,
+                    ..RawComponentParams::default()
                 }
             }
             ComponentKindId::IoInput8 => {
@@ -594,9 +596,106 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
                     }
                 };
                 RawComponentParams {
-                    default_state: None,
-                    half_period_ticks: None,
                     value,
+                    ..RawComponentParams::default()
+                }
+            }
+            ComponentKindId::MemRw64k => {
+                if let Some(raw_params) = comp_obj.get("params") {
+                    if !raw_params.is_object() {
+                        return Err(validation_error_with_diag(
+                            format!("mem_rw_64k #{raw_id} params must be an object."),
+                            "InvalidParam",
+                            "mem_rw_64k.params must be an object.".to_string(),
+                            Some(raw_id),
+                            None,
+                            None,
+                        ));
+                    }
+                }
+                let read_only = match params_obj.and_then(|p| p.get("readOnly")) {
+                    None => None,
+                    Some(raw_ro) => {
+                        let Some(b) = raw_ro.as_bool() else {
+                            return Err(validation_error_with_diag(
+                                format!("mem_rw_64k #{raw_id} readOnly must be a boolean."),
+                                "InvalidParam",
+                                "mem_rw_64k.params.readOnly must be a boolean.".to_string(),
+                                Some(raw_id),
+                                None,
+                                None,
+                            ));
+                        };
+                        Some(b)
+                    }
+                };
+                let initial_chunks = match params_obj.and_then(|p| p.get("initialChunks")) {
+                    None => None,
+                    Some(raw_chunks_val) => {
+                        let Some(arr) = raw_chunks_val.as_array() else {
+                            return Err(validation_error_with_diag(
+                                format!("mem_rw_64k #{raw_id} initialChunks must be an array."),
+                                "InvalidParam",
+                                "mem_rw_64k.params.initialChunks must be an array.".to_string(),
+                                Some(raw_id),
+                                None,
+                                None,
+                            ));
+                        };
+                        let mut chunks = Vec::with_capacity(arr.len());
+                        for (idx, chunk_val) in arr.iter().enumerate() {
+                            let Some(chunk_obj) = chunk_val.as_object() else {
+                                return Err(validation_error_with_diag(
+                                    format!(
+                                        "mem_rw_64k #{raw_id} initialChunks[{idx}] must be an object."
+                                    ),
+                                    "InvalidParam",
+                                    "initialChunks entry must be an object.".to_string(),
+                                    Some(raw_id),
+                                    None,
+                                    None,
+                                ));
+                            };
+                            let Some(offset) =
+                                parse_u32(chunk_obj.get("offset")).filter(|&o| o <= 65_535)
+                            else {
+                                return Err(validation_error_with_diag(
+                                    format!(
+                                        "mem_rw_64k #{raw_id} initialChunks[{idx}].offset must be an integer in 0..=65535."
+                                    ),
+                                    "InvalidParam",
+                                    "initialChunks.offset must be an integer in 0..=65535."
+                                        .to_string(),
+                                    Some(raw_id),
+                                    None,
+                                    None,
+                                ));
+                            };
+                            let Some(data_b64) = chunk_obj.get("dataB64").and_then(Value::as_str)
+                            else {
+                                return Err(validation_error_with_diag(
+                                    format!(
+                                        "mem_rw_64k #{raw_id} initialChunks[{idx}].dataB64 must be a string."
+                                    ),
+                                    "InvalidParam",
+                                    "initialChunks.dataB64 must be a base64 string.".to_string(),
+                                    Some(raw_id),
+                                    None,
+                                    None,
+                                ));
+                            };
+                            chunks.push(RawMemoryChunk {
+                                offset: u64::from(offset),
+                                data_b64: data_b64.to_string(),
+                            });
+                        }
+                        Some(chunks)
+                    }
+                };
+                RawComponentParams {
+                    read_only,
+                    initial_chunks,
+                    ..RawComponentParams::default()
                 }
             }
             ComponentKindId::GateNot
@@ -605,18 +704,32 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
             | ComponentKindId::GateOr
             | ComponentKindId::GateNor
             | ComponentKindId::GateXor
+            | ComponentKindId::GateAnd4
+            | ComponentKindId::GateAnd8
+            | ComponentKindId::GateNor4
+            | ComponentKindId::GateNor8
+            | ComponentKindId::GateXnor
+            | ComponentKindId::Mux2To1_1
+            | ComponentKindId::Mux2To1_4
+            | ComponentKindId::Mux2To1_8
+            | ComponentKindId::Mux4To1_1
+            | ComponentKindId::Mux4To1_4
             | ComponentKindId::FfD
             | ComponentKindId::FfSr
             | ComponentKindId::FfJk
             | ComponentKindId::FfT
             | ComponentKindId::SeqLatch8
             | ComponentKindId::SeqCounter8
+            | ComponentKindId::SeqRollLatch8
             | ComponentKindId::ArithAdder8
+            | ComponentKindId::ArithAlu8
             | ComponentKindId::IoButton
             | ComponentKindId::IoLed
             | ComponentKindId::Io7Seg
             | ComponentKindId::IoColorLed
-            | ComponentKindId::IoScope8 => RawComponentParams::default(),
+            | ComponentKindId::IoScope8
+            | ComponentKindId::IoAsciiDisplay
+            | ComponentKindId::IoDotMatrix16 => RawComponentParams::default(),
         };
 
         components.push(RawComponent {

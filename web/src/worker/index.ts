@@ -1,3 +1,4 @@
+export type { ComponentId } from '../core';
 export {
   ARENA_LAYOUT_VERSION,
   ARENA_MAGIC,
@@ -36,6 +37,18 @@ export {
   U64_ACHIEVED_MILLIHZ,
   U64_CURRENT_TICK,
   U64_TARGET_MILLIHZ,
+  VRAM_DIR_ENTRY_BYTES,
+  VRAM_DIR_U16_HEIGHT_OFFSET,
+  VRAM_DIR_U16_PIXEL_FORMAT_OFFSET,
+  VRAM_DIR_U16_STRIDE_BYTES_OFFSET,
+  VRAM_DIR_U16_WIDTH_OFFSET,
+  VRAM_DIR_U32_BYTE_LENGTH_OFFSET,
+  VRAM_DIR_U32_BYTE_OFFSET_OFFSET,
+  VRAM_DIR_U32_DIRTY_GENERATION_OFFSET,
+  VRAM_DIR_U32_RESERVED_OFFSET,
+  VRAM_DIR_U64_COMPONENT_ID_OFFSET,
+  VRAM_PIXEL_FORMAT_R8_UNORM,
+  VRAM_PIXEL_FORMAT_RGBA8_UNORM,
   alignUp64,
   allocateArena,
   computeArenaLayout,
@@ -44,9 +57,15 @@ export {
   type ArenaLayout,
   type ArenaLayoutOptions,
   type DrainedInputEvent,
+  type VramDescriptor,
+  type VramPixelFormat,
+  type VramRegionReadResult,
 } from './arena';
 export {
   SimulationClient,
+  computeNetlistVramRequirements,
+  type MemoryReadResult,
+  type NetlistVramRequirements,
   type SimulationBackend,
   type SimulationClientErrorInfo,
   type SimulationClientMode,
@@ -57,6 +76,8 @@ export {
 export {
   MockSimEngine,
   parseAndValidateNetlist,
+  type MemorySliceResult,
+  type MockVramRegionInfo,
   type ParseNetlistResult,
 } from './mockSimEngine';
 export {
@@ -97,4 +118,5 @@ export {
   parseWasmCommandError,
   type BackendCommandResult,
   type SimBackend,
+  type VramRegionMetadata,
 } from './wasmEngine';

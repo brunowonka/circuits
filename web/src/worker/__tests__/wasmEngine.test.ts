@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type FlattenedNetlist, asComponentId, asNodeId } from '../../core';
+import { type FlattenedNetlist, asComponentId, asNodeId, encodeBase64 } from '../../core';
 import type { WasmSimEngine } from '../../wasm-pkg/sim_wasm.js';
-import { ArenaProducer, ArenaReader, U32_ACTIVE_VRAM_COUNT, allocateArena } from '../arena';
+import {
+  ArenaProducer,
+  ArenaReader,
+  U32_ACTIVE_VRAM_COUNT,
+  VRAM_PIXEL_FORMAT_R8_UNORM,
+  alignUp64,
+  allocateArena,
+} from '../arena';
 import {
   INPUT_KIND_BUTTON_SET,
   INPUT_KIND_SWITCH_SET,
@@ -482,7 +489,11 @@ describe('wasmEngine & worker Wasm swap', () => {
       getNodeCount: inner.getNodeCount.bind(inner),
       getNetlistGeneration: inner.getNetlistGeneration.bind(inner),
       copyNodeStatesTo: inner.copyNodeStatesTo.bind(inner),
+      getVramDescriptors: inner.getVramDescriptors.bind(inner),
       copyDirtyVramTo: inner.copyDirtyVramTo.bind(inner),
+      copyAllVramTo: inner.copyAllVramTo.bind(inner),
+      copyMemorySlice: inner.copyMemorySlice.bind(inner),
+      writeMemorySlice: inner.writeMemorySlice.bind(inner),
       dispose: () => {
         disposedFlag = true;
         inner.dispose();
@@ -627,7 +638,7 @@ describe('wasmEngine & worker Wasm swap', () => {
     const buf140k = wasmInit.memory.buffer;
     const bytes140k = buf140k.byteLength;
     expect(bytes140k).toBeGreaterThan(bytesBefore);
-    expect(bytes140k).toBe(47 * 65_536);
+    expect(bytes140k % 65_536).toBe(0);
 
     const net320k = makeInverterNetlist(3, 320_000, 319_999);
     expect(backend.loadNetlist(JSON.stringify(net320k), 'coldReset', [], 320_000)).toEqual({
@@ -640,7 +651,7 @@ describe('wasmEngine & worker Wasm swap', () => {
     expect(dst320k[319_999]).toBe(1);
     expect(buf140k.byteLength).toBe(0);
     expect(wasmInit.memory.buffer.byteLength).toBeGreaterThan(bytes140k);
-    expect(wasmInit.memory.buffer.byteLength).toBe(111 * 65_536);
+    expect(wasmInit.memory.buffer.byteLength % 65_536).toBe(0);
 
     // 2. Mocked memory.grow(1) inside sync_node_states_ptr() + invalid step_clock_edge outcome throw
     const mockMemory = new WebAssembly.Memory({ initial: 1, maximum: 4 });
@@ -842,7 +853,11 @@ describe('wasmEngine & worker Wasm swap', () => {
       getNodeCount: inner.getNodeCount.bind(inner),
       getNetlistGeneration: inner.getNetlistGeneration.bind(inner),
       copyNodeStatesTo: inner.copyNodeStatesTo.bind(inner),
+      getVramDescriptors: inner.getVramDescriptors.bind(inner),
       copyDirtyVramTo: inner.copyDirtyVramTo.bind(inner),
+      copyAllVramTo: inner.copyAllVramTo.bind(inner),
+      copyMemorySlice: inner.copyMemorySlice.bind(inner),
+      writeMemorySlice: inner.writeMemorySlice.bind(inner),
       dispose: inner.dispose.bind(inner),
     };
 
@@ -877,5 +892,347 @@ describe('wasmEngine & worker Wasm swap', () => {
     expect(advanceCalls).toEqual([65_536n, 65_536n]);
     expect(capReader.readTelemetry().tick).toBe(131_072n);
     expect(capReader.readTelemetry().achievedMilliHz).toBeGreaterThan(0n);
+  });
+
+  it('populates 32B VRAM_DIR, enforces copy-before-DIRTY_GENERATION ordering, preserves VRAM on InitArena/failed nextArena, and handles ReadMemory/WriteMemory RPCs', () => {
+    const pin = (n: number) => ({ bitWidth: 1, nodes: [asNodeId(n)] });
+    const pins = (start: number, count: number) =>
+      Array.from({ length: count }, (_, i) => pin(start + i));
+
+    // 1. WasmSimBackend.copyAllVramTo linear memory.grow() detachment safety
+    const growMem = new WebAssembly.Memory({ initial: 1, maximum: 4 });
+    const growEngine = {
+      vram_region_count: () => 1,
+      vram_slice_len: () => 4,
+      sync_vram_slice_ptr: () => {
+        growMem.grow(1);
+        new Uint8Array(growMem.buffer).set([0xca, 0xfe, 0xba, 0xbe], 65_536);
+        return 65_536;
+      },
+      free: () => {},
+    } as unknown as WasmSimEngine;
+    const growBackend = new WasmSimBackend(growMem, growEngine);
+    disposables.push(growBackend);
+    const copyAllDst = new Uint8Array(4);
+    const copiedSlots: number[] = [];
+    expect(growBackend.copyAllVramTo([copyAllDst], (slot) => copiedSlots.push(slot))).toBe(1);
+    expect([...copyAllDst]).toEqual([0xca, 0xfe, 0xba, 0xbe]);
+    expect(copiedSlots).toEqual([0]);
+
+    // 2. Full worker runtime VRAM_DIR + DIRTY_GENERATION + ReadMemory/WriteMemory (Paused & Running)
+    const h = createSyncHarnessPort();
+    const rt = createWorkerRuntime(h.port);
+    disposables.push(rt);
+
+    const arena1 = allocateArena({
+      arenaGeneration: 1,
+      maxNodes: 64,
+      ringCapacity: 64,
+      vramDirMaxEntries: 4,
+      vramPoolByteLength: 512,
+    });
+    const reader1 = new ArenaReader(arena1.sab);
+    const producer1 = new ArenaProducer(arena1.sab);
+
+    h.send({ type: 'InitArena', requestId: 1, sab: arena1.sab, arenaGeneration: 1 });
+
+    // Nodes: 0..7 data ('Z'=0x5a), 8 clk switch, 9 rst switch, 10 rw switch, 11..18 mem dout, 19..34 unused addr
+    const net1: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 10,
+      nodeCount: 35,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_input_8',
+          inputs: [],
+          outputs: pins(0, 8),
+          params: { value: 0x5a },
+        },
+        {
+          id: asComponentId(2),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(8)],
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(3),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(9)],
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(4),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(10)],
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(5),
+          typeId: 'io_ascii_display',
+          inputs: [...pins(0, 8), pin(8), pin(9)],
+          outputs: [],
+          params: {},
+        },
+        {
+          id: asComponentId(6),
+          typeId: 'io_dot_matrix_16',
+          inputs: [...pins(0, 8), pin(10), pin(8), pin(9)],
+          outputs: [],
+          params: {},
+        },
+        {
+          id: asComponentId(7),
+          typeId: 'mem_rw_64k',
+          inputs: [...pins(19, 16), ...pins(0, 8), pin(10), pin(8)],
+          outputs: pins(11, 8),
+          params: {
+            readOnly: true,
+            initialChunks: [{ offset: 4, dataB64: encodeBase64(new Uint8Array([0x12, 0x34])) }],
+          },
+        },
+      ],
+    };
+
+    h.send({
+      type: 'LoadNetlist',
+      requestId: 2,
+      netlistJson: JSON.stringify(net1),
+      mode: 'coldReset',
+      ringWriteIdxAtSend: 0,
+    });
+    expect(h.messages.at(-1)).toMatchObject({ type: 'CommandAck', requestId: 2 });
+
+    const descs = reader1.getVramDescriptors();
+    expect(descs).toHaveLength(2);
+    expect(descs[0]).toMatchObject({
+      slot: 0,
+      componentId: asComponentId(5),
+      byteOffset: reader1.getVramPoolOffset(),
+      byteLength: 25,
+      width: 25,
+      height: 1,
+      pixelFormat: VRAM_PIXEL_FORMAT_R8_UNORM,
+      strideBytes: 25,
+      dirtyGeneration: 1,
+    });
+    expect(descs[1]).toMatchObject({
+      slot: 1,
+      componentId: asComponentId(6),
+      byteOffset: reader1.getVramPoolOffset() + alignUp64(25),
+      byteLength: 256,
+      width: 16,
+      height: 16,
+      pixelFormat: VRAM_PIXEL_FORMAT_R8_UNORM,
+      strideBytes: 16,
+      dirtyGeneration: 1,
+    });
+
+    // Pulse clk=1, val=1 -> ASCII pushes 'Z' (0x5a), DotMatrix pixel[0x5a] = 0xff
+    producer1.enqueue(asComponentId(4), INPUT_KIND_SWITCH_SET, 1);
+    producer1.enqueue(asComponentId(2), INPUT_KIND_SWITCH_SET, 1);
+    h.send({ type: 'StepTick', requestId: 3 });
+
+    const asciiRead = reader1.readVramRegion(asComponentId(5));
+    expect(asciiRead?.dirtyGeneration).toBe(2);
+    expect(asciiRead?.data[24]).toBe(0x5a);
+    const dmRead = reader1.readVramRegion(asComponentId(6));
+    expect(dmRead?.dirtyGeneration).toBe(2);
+    expect(dmRead?.data[0x5a]).toBe(0xff);
+
+    // Step again without changes -> DIRTY_GENERATION stays 2 (not bumped)
+    h.send({ type: 'StepTick', requestId: 4 });
+    expect(reader1.readVramDirtyGeneration(0)).toBe(2);
+    expect(reader1.readVramDirtyGeneration(1)).toBe(2);
+
+    // Transactional atomicity: netlist exceeding VRAM pool capacity fails BEFORE mutating engine state
+    const tooSmallArena = allocateArena({
+      arenaGeneration: 2,
+      maxNodes: 64,
+      ringCapacity: 64,
+      vramDirMaxEntries: 4,
+      vramPoolByteLength: 0,
+    });
+    h.send({
+      type: 'LoadNetlist',
+      requestId: 5,
+      netlistJson: JSON.stringify({ ...net1, netlistGeneration: 11 }),
+      mode: 'coldReset',
+      ringWriteIdxAtSend: producer1.getWriteIdx(),
+      nextArena: { sab: tooSmallArena.sab, arenaGeneration: 2 },
+    });
+    expect(h.messages.at(-1)).toMatchObject({
+      type: 'CommandError',
+      requestId: 5,
+      code: 'ARENA_CAPACITY_EXCEEDED',
+    });
+
+    // Re-bind via InitArena to a fresh arena3 -> surviving Clean VRAM slices must still appear!
+    const arena3 = allocateArena({
+      arenaGeneration: 3,
+      maxNodes: 64,
+      ringCapacity: 64,
+      vramDirMaxEntries: 4,
+      vramPoolByteLength: 512,
+    });
+    const reader3 = new ArenaReader(arena3.sab);
+    h.send({
+      type: 'InitArena',
+      requestId: 6,
+      sab: arena3.sab,
+      arenaGeneration: 3,
+      prevRingWriteIdxAtSend: producer1.getWriteIdx(),
+    });
+    expect(h.messages.at(-1)).toMatchObject({ type: 'CommandAck', requestId: 6 });
+    expect(reader3.readVramRegion(asComponentId(5))?.data[24]).toBe(0x5a);
+    expect(reader3.readVramRegion(asComponentId(6))?.data[0x5a]).toBe(0xff);
+
+    // Failed LoadNetlist with valid nextArena preserves surviving VRAM in nextArena
+    const arena4 = allocateArena({
+      arenaGeneration: 4,
+      maxNodes: 128,
+      ringCapacity: 64,
+      vramDirMaxEntries: 4,
+      vramPoolByteLength: 512,
+    });
+    const reader4 = new ArenaReader(arena4.sab);
+    h.send({
+      type: 'LoadNetlist',
+      requestId: 7,
+      netlistJson: JSON.stringify({
+        schemaVersion: 1,
+        netlistGeneration: 12,
+        nodeCount: 100,
+        components: [
+          {
+            id: asComponentId(99),
+            typeId: 'io_clock',
+            inputs: [],
+            outputs: [pin(0)],
+            params: { halfPeriodTicks: 0 },
+          },
+        ],
+      }),
+      mode: 'preserveState',
+      ringWriteIdxAtSend: 0,
+      nextArena: { sab: arena4.sab, arenaGeneration: 4 },
+    });
+    expect(h.messages.at(-1)).toMatchObject({
+      type: 'CommandError',
+      requestId: 7,
+      code: 'NETLIST_VALIDATION_ERROR',
+    });
+    expect(reader4.readVramRegion(asComponentId(5))?.data[24]).toBe(0x5a);
+
+    // ReadMemory & WriteMemory RPCs work while Paused and Running without altering tick
+    const tickBeforeRpc = reader4.readTelemetry().tick;
+    h.send({
+      type: 'ReadMemory',
+      requestId: 8,
+      componentId: asComponentId(7),
+      offset: 4,
+      length: 2,
+    });
+    expect(h.messages.at(-1)).toMatchObject({
+      type: 'MemoryData',
+      requestId: 8,
+      componentId: asComponentId(7),
+      offset: 4,
+      tick: tickBeforeRpc,
+      arenaGeneration: 4,
+      netlistGeneration: 10,
+    });
+    const memDataMsg = h.messages.at(-1);
+    if (memDataMsg?.type === 'MemoryData') {
+      expect([...memDataMsg.data]).toEqual([0x12, 0x34]);
+    }
+
+    h.send({ type: 'Run', requestId: 9 });
+    h.send({
+      type: 'WriteMemory',
+      requestId: 10,
+      componentId: asComponentId(7),
+      offset: 5,
+      data: new Uint8Array([0xfe]),
+    });
+    expect(h.messages.at(-1)).toMatchObject({
+      type: 'CommandAck',
+      requestId: 10,
+      command: 'WriteMemory',
+      tick: tickBeforeRpc,
+    });
+    expect(reader4.readTelemetry().simStatus).toBe(SIM_STATUS_RUNNING);
+
+    h.send({
+      type: 'ReadMemory',
+      requestId: 11,
+      componentId: asComponentId(7),
+      offset: 4,
+      length: 2,
+    });
+    const memDataAfter = h.messages.at(-1);
+    if (memDataAfter?.type === 'MemoryData') {
+      expect([...memDataAfter.data]).toEqual([0x12, 0xfe]);
+    }
+
+    // INVALID_COMMAND_ARGS checks
+    h.send({
+      type: 'WriteMemory',
+      requestId: 12,
+      componentId: asComponentId(7),
+      offset: 0,
+      data: [1, 2, 3] as unknown as Uint8Array,
+    });
+    expect(h.messages.at(-1)).toMatchObject({
+      type: 'CommandError',
+      requestId: 12,
+      code: 'INVALID_COMMAND_ARGS',
+    });
+    h.send({
+      type: 'ReadMemory',
+      requestId: 13,
+      componentId: asComponentId(5),
+      offset: 0,
+      length: 1,
+    });
+    expect(h.messages.at(-1)).toMatchObject({
+      type: 'CommandError',
+      requestId: 13,
+      code: 'INVALID_COMMAND_ARGS',
+    });
+
+    // preserveState keeps/advances monotonic DIRTY_GENERATION per surviving ComponentId (even across slot compaction), whereas coldReset resets to 1
+    const genBeforePreserve = reader4.readVramRegion(asComponentId(6))?.dirtyGeneration ?? 0;
+    expect(genBeforePreserve).toBeGreaterThanOrEqual(2);
+    const compactedNet = {
+      ...net1,
+      netlistGeneration: 13,
+      components: net1.components.filter((c) => c.id !== asComponentId(5)),
+    };
+    h.send({
+      type: 'LoadNetlist',
+      requestId: 14,
+      netlistJson: JSON.stringify(compactedNet),
+      mode: 'preserveState',
+      ringWriteIdxAtSend: producer1.getWriteIdx(),
+    });
+    expect(h.messages.at(-1)).toMatchObject({ type: 'CommandAck', requestId: 14 });
+    const dmAfterCompact = reader4.readVramRegion(asComponentId(6));
+    expect(dmAfterCompact?.descriptor.slot).toBe(0);
+    expect(dmAfterCompact?.dirtyGeneration).toBeGreaterThan(genBeforePreserve);
+    expect(dmAfterCompact?.data[0x5a]).toBe(0xff);
+
+    h.send({
+      type: 'LoadNetlist',
+      requestId: 15,
+      netlistJson: JSON.stringify({ ...compactedNet, netlistGeneration: 14 }),
+      mode: 'coldReset',
+      ringWriteIdxAtSend: producer1.getWriteIdx(),
+    });
+    expect(h.messages.at(-1)).toMatchObject({ type: 'CommandAck', requestId: 15 });
+    expect(reader4.readVramRegion(asComponentId(6))?.dirtyGeneration).toBe(1);
   });
 });

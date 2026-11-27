@@ -1,0 +1,409 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 960" width="1280" height="960" role="img" aria-labelledby="title desc">
+  <title id="title">12 — Expanded 10-Category Parts Palette, Live Canvas States &amp; Contextual Inspector (COMP-022..036)</title>
+  <desc id="desc">Three-column low-fi wireframe covering the 10 ordered PartsPalette categories (adding Multiplexers and Memory), live canvas VRAM and badge states for io_ascii_display, io_dot_matrix_16, arith_alu_8, and mem_rw_64k, and contextual PropertyInspector panels including ALU opcode truth table, ASCII buffer preview, Dot Matrix color picker, and Memory RAM/ROM + Inspect/Edit Memory trigger.</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F8F9FA; }
+      .card { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .panel-subtle { fill: #F1F3F5; stroke: #CED4DA; stroke-width: 1; }
+      .grid-box { fill: url(#grid24); stroke: #DEE2E6; stroke-width: 1; }
+      .ctrl { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-white { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-primary { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.5; }
+      .ctrl-warn { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.25; }
+      .divider { stroke: #DEE2E6; stroke-width: 1; }
+      .gate-body { fill: #FFFFFF; stroke: #212529; stroke-width: 1.75; stroke-linejoin: round; }
+      .well-dark { fill: #F1F3F5; stroke: #495057; stroke-width: 1.25; }
+      .pixel-on { fill: #2563EB; }
+      .pixel-off { fill: #CED4DA; }
+      .txt-title { font: 700 13.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 10px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #495057; letter-spacing: 0.04em; }
+      .txt-body { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-sm { font: 500 10px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 9.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-sm { font: 500 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-accent { font: 600 10px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .txt-warn { font: 700 9.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #92400E; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+
+    <pattern id="grid24" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#CED4DA" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="960" class="bg-canvas" />
+  <text x="16" y="26" class="txt-title">10-CATEGORY PARTS PALETTE, LIVE VRAM / ALU / MEMORY CANVAS STATES &amp; CONTEXTUAL INSPECTORS (COMP-022..036)</text>
+
+  <!-- ======================================================================= -->
+  <!-- COLUMN 1: 10-CATEGORY PARTS PALETTE (x=16, y=42, w=268, h=900)          -->
+  <!-- ======================================================================= -->
+  <g transform="translate(16, 42)">
+    <rect x="0" y="0" width="268" height="900" rx="6" class="card" />
+    <rect x="12" y="10" width="244" height="28" rx="4" class="ctrl-white" />
+    <text x="20" y="28" class="txt-muted">Search parts (alu, mux, mem, matrix)...</text>
+    <g transform="translate(248, 12)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">1</text>
+    </g>
+
+    <!-- 1. Logic Gates (11) -->
+    <text x="14" y="54" class="txt-h2">▾ LOGIC GATES (11)</text>
+    <g transform="translate(12, 60)">
+      <rect x="0" y="0" width="118" height="20" rx="3" class="panel-subtle" /><text x="59" y="14" text-anchor="middle" class="txt-sm">◆ NOT</text>
+      <rect x="126" y="0" width="118" height="20" rx="3" class="panel-subtle" /><text x="185" y="14" text-anchor="middle" class="txt-sm">◆ AND</text>
+      <rect x="0" y="23" width="118" height="20" rx="3" class="panel-subtle" /><text x="59" y="37" text-anchor="middle" class="txt-sm">◆ NAND</text>
+      <rect x="126" y="23" width="118" height="20" rx="3" class="panel-subtle" /><text x="185" y="37" text-anchor="middle" class="txt-sm">◆ OR</text>
+      <rect x="0" y="46" width="118" height="20" rx="3" class="panel-subtle" /><text x="59" y="60" text-anchor="middle" class="txt-sm">◆ NOR</text>
+      <rect x="126" y="46" width="118" height="20" rx="3" class="panel-subtle" /><text x="185" y="60" text-anchor="middle" class="txt-sm">◆ XOR</text>
+      <rect x="0" y="69" width="118" height="20" rx="3" class="ctrl-primary" /><text x="59" y="83" text-anchor="middle" class="txt-accent">◆ XNOR</text>
+      <rect x="126" y="69" width="118" height="20" rx="3" class="ctrl-primary" /><text x="185" y="83" text-anchor="middle" class="txt-accent">◆ 4-In AND</text>
+      <rect x="0" y="92" width="118" height="20" rx="3" class="ctrl-primary" /><text x="59" y="106" text-anchor="middle" class="txt-accent">◆ 8-In AND</text>
+      <rect x="126" y="92" width="118" height="20" rx="3" class="ctrl-primary" /><text x="185" y="106" text-anchor="middle" class="txt-accent">◆ 4-In NOR</text>
+      <rect x="0" y="115" width="118" height="20" rx="3" class="ctrl-primary" /><text x="59" y="129" text-anchor="middle" class="txt-accent">◆ 8-In NOR</text>
+    </g>
+    <line x1="12" y1="202" x2="256" y2="202" class="divider" />
+
+    <!-- 2. Multiplexers (5) -->
+    <text x="14" y="218" class="txt-h2">▾ MULTIPLEXERS (5)</text>
+    <g transform="translate(248, 214)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">2</text>
+    </g>
+    <g transform="translate(12, 224)">
+      <rect x="0" y="0" width="244" height="21" rx="3" class="ctrl-primary" /><text x="10" y="14" class="txt-accent">⏢ 2:1 MUX (1-Bit)</text>
+      <rect x="0" y="24" width="244" height="21" rx="3" class="panel-subtle" /><text x="10" y="38" class="txt-sm">⏢ 2:1 MUX (4-Bit)</text>
+      <rect x="0" y="48" width="244" height="21" rx="3" class="panel-subtle" /><text x="10" y="62" class="txt-sm">⏢ 2:1 MUX (8-Bit)</text>
+      <rect x="0" y="72" width="244" height="21" rx="3" class="panel-subtle" /><text x="10" y="86" class="txt-sm">⏢ 4:1 MUX (1-Bit)</text>
+      <rect x="0" y="96" width="244" height="21" rx="3" class="panel-subtle" /><text x="10" y="110" class="txt-sm">⏢ 4:1 MUX (4-Bit)</text>
+    </g>
+    <line x1="12" y1="348" x2="256" y2="348" class="divider" />
+
+    <!-- 3. Sequential (7) -->
+    <text x="14" y="364" class="txt-h2">▾ SEQUENTIAL (7)</text>
+    <g transform="translate(12, 370)">
+      <rect x="0" y="0" width="244" height="20" rx="3" class="panel-subtle" /><text x="10" y="14" class="txt-muted">◫ D / SR / JK / T Flip-Flops, 8-Bit Latch, Counter</text>
+      <rect x="0" y="23" width="244" height="21" rx="3" class="ctrl-primary" /><text x="10" y="37" class="txt-accent">⇄ Rolling 8-Bit Latch</text>
+    </g>
+    <line x1="12" y1="422" x2="256" y2="422" class="divider" />
+
+    <!-- 4. Memory (1) -->
+    <text x="14" y="438" class="txt-h2">▾ MEMORY (1)</text>
+    <g transform="translate(12, 444)">
+      <rect x="0" y="0" width="244" height="22" rx="3" class="ctrl-primary" /><text x="10" y="15" class="txt-accent">▤ 64 KiB R/W Memory</text>
+    </g>
+    <line x1="12" y1="474" x2="256" y2="474" class="divider" />
+
+    <!-- 5. Arithmetic (2) -->
+    <text x="14" y="490" class="txt-h2">▾ ARITHMETIC (2)</text>
+    <g transform="translate(12, 496)">
+      <rect x="0" y="0" width="244" height="21" rx="3" class="panel-subtle" /><text x="10" y="14" class="txt-sm">Σ 8-Bit Adder</text>
+      <rect x="0" y="24" width="244" height="21" rx="3" class="ctrl-primary" /><text x="10" y="38" class="txt-accent">⊞ 8-Bit ALU</text>
+    </g>
+    <line x1="12" y1="548" x2="256" y2="548" class="divider" />
+
+    <!-- 6. Inputs & Sources (4) -->
+    <text x="14" y="564" class="txt-h2">▸ INPUTS &amp; SOURCES (4)</text>
+    <text x="14" y="580" class="txt-muted">Button, Switch, Clock Source, 8-Bit Input Config</text>
+    <line x1="12" y1="590" x2="256" y2="590" class="divider" />
+
+    <!-- 7. Indicators & Displays (6) -->
+    <text x="14" y="606" class="txt-h2">▾ INDICATORS &amp; DISPLAYS (6)</text>
+    <g transform="translate(12, 612)">
+      <rect x="0" y="0" width="244" height="20" rx="3" class="panel-subtle" /><text x="10" y="14" class="txt-muted">● LED, 7-Seg, Color LED, 8-Bit Scope</text>
+      <rect x="0" y="23" width="244" height="21" rx="3" class="ctrl-primary" /><text x="10" y="37" class="txt-accent">⌨ ASCII Rolling Display</text>
+      <rect x="0" y="47" width="244" height="21" rx="3" class="ctrl-primary" /><text x="10" y="61" class="txt-accent">▦ 16×16 Dot Matrix</text>
+    </g>
+    <line x1="12" y1="688" x2="256" y2="688" class="divider" />
+
+    <!-- 8. Subcircuit Ports (2) | 9. Annotations (2) | 10. Custom ICs -->
+    <text x="14" y="704" class="txt-h2">▸ SUBCIRCUIT PORTS (2)</text>
+    <text x="14" y="720" class="txt-muted">Input Port, Output Port</text>
+    <line x1="12" y1="730" x2="256" y2="730" class="divider" />
+    <text x="14" y="746" class="txt-h2">▸ ANNOTATIONS (2)</text>
+    <text x="14" y="762" class="txt-muted">Box, Label</text>
+    <line x1="12" y1="772" x2="256" y2="772" class="divider" />
+    <text x="14" y="788" class="txt-h2">▾ CUSTOM ICs (0)</text>
+    <rect x="12" y="796" width="244" height="26" rx="4" class="ctrl" />
+    <text x="134" y="813" text-anchor="middle" class="txt-sm">+ Package Current as IC...</text>
+
+    <rect x="12" y="832" width="244" height="54" rx="4" class="panel-subtle" />
+    <text x="20" y="850" class="txt-mono-sm">10 Ordered Categories (Zero Clutter)</text>
+    <text x="20" y="866" class="txt-muted">• No grid WxH dimensions in rows</text>
+    <text x="20" y="880" class="txt-muted">• Search matches name/category/typeId</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- COLUMN 2: LIVE CANVAS VRAM, ALU & MEMORY STATES (x=298, w=472)          -->
+  <!-- ======================================================================= -->
+
+  <!-- PANEL 2A: VRAM Display States (ASCII + Dot Matrix) -->
+  <g transform="translate(298, 42)">
+    <rect x="0" y="0" width="472" height="316" rx="6" class="card" />
+    <text x="14" y="22" class="txt-h2">CANVAS: VRAM PERIPHERALS (io_ascii_display &amp; io_dot_matrix_16)</text>
+    <rect x="12" y="34" width="448" height="240" class="grid-box" />
+
+    <!-- ASCII Display Live States -->
+    <g transform="translate(24, 46)">
+      <rect x="0" y="0" width="222" height="196" rx="5" class="gate-body" />
+      <text x="12" y="20" class="txt-mono">io_ascii_display</text>
+      <g transform="translate(204, 16)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">3</text>
+      </g>
+      <rect x="12" y="30" width="198" height="36" rx="3" class="well-dark" />
+      <text x="20" y="52" class="txt-mono">Hello World              </text>
+      <text x="12" y="80" class="txt-muted">State 1: Active 25-char scroll</text>
+
+      <rect x="12" y="96" width="198" height="36" rx="3" class="well-dark" />
+      <text x="20" y="118" class="txt-muted">(25 spaces — 0x20 blank)</text>
+      <text x="12" y="146" class="txt-muted">State 2: Initial / 0xFF Clear / RST=1</text>
+      <text x="12" y="176" class="txt-mono-sm">25x1 R8_UNORM -&gt; dirty Pixi.Text</text>
+    </g>
+
+    <!-- Dot Matrix Live State -->
+    <g transform="translate(262, 46)">
+      <rect x="0" y="0" width="184" height="196" rx="5" class="gate-body" />
+      <text x="12" y="20" class="txt-mono">io_dot_matrix_16</text>
+      <g transform="translate(166, 16)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">4</text>
+      </g>
+      <rect x="24" y="32" width="136" height="122" rx="4" class="well-dark" />
+      <!-- Miniature 8x8 pixel sample representing 16x16 nearest -->
+      <g transform="translate(46, 42)">
+        <rect x="0" y="0" width="92" height="92" fill="#FFFFFF" stroke="#495057" stroke-width="1" />
+        <rect x="18" y="18" width="12" height="12" class="pixel-on" />
+        <rect x="62" y="18" width="12" height="12" class="pixel-on" />
+        <rect x="18" y="56" width="12" height="12" class="pixel-on" />
+        <rect x="30" y="68" width="32" height="12" class="pixel-on" />
+        <rect x="62" y="56" width="12" height="12" class="pixel-on" />
+      </g>
+      <text x="12" y="170" class="txt-mono-sm">scaleMode = 'nearest'</text>
+      <text x="12" y="186" class="txt-muted">REQ-REND-004 + LedColor</text>
+    </g>
+
+    <text x="14" y="294" class="txt-muted">• Zero per-frame allocation (ARCH-005): Renderer uploads VRAM only when DIRTY_GENERATION changes.</text>
+    <text x="14" y="308" class="txt-muted">• Staging Uint8Array copies SAB slice before BufferImageSource update for WebGL2 compatibility.</text>
+  </g>
+
+  <!-- PANEL 2B: ALU Mnemonic Badge & Memory RAM/ROM + Double-Click -->
+  <g transform="translate(298, 370)">
+    <rect x="0" y="0" width="472" height="290" rx="6" class="card" />
+    <text x="14" y="22" class="txt-h2">CANVAS: arith_alu_8 LIVE OP &amp; mem_rw_64k RAM/ROM + DBL-CLICK</text>
+    <rect x="12" y="34" width="448" height="216" class="grid-box" />
+
+    <!-- ALU Live Pill -->
+    <g transform="translate(24, 46)">
+      <rect x="0" y="0" width="136" height="190" rx="5" class="gate-body" />
+      <text x="68" y="24" text-anchor="middle" class="txt-mono">arith_alu_8</text>
+      <rect x="28" y="38" width="80" height="24" rx="4" class="ctrl-primary" />
+      <text x="68" y="54" text-anchor="middle" class="txt-accent">ROL (010)</text>
+      <rect x="28" y="72" width="80" height="24" rx="4" class="panel-subtle" />
+      <text x="68" y="88" text-anchor="middle" class="txt-mono-sm">NEG (111)</text>
+      <text x="68" y="124" text-anchor="middle" class="txt-muted">Live op0..op2</text>
+      <text x="68" y="140" text-anchor="middle" class="txt-muted">pill on body</text>
+      <text x="68" y="166" text-anchor="middle" class="txt-mono-sm">Flags: Z C N V</text>
+      <g transform="translate(120, 16)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">5</text>
+      </g>
+    </g>
+
+    <!-- Memory RAM vs ROM + Double-click -->
+    <g transform="translate(178, 46)">
+      <rect x="0" y="0" width="270" height="190" rx="5" class="gate-body" />
+      <text x="14" y="24" class="txt-mono">mem_rw_64k (Canvas Interaction)</text>
+      <g transform="translate(252, 16)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">6</text>
+      </g>
+      <rect x="16" y="38" width="108" height="28" rx="4" class="ctrl-primary" />
+      <text x="70" y="56" text-anchor="middle" class="txt-accent">RAM (R/W)</text>
+      <rect x="140" y="38" width="108" height="28" rx="4" class="ctrl-warn" />
+      <text x="194" y="56" text-anchor="middle" class="txt-warn">ROM (RO)</text>
+
+      <rect x="16" y="78" width="232" height="96" rx="4" class="panel-subtle" />
+      <text x="26" y="98" class="txt-mono-sm">Single-Click / Drag: Select &amp; Move</text>
+      <text x="26" y="116" class="txt-muted">No inner actuator occlusion on 7x30 body</text>
+      <text x="26" y="138" class="txt-mono-sm">Double-Click (Select Tool V):</text>
+      <text x="26" y="156" class="txt-accent">Opens Modal D (Memory Detail View)</text>
+    </g>
+
+    <text x="14" y="268" class="txt-muted">• sig cache key includes params.readOnly (rebuilds RAM/ROM badge) and omits initialChunks.</text>
+    <text x="14" y="282" class="txt-muted">• Double-click works in Select mode; Inspector button provides accessible keyboard trigger.</text>
+  </g>
+
+  <!-- PANEL 2C: ALU Opcode Reference Summary -->
+  <g transform="translate(298, 672)">
+    <rect x="0" y="0" width="472" height="270" rx="6" class="card" />
+    <text x="14" y="22" class="txt-h2">ALU 3-BIT OPCODE &amp; FLAG REFERENCE (COMP-033)</text>
+    <line x1="14" y1="32" x2="458" y2="32" class="divider" />
+    <text x="16" y="52" class="txt-mono-sm">op2 op1 op0 | Mnemonic | Output           | Carry (C)       | Overflow (V)</text>
+    <text x="16" y="72" class="txt-mono-sm">0   0   0   | ADD      | (A + B) &amp; 0xFF   | A + B &gt; 255     | Signed add ovf</text>
+    <text x="16" y="90" class="txt-mono-sm">0   0   1   | SUB      | (A - B) &amp; 0xFF   | A &lt; B (borrow)  | Signed sub ovf</text>
+    <text x="16" y="108" class="txt-mono-sm">0   1   0   | ROL      | (A&lt;&lt;1)|(A&gt;&gt;7)    | A[7] (MSB out)  | 0</text>
+    <text x="16" y="126" class="txt-mono-sm">0   1   1   | ROR      | (A&gt;&gt;1)|(A&lt;&lt;7)    | A[0] (LSB out)  | 0</text>
+    <text x="16" y="144" class="txt-mono-sm">1   0   0   | AND      | A &amp; B            | 0               | 0</text>
+    <text x="16" y="162" class="txt-mono-sm">1   0   1   | OR       | A | B            | 0               | 0</text>
+    <text x="16" y="180" class="txt-mono-sm">1   1   0   | XOR      | A ^ B            | 0               | 0</text>
+    <text x="16" y="198" class="txt-mono-sm">1   1   1   | NEG      | (~A + 1) &amp; 0xFF  | A != 0 (borrow) | A == 0x80 (-128)</text>
+    <line x1="14" y1="214" x2="458" y2="214" class="divider" />
+    <text x="16" y="234" class="txt-muted">• Zero (Z) = (out == 0x00); Negative (N) = out[7].</text>
+    <text x="16" y="252" class="txt-muted">• Bitwise NOT (~A) is achievable via XOR (110) with B = 0xFF.</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- COLUMN 3: CONTEXTUAL PROPERTY INSPECTOR PANELS (x=784, w=480)           -->
+  <!-- ======================================================================= -->
+
+  <!-- INSPECTOR A: arith_alu_8 -->
+  <g transform="translate(784, 42)">
+    <rect x="0" y="0" width="234" height="494" rx="6" class="card" />
+    <text x="12" y="22" class="txt-h2">INSPECTOR: arith_alu_8</text>
+    <g transform="translate(214, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">7</text>
+    </g>
+    <line x1="12" y1="32" x2="222" y2="32" class="divider" />
+
+    <!-- Live Decoded Op Readout -->
+    <rect x="12" y="42" width="210" height="72" rx="4" class="ctrl-primary" />
+    <text x="20" y="58" class="txt-accent">LIVE OP: 000 (ADD)</text>
+    <text x="20" y="74" class="txt-mono-sm">A=0x2A (42)  B=0x15 (21)</text>
+    <text x="20" y="90" class="txt-mono-sm">OUT = 0x3F (63)</text>
+    <text x="20" y="106" class="txt-mono-sm">Flags: Z=0  C=0  N=0  V=0</text>
+
+    <!-- Embedded Opcode Table -->
+    <text x="12" y="132" class="txt-h2">OPCODE TRUTH TABLE (op2..op0)</text>
+    <g transform="translate(12, 140)">
+      <rect x="0" y="0" width="210" height="22" rx="3" class="ctrl-primary" /><text x="8" y="15" class="txt-mono-sm">000 ADD | (A + B) &amp; 0xFF</text>
+      <rect x="0" y="24" width="210" height="22" rx="3" class="panel-subtle" /><text x="8" y="39" class="txt-mono-sm">001 SUB | (A - B) &amp; 0xFF</text>
+      <rect x="0" y="48" width="210" height="22" rx="3" class="panel-subtle" /><text x="8" y="63" class="txt-mono-sm">010 ROL | Rotate A Left 1</text>
+      <rect x="0" y="72" width="210" height="22" rx="3" class="panel-subtle" /><text x="8" y="87" class="txt-mono-sm">011 ROR | Rotate A Right 1</text>
+      <rect x="0" y="96" width="210" height="22" rx="3" class="panel-subtle" /><text x="8" y="111" class="txt-mono-sm">100 AND | A &amp; B</text>
+      <rect x="0" y="120" width="210" height="22" rx="3" class="panel-subtle" /><text x="8" y="135" class="txt-mono-sm">101 OR  | A | B</text>
+      <rect x="0" y="144" width="210" height="22" rx="3" class="panel-subtle" /><text x="8" y="159" class="txt-mono-sm">110 XOR | A ^ B</text>
+      <rect x="0" y="168" width="210" height="22" rx="3" class="panel-subtle" /><text x="8" y="183" class="txt-mono-sm">111 NEG | (~A + 1) &amp; 0xFF</text>
+    </g>
+
+    <rect x="12" y="340" width="210" height="142" rx="4" class="panel-subtle" />
+    <text x="20" y="358" class="txt-mono-sm">Status Flag Semantics:</text>
+    <text x="20" y="376" class="txt-muted">• Z: out == 0x00</text>
+    <text x="20" y="394" class="txt-muted">• C: add carry / sub borrow /</text>
+    <text x="20" y="408" class="txt-muted">     roll bit out / NEG (A!=0)</text>
+    <text x="20" y="426" class="txt-muted">• N: out[7] (sign bit)</text>
+    <text x="20" y="444" class="txt-muted">• V: signed ovf (ADD/SUB/NEG)</text>
+    <text x="20" y="466" class="txt-muted">Combinational: 1 tick delay</text>
+  </g>
+
+  <!-- INSPECTOR B: mem_rw_64k -->
+  <g transform="translate(1030, 42)">
+    <rect x="0" y="0" width="234" height="430" rx="6" class="card" />
+    <text x="12" y="22" class="txt-h2">INSPECTOR: mem_rw_64k</text>
+    <g transform="translate(214, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">8</text>
+    </g>
+    <line x1="12" y1="32" x2="222" y2="32" class="divider" />
+
+    <text x="12" y="52" class="txt-sm">Memory Mode (COMP-035)</text>
+    <rect x="12" y="60" width="210" height="28" rx="4" class="panel-subtle" />
+    <rect x="14" y="62" width="102" height="24" rx="3" class="ctrl-primary" />
+    <text x="65" y="78" text-anchor="middle" class="txt-accent">RAM (R/W)</text>
+    <text x="168" y="78" text-anchor="middle" class="txt-sm">ROM (RO)</text>
+
+    <!-- Primary Modal Trigger Button -->
+    <rect x="12" y="102" width="210" height="36" rx="5" class="ctrl-primary" />
+    <text x="117" y="124" text-anchor="middle" class="txt-accent">Inspect / Edit Memory...</text>
+
+    <rect x="12" y="150" width="210" height="110" rx="4" class="panel-subtle" />
+    <text x="20" y="170" class="txt-h2">PERSISTED INITIAL IMAGE</text>
+    <text x="20" y="188" class="txt-mono-sm">65,536 B (16,384 x 32b words)</text>
+    <text x="20" y="206" class="txt-mono-sm">Chunks: 1 sparse block (17 B)</text>
+    <text x="20" y="224" class="txt-muted">Zero-filled where unspecified.</text>
+    <text x="20" y="242" class="txt-muted">Reset restores initialChunks.</text>
+
+    <rect x="12" y="272" width="210" height="144" rx="4" class="panel-subtle" />
+    <text x="20" y="292" class="txt-h2">LIVE BUS PINS (SAB)</text>
+    <text x="20" y="312" class="txt-mono-sm">ADDR: 0x0010 (16)</text>
+    <text x="20" y="330" class="txt-mono-sm">DIN : 0x00 (0)</text>
+    <text x="20" y="348" class="txt-mono-sm">RW  : 0 (Read)</text>
+    <text x="20" y="366" class="txt-mono-sm">DOUT: 0xFF (255)</text>
+    <text x="20" y="392" class="txt-muted">Rising CLK commits Read/Write</text>
+    <text x="20" y="406" class="txt-muted">Dbl-click part to open Modal D</text>
+  </g>
+
+  <!-- INSPECTOR C: io_ascii_display -->
+  <g transform="translate(784, 548)">
+    <rect x="0" y="0" width="234" height="394" rx="6" class="card" />
+    <text x="12" y="22" class="txt-h2">INSPECTOR: io_ascii_display</text>
+    <g transform="translate(214, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">9</text>
+    </g>
+    <line x1="12" y1="32" x2="222" y2="32" class="divider" />
+
+    <text x="12" y="52" class="txt-sm">Live 25-Char Buffer Preview (VRAM)</text>
+    <rect x="12" y="60" width="210" height="44" rx="4" class="well-dark" />
+    <text x="20" y="86" class="txt-mono">Hello World              </text>
+
+    <rect x="12" y="114" width="210" height="82" rx="4" class="panel-subtle" />
+    <text x="20" y="132" class="txt-h2">LIVE INPUT PINS (SAB)</text>
+    <text x="20" y="150" class="txt-mono-sm">D0..7: 0x64 ('d') | CLK: 1</text>
+    <text x="20" y="168" class="txt-mono-sm">RST  : 0 (Active-high clear)</text>
+    <text x="20" y="186" class="txt-muted">Newest char enters right slot</text>
+
+    <rect x="12" y="206" width="210" height="174" rx="4" class="panel-subtle" />
+    <text x="20" y="226" class="txt-h2">BYTE &amp; CONTROL RULES</text>
+    <text x="20" y="246" class="txt-muted">• 0x00: No-op (buffer unchanged)</text>
+    <text x="20" y="264" class="txt-muted">• 0xFF: Clear all 25 chars to ' '</text>
+    <text x="20" y="282" class="txt-muted">• 0x20..0x7E: Shift left, append</text>
+    <text x="20" y="300" class="txt-muted">• Other bytes: Shift left, '?'</text>
+    <text x="20" y="324" class="txt-muted">• Async RST=1: Clear to 25 spaces</text>
+    <text x="20" y="346" class="txt-mono-sm">Also covers seq_roll_latch_8,</text>
+    <text x="20" y="362" class="txt-mono-sm">mux_*, gate_and/nor_4/8, xnor</text>
+  </g>
+
+  <!-- INSPECTOR D: io_dot_matrix_16 -->
+  <g transform="translate(1030, 484)">
+    <rect x="0" y="0" width="234" height="458" rx="6" class="card" />
+    <text x="12" y="22" class="txt-h2">INSPECTOR: io_dot_matrix_16</text>
+    <g transform="translate(214, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">10</text>
+    </g>
+    <line x1="12" y1="32" x2="222" y2="32" class="divider" />
+
+    <text x="12" y="52" class="txt-sm">LED Pixel Color (LedColor)</text>
+    <g transform="translate(12, 60)">
+      <rect x="0" y="0" width="101" height="28" rx="4" class="ctrl-primary" />
+      <circle cx="16" cy="14" r="5" fill="#DC2626" /><text x="28" y="18" class="txt-accent">red</text>
+      <rect x="109" y="0" width="101" height="28" rx="4" class="ctrl-white" />
+      <circle cx="125" cy="14" r="5" fill="#16A34A" /><text x="137" y="18" class="txt-sm">green</text>
+      <rect x="0" y="34" width="101" height="28" rx="4" class="ctrl-white" />
+      <circle cx="16" cy="48" r="5" fill="#D97706" /><text x="28" y="52" class="txt-sm">yellow</text>
+      <rect x="109" y="34" width="101" height="28" rx="4" class="ctrl-white" />
+      <circle cx="125" cy="48" r="5" fill="#2563EB" /><text x="137" y="52" class="txt-sm">blue</text>
+    </g>
+
+    <rect x="12" y="134" width="210" height="120" rx="4" class="panel-subtle" />
+    <text x="20" y="154" class="txt-h2">LIVE VRAM MATRIX STATUS</text>
+    <text x="20" y="174" class="txt-mono-sm">Lit Pixels: 18 / 256</text>
+    <text x="20" y="192" class="txt-mono-sm">Target Addr: 0x3A (Row 3, Col 10)</text>
+    <text x="20" y="210" class="txt-mono-sm">VAL: 1 | CLK: 0 | RST: 0</text>
+    <text x="20" y="234" class="txt-muted">Reset / RST=1 clears all 256 px</text>
+
+    <rect x="12" y="266" width="210" height="178" rx="4" class="panel-subtle" />
+    <text x="20" y="286" class="txt-h2">RASTER MAPPING &amp; SCALING</text>
+    <text x="20" y="306" class="txt-mono-sm">addr = (row &lt;&lt; 4) | col</text>
+    <text x="20" y="324" class="txt-muted">• row = a[7:4] (0 top .. 15 btm)</text>
+    <text x="20" y="342" class="txt-muted">• col = a[3:0] (0 left .. 15 right)</text>
+    <text x="20" y="368" class="txt-muted">• Renderer: 16x16 R8_UNORM</text>
+    <text x="20" y="384" class="txt-muted">  BufferImageSource with</text>
+    <text x="20" y="400" class="txt-accent">  scaleMode = 'nearest'</text>
+    <text x="20" y="420" class="txt-muted">• Satisfies REQ-REND-004</text>
+  </g>
+</svg>

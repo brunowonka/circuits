@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LED_COLOR_TOKENS,
+  PALETTE_CATEGORY_ORDER,
   asComponentId,
   asGridX,
   asGridY,
   asWireId,
   createEmptyProject,
+  encodeBase64,
+  encodeMemoryChunks,
+  normalizeCustomIcTypeId,
 } from '../../core';
 import {
   type ProjectStorageService,
@@ -19,12 +23,14 @@ import {
 } from '../../storage';
 import { MemoryIDBFactory } from '../../storage/storageTestHelpers';
 import { SIM_STATUS_PAUSED, SIM_STATUS_RUNNING, SimulationClient } from '../../worker';
+import appSvelteRaw from '../App.svelte?raw';
 import partsPaletteSvelteRaw from '../components/PartsPalette.svelte?raw';
 import pixiCanvasSvelteRaw from '../components/PixiCanvas.svelte?raw';
 import propertyInspectorSvelteRaw from '../components/PropertyInspector.svelte?raw';
 import schematicViewportSvelteRaw from '../components/SchematicViewport.svelte?raw';
 import statusStripSvelteRaw from '../components/StatusStrip.svelte?raw';
 import topBarSvelteRaw from '../components/TopBar.svelte?raw';
+import memoryDetailModalSvelteRaw from '../modals/MemoryDetailModal.svelte?raw';
 import projectManagerModalSvelteRaw from '../modals/ProjectManagerModal.svelte?raw';
 import { createWorkspaceStore } from './workspace.svelte';
 import {
@@ -2368,5 +2374,502 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(projectManagerModalSvelteRaw).toContain('setupModalFocus');
     expect(projectManagerModalSvelteRaw).toContain('trapModalTabKey');
     expect(projectManagerModalSvelteRaw).toContain('tabindex="-1"');
+  });
+
+  it('M5: MemoryDetail modal lifecycle, ReadMemory/WriteMemory RPCs, readVramRegion, and initialChunks/readOnly undoable updates', async () => {
+    const pt = (x: number, y: number) => ({ x: asGridX(x), y: asGridY(y) });
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+
+    // Uninitialized: readVramRegion returns null, readMemory/writeMemory reject cleanly
+    expect(logic.readVramRegion(asComponentId(999))).toBeNull();
+    await expect(logic.readMemory(asComponentId(999))).rejects.toThrow(/not initialized/i);
+    await expect(logic.writeMemory(asComponentId(999), 0, new Uint8Array([1]))).rejects.toThrow(
+      /not initialized/i,
+    );
+
+    await logic.init();
+
+    const mem = logic.placeComponent('mem_rw_64k', { x: 2, y: 2 });
+    const gate = logic.placeComponent('gate_not', { x: 14, y: 2 });
+    expect(mem && gate).toBeTruthy();
+    if (!mem || !gate) return;
+
+    // Non-memory or nonexistent IDs are ignored by openMemoryDetail
+    logic.openMemoryDetail(gate.id);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeMemoryComponentId).toBeNull();
+
+    logic.openMemoryDetail(asComponentId(999_999));
+    expect(logic.activeModal).toBe('none');
+
+    // Valid mem_rw_64k opens Modal D and closes cleanly
+    logic.openMemoryDetail(mem.id);
+    expect(logic.activeModal).toBe('memory-detail');
+    expect(logic.activeMemoryComponentId).toBe(mem.id);
+    logic.closeModal();
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeMemoryComponentId).toBeNull();
+
+    // readMemory & writeMemory serialize behind workerQueue and work in Paused & Running states
+    const hello = new Uint8Array(Array.from('Hello').map((c) => c.charCodeAt(0)));
+    await logic.writeMemory(mem.id, 0x0010, hello);
+    const readPaused = await logic.readMemory(mem.id, 0x0010, 5);
+    expect(Array.from(readPaused.data)).toEqual(Array.from(hello));
+
+    await logic.setRunState(true);
+    await logic.writeMemory(mem.id, 0x0020, new Uint8Array([0xde, 0xad, 0xbe, 0xef]));
+    const readRunning = await logic.readMemory(mem.id, 0x0020, 4);
+    expect(Array.from(readRunning.data)).toEqual([0xde, 0xad, 0xbe, 0xef]);
+    await logic.setRunState(false);
+
+    // updateComponentProps validates readOnly and initialChunks, clones chunks, and skips empty no-op
+    expect(await logic.saveActiveProject()).toBe(true);
+    expect(logic.isDirty).toBe(false);
+    logic.updateComponentProps(mem.id, { params: { initialChunks: [] } });
+    expect(logic.isDirty).toBe(false);
+
+    // Invalid params rejected cleanly
+    logic.updateComponentProps(mem.id, { params: { readOnly: 'yes' as unknown as boolean } });
+    logic.updateComponentProps(mem.id, {
+      params: { initialChunks: [{ offset: 0, dataB64: 'not-base64!' }] },
+    });
+    logic.updateComponentProps(mem.id, {
+      params: {
+        initialChunks: [
+          { offset: 10, dataB64: encodeBase64(new Uint8Array([1, 2])) },
+          { offset: 4, dataB64: encodeBase64(new Uint8Array([3, 4])) },
+        ],
+      },
+    });
+    const unchangedMem = logic.activeProject.schematic.components.find((c) => c.id === mem.id);
+    expect(unchangedMem?.params.readOnly).toBe(false);
+    expect(unchangedMem?.params.initialChunks).toBeUndefined();
+
+    // Valid readOnly + initialChunks update is cloned and undoable
+    const fullImg = new Uint8Array(65_536);
+    fullImg.set(hello, 0);
+    const mutableChunks = [...encodeMemoryChunks(fullImg)];
+    logic.updateComponentProps(mem.id, {
+      params: { readOnly: true, initialChunks: mutableChunks },
+    });
+    (mutableChunks as { offset: number; dataB64: string }[]).push({
+      offset: 99,
+      dataB64: encodeBase64(new Uint8Array([1])),
+    });
+    const updatedMem = logic.activeProject.schematic.components.find((c) => c.id === mem.id);
+    expect(updatedMem?.params.readOnly).toBe(true);
+    expect(updatedMem?.params.initialChunks?.length).toBe(1);
+
+    // Clearing non-empty initialChunks via [] works and is undoable
+    logic.updateComponentProps(mem.id, { params: { initialChunks: [] } });
+    const clearedMem = logic.activeProject.schematic.components.find((c) => c.id === mem.id);
+    expect(clearedMem?.params.initialChunks).toBeUndefined();
+    expect(logic.undo()).toBe(true);
+    expect(
+      logic.activeProject.schematic.components.find((c) => c.id === mem.id)?.params.initialChunks
+        ?.length,
+    ).toBe(1);
+    expect(logic.redo()).toBe(true);
+    expect(
+      logic.activeProject.schematic.components.find((c) => c.id === mem.id)?.params.initialChunks,
+    ).toBeUndefined();
+
+    // Deleting target component while Modal D is open clears modal state
+    logic.openMemoryDetail(mem.id);
+    expect(logic.activeModal).toBe('memory-detail');
+    logic.deleteComponents([mem.id]);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeMemoryComponentId).toBeNull();
+
+    // Loading a new blank project clears Modal D if open
+    const mem2 = logic.placeComponent('mem_rw_64k', { x: 2, y: 2 });
+    expect(mem2).not.toBeNull();
+    if (!mem2) return;
+    logic.openMemoryDetail(mem2.id);
+    expect(logic.activeModal).toBe('memory-detail');
+    await logic.requestNewBlankProject();
+    await logic.resolvePendingUnsavedAction('discard');
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeMemoryComponentId).toBeNull();
+
+    // Live VRAM readVramRegion returns 25B ASCII and 256B dot-matrix regions after clock edge
+    const inp = logic.placeComponent('io_input_8', { x: 0, y: 0 }, { params: { value: 0x41 } });
+    const clk = logic.placeComponent('io_button', { x: 0, y: 10 });
+    const ascii = logic.placeComponent('io_ascii_display', { x: 10, y: 0 });
+    expect(inp && clk && ascii).toBeTruthy();
+    if (!inp || !clk || !ascii) return;
+    for (let i = 0; i < 8; i++) {
+      logic.commitWireRoute([pt(5, 1 + i), pt(10, 1 + i)]);
+    }
+    logic.commitWireRoute([pt(2, 11), pt(7, 11), pt(7, 10), pt(10, 10)]);
+    await logic.waitForWorkerSync();
+    logic.pressButton(clk.id);
+    await logic.stepTick();
+    await logic.stepTick();
+    logic.releaseButton(clk.id);
+    const vramSnap = logic.readVramRegion(ascii.id);
+    expect(vramSnap).not.toBeNull();
+    expect(vramSnap?.data.byteLength).toBe(25);
+    expect(vramSnap?.data[24]).toBe(0x41);
+  });
+
+  it('M5: createWorkspaceStore & UI templates satisfy 10-category palette, inspector panels, PixiCanvas, App & Modal D contracts', async () => {
+    const store = createWorkspaceStore({ autoStartPolling: false });
+    await store.init();
+    const mem = store.placeComponent('mem_rw_64k', { x: 2, y: 2 });
+    expect(mem).not.toBeNull();
+    if (!mem) return;
+
+    const revBefore = store.revision;
+    store.openMemoryDetail(mem.id);
+    expect(store.activeModal).toBe('memory-detail');
+    expect(store.activeMemoryComponentId).toBe(mem.id);
+    expect(store.revision).toBeGreaterThan(revBefore);
+
+    await store.writeMemory(mem.id, 0, new Uint8Array([0x5a]));
+    const readRes = await store.readMemory(mem.id, 0, 1);
+    expect(readRes.data[0]).toBe(0x5a);
+    store.closeModal();
+    expect(store.activeModal).toBe('none');
+    expect(store.activeMemoryComponentId).toBeNull();
+    store.dispose();
+
+    // PartsPalette 10-category exact order & zero WxH clutter
+    const match = partsPaletteSvelteRaw.match(
+      /const CATEGORIES:\s*readonly PaletteCategory\[\]\s*=\s*\[([\s\S]*?)\];/,
+    );
+    expect(match).not.toBeNull();
+    const categories = [...(match?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    expect(categories).toEqual(PALETTE_CATEGORY_ORDER);
+    expect(partsPaletteSvelteRaw).not.toContain('W×H');
+    for (const typeId of [
+      'gate_xnor',
+      'gate_and_4',
+      'gate_and_8',
+      'gate_nor_4',
+      'gate_nor_8',
+      'mux_2to1_1',
+      'mux_4to1_1',
+      'seq_roll_latch_8',
+      'mem_rw_64k',
+      'arith_alu_8',
+      'io_ascii_display',
+      'io_dot_matrix_16',
+    ]) {
+      expect(partsPaletteSvelteRaw).toContain(typeId);
+    }
+
+    // PropertyInspector COMP-022..036 branches
+    for (const token of [
+      'arith_alu_8',
+      'ALU_OPCODE_TABLE',
+      'mem_rw_64k',
+      'Inspect / Edit Memory...',
+      'openMemoryDetail',
+      'io_ascii_display',
+      'io_dot_matrix_16',
+      'readVramRegion',
+      'seq_roll_latch_8',
+      'gate_xnor',
+      'gate_and_4',
+      'gate_nor_8',
+      'mux_2to1_1',
+      'mux_4to1_4',
+    ]) {
+      expect(propertyInspectorSvelteRaw).toContain(token);
+    }
+
+    // PixiCanvas & App wiring
+    expect(pixiCanvasSvelteRaw).toContain('readVramRegion');
+    expect(pixiCanvasSvelteRaw).toContain('onOpenMemoryDetail');
+    expect(pixiCanvasSvelteRaw).toContain('openMemoryDetail');
+    expect(pixiCanvasSvelteRaw).toContain('activePeekIc');
+
+    expect(appSvelteRaw).toContain('MemoryDetailModal');
+    expect(appSvelteRaw).toContain("'memory-detail'");
+
+    // MemoryDetailModal contracts
+    for (const token of [
+      'role="dialog"',
+      'aria-modal="true"',
+      'setupModalFocus',
+      'trapModalTabKey',
+      'ReadMemory',
+      'WriteMemory',
+      '4096',
+      '36',
+      'Jump to Address',
+      'Save edits to Initial Image',
+      'Clear Memory...',
+      'Restore Initial',
+      'Refresh Live',
+      'Unlock ROM Editing',
+      'activePeekIc',
+      'Byte-Order (BE)',
+      'Little-Endian (LE)',
+      'role="alert"',
+      '0x20..0x7E',
+      'Escape',
+      'Backspace',
+      'ArrowLeft',
+      'ArrowRight',
+      'isInteractiveEdit = $derived(canEdit && !isLoading && !isSaving)',
+      'if (comp === null || !canEdit || isLoading || isSaving) return false;',
+      'if (!canEdit || isLoading || isSaving) return;',
+      'if (isLoading || isSaving)',
+      'readonly={isSaving || isLoading}',
+      'if (targetComp?.id !== targetId) return;',
+      'const targetProjectId = workspace.project.id;',
+      'const nextChunks = persistInitial ? encodeMemoryChunks(memoryBytes) : null;',
+      'workspace.project.id === targetProjectId',
+      'workspace.project.schematic.components.some((c) => c.id === targetId)',
+      'if (targetComp !== null && targetComp.id !== targetId)',
+      'disabled={!isInteractiveEdit}',
+    ]) {
+      expect(memoryDetailModalSvelteRaw).toContain(token);
+    }
+  });
+
+  it('M5: serializes concurrent writeMemory, updateComponentProps (loadNetlist), and readMemory in strict FIFO order without breaking workerQueue on error', async () => {
+    const { logic, simClient } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const mem = logic.placeComponent('mem_rw_64k', { x: 2, y: 2 });
+    expect(mem).not.toBeNull();
+    if (!mem) return;
+    await logic.waitForWorkerSync();
+
+    const events: string[] = [];
+    const delay = (ms: number): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      });
+
+    const realWriteMemory = simClient.writeMemory.bind(simClient);
+    const realReadMemory = simClient.readMemory.bind(simClient);
+    const realLoadNetlist = simClient.loadNetlist.bind(simClient);
+
+    vi.spyOn(simClient, 'writeMemory').mockImplementation(async (componentId, offset, data) => {
+      events.push(`writeMemory:start:${offset}:${data[0] ?? 0}`);
+      await delay(20);
+      await realWriteMemory(componentId, offset, data);
+      events.push(`writeMemory:end:${offset}:${data[0] ?? 0}`);
+    });
+    vi.spyOn(simClient, 'loadNetlist').mockImplementation(async (netlist, mode) => {
+      events.push(`loadNetlist:start:${mode}`);
+      await delay(20);
+      await realLoadNetlist(netlist, mode);
+      events.push(`loadNetlist:end:${mode}`);
+    });
+    vi.spyOn(simClient, 'readMemory').mockImplementation(async (componentId, offset, length) => {
+      events.push(`readMemory:start:${offset}`);
+      await delay(20);
+      const res = await realReadMemory(componentId, offset, length);
+      events.push(`readMemory:end:${offset}`);
+      return res;
+    });
+
+    // Issue writeMemory without awaiting, yield a microtask, then call updateComponentProps + readMemory
+    const writePromise = logic.writeMemory(mem.id, 0x10, new Uint8Array([0x55]));
+    await Promise.resolve();
+    logic.updateComponentProps(mem.id, { params: { readOnly: true } });
+    const readPromise = logic.readMemory(mem.id, 0x10, 1);
+
+    const [, readRes] = await Promise.all([writePromise, readPromise]);
+    expect(readRes.data[0]).toBe(0x55);
+    expect(events).toEqual([
+      'writeMemory:start:16:85',
+      'writeMemory:end:16:85',
+      'loadNetlist:start:preserveState',
+      'loadNetlist:end:preserveState',
+      'readMemory:start:16',
+      'readMemory:end:16',
+    ]);
+
+    // Caller error propagation leaves workerQueue intact for subsequent RPCs
+    vi.spyOn(simClient, 'readMemory').mockRejectedValueOnce(new Error('Simulated read failure'));
+    await expect(logic.readMemory(mem.id, 0x10, 1)).rejects.toThrow('Simulated read failure');
+
+    const followUp = await logic.readMemory(mem.id, 0x10, 1);
+    expect(followUp.data[0]).toBe(0x55);
+  });
+
+  it('M5/M6: exposes sessionEpoch on WorkspaceLogic & WorkspaceStore and guards post-await MemoryDetailModal mutations on same-project-ID reload', async () => {
+    const memStorage = new InMemoryStorage();
+    let idSeq = 1;
+    let timeSeq = 1;
+    const storageService = createProjectStorageService({
+      localStorage: memStorage,
+      idbFactory: null,
+      defaultBackend: 'localstorage',
+      now: () => `2026-11-27T00:00:${String(timeSeq++).padStart(2, '0')}Z`,
+      generateId: () => `id-${idSeq++}`,
+    });
+    storageService.savePreferences({
+      gridVisible: true,
+      snapToGrid: true,
+      defaultBackend: 'localstorage',
+      paletteCollapsed: false,
+      zoomPercent: 100,
+    });
+    const simClient = new SimulationClient({
+      strictIsolation: false,
+      initialMaxNodes: 128,
+      ringCapacity: 64,
+    });
+    const store = createWorkspaceStore({
+      simClient,
+      storageService,
+      rafScheduler: new MockRafScheduler(),
+      autoStartPolling: false,
+      now: () => `2026-11-27T00:00:${String(timeSeq++).padStart(2, '0')}Z`,
+      generateId: () => `id-${idSeq++}`,
+    });
+    try {
+      await store.init();
+      const mem = store.placeComponent('mem_rw_64k', { x: 2, y: 2 });
+      expect(mem).not.toBeNull();
+      if (!mem) return;
+      await store.waitForWorkerSync();
+      expect(await store.saveActiveProject()).toBe(true);
+      expect(store.isDirty).toBe(false);
+
+      store.openMemoryDetail(mem.id);
+      expect(store.activeModal).toBe('memory-detail');
+
+      const targetId = mem.id;
+      const targetProjectId = store.project.id;
+      const targetSessionEpoch = store.sessionEpoch;
+      expect(store.logic.sessionEpoch).toBe(targetSessionEpoch);
+
+      let markWriteStarted!: () => void;
+      const writeStarted = new Promise<void>((resolve) => {
+        markWriteStarted = resolve;
+      });
+      let resolveWrite!: () => void;
+      const writeGate = new Promise<void>((resolve) => {
+        resolveWrite = resolve;
+      });
+      const realWriteMemory = simClient.writeMemory.bind(simClient);
+      vi.spyOn(simClient, 'writeMemory').mockImplementationOnce(
+        async (componentId, offset, data) => {
+          markWriteStarted();
+          await writeGate;
+          await realWriteMemory(componentId, offset, data);
+        },
+      );
+
+      const memBuf = new Uint8Array(65_536);
+      memBuf[0] = 0xab;
+      const nextChunks = encodeMemoryChunks(memBuf);
+      const inFlightWrite = store.writeMemory(targetId, 0, new Uint8Array([0xab]));
+      await writeStarted;
+
+      // Reload the exact same project ID while writeMemory is still in flight
+      await store.requestOpenProject(targetProjectId, 'localstorage');
+      expect(store.project.id).toBe(targetProjectId);
+      expect(store.sessionEpoch).toBeGreaterThan(targetSessionEpoch);
+      expect(store.logic.sessionEpoch).toBe(store.sessionEpoch);
+      expect(store.activeModal).toBe('none');
+
+      resolveWrite();
+      await inFlightWrite;
+      await store.waitForWorkerSync();
+
+      // Mirror MemoryDetailModal.commitMemoryWrite post-await guard: project.id matches, but sessionEpoch does not
+      expect(store.project.id === targetProjectId).toBe(true);
+      expect(store.project.schematic.components.some((c) => c.id === targetId)).toBe(true);
+      expect(store.sessionEpoch === targetSessionEpoch).toBe(false);
+      if (
+        store.sessionEpoch === targetSessionEpoch &&
+        store.project.id === targetProjectId &&
+        store.project.schematic.components.some((c) => c.id === targetId)
+      ) {
+        store.updateComponentProps(targetId, { params: { initialChunks: nextChunks } });
+      }
+
+      expect(store.isDirty).toBe(false);
+      const reloadedMem = store.project.schematic.components.find((c) => c.id === targetId);
+      expect(reloadedMem?.params.initialChunks).toBeUndefined();
+
+      expect(memoryDetailModalSvelteRaw).toContain(
+        'const targetSessionEpoch = workspace.sessionEpoch;',
+      );
+      expect(memoryDetailModalSvelteRaw).toContain('workspace.sessionEpoch === targetSessionEpoch');
+      expect(memoryDetailModalSvelteRaw).toContain('workspace.sessionEpoch !== targetSessionEpoch');
+      expect(memoryDetailModalSvelteRaw).toContain('lastLoadedSessionEpoch');
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('T5: activePeekIc suppresses getComponentPinNodes, getComponentPinStates, and readVramRegion root ID aliasing', async () => {
+    const { logic: setupLogic } = createTestWorkspace();
+    disposables.push(setupLogic);
+    await setupLogic.init();
+
+    // Create a Custom IC containing an io_ascii_display
+    const pIn = setupLogic.placeComponent('port_input', { x: 0, y: 0 }, { label: 'clk' });
+    const innerDisp = setupLogic.placeComponent('io_ascii_display', { x: 10, y: 0 });
+    expect(pIn && innerDisp).toBeTruthy();
+    if (!pIn || !innerDisp) return;
+
+    setupLogic.setPackageIcName('PeekGuard');
+    expect(setupLogic.confirmPackageIc()).toBe(true);
+    const peekType = normalizeCustomIcTypeId('PeekGuard');
+    const icDef = setupLogic.customIcRegistry.get(peekType);
+    expect(icDef).toBeDefined();
+    if (!icDef) return;
+
+    setupLogic.selectComponents(
+      setupLogic.activeProject.schematic.components.map((c) => c.id),
+      setupLogic.activeProject.schematic.wires.map((w) => w.id),
+    );
+    setupLogic.deleteSelected();
+
+    const rootDisp = setupLogic.placeComponent('io_ascii_display', { x: 20, y: 0 });
+    const icComp = setupLogic.placeComponent(peekType, { x: 0, y: 0 });
+    const rootClk = setupLogic.placeComponent('io_clock', { x: 0, y: 12 });
+    expect(rootDisp && icComp && rootClk).toBeTruthy();
+    if (!rootDisp || !icComp || !rootClk) return;
+
+    const remappedIc = {
+      ...icDef,
+      schematic: {
+        ...icDef.schematic,
+        components: icDef.schematic.components.map((c) =>
+          c.typeId === 'io_ascii_display' ? { ...c, id: rootDisp.id } : c,
+        ),
+      },
+    };
+    const { storageService, raf } = createTestWorkspace();
+    const logic = createWorkspaceLogic({
+      initialProject: { ...setupLogic.activeProject, customIcs: [remappedIc] },
+      autoStartPolling: false,
+      simClient: new SimulationClient({
+        strictIsolation: false,
+        initialMaxNodes: 128,
+        ringCapacity: 64,
+      }),
+      storageService,
+      rafScheduler: raf,
+    });
+    disposables.push(logic);
+    await logic.init();
+    await logic.waitForWorkerSync();
+
+    expect(logic.getComponentPinNodes(rootDisp.id)).toBeDefined();
+    expect(logic.readVramRegion(rootDisp.id)).not.toBeNull();
+
+    logic.enterIcPeek(icComp.typeId);
+    expect(logic.activePeekIc).not.toBeNull();
+    // Colliding ID inside activePeekIc is isolated from root pin/VRAM state
+    expect(logic.getComponentPinNodes(rootDisp.id)).toBeUndefined();
+    expect(logic.getComponentPinStates(rootDisp.id)).toEqual({});
+    expect(logic.readVramRegion(rootDisp.id)).toBeNull();
+    // Non-aliased root simulation components remain inspectable while peeking (T1-P3-F11-03)
+    expect(logic.getComponentPinStates(rootClk.id).out).toBeDefined();
   });
 });

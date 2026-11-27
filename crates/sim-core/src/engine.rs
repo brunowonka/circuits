@@ -1,12 +1,13 @@
-//! Pure event-driven unit-delay digital logic simulation engine (`REQ-SIM-001`–`011`, `COMP-001`–`021`).
+//! Pure event-driven unit-delay digital logic simulation engine (`REQ-SIM-001`–`011`, `COMP-001`–`036`).
 
 use std::collections::{HashMap, HashSet};
 
 use crate::netlist::ValidatedNetlist;
 use crate::types::{
     ByteValue, ComponentId, ComponentKind, ComponentKindId, HalfPeriodTicks, InputKind,
-    InputPayload, LoadMode, LogicLevel, NetlistGeneration, NodeCount, NodeId, PinIndex,
-    PokeOutcome, StepClockOutcome, Tick, TickCount,
+    InputPayload, LoadMode, LogicLevel, MemoryAccessError, MemoryOffset, NetlistGeneration,
+    NodeCount, NodeId, PinIndex, PokeOutcome, StepClockOutcome, Tick, TickCount, VramDirtyState,
+    VramPixelFormat, VramRegionInfo, VramSlot,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +18,11 @@ enum GateKind {
     Or { a: NodeId, b: NodeId },
     Nor { a: NodeId, b: NodeId },
     Xor { a: NodeId, b: NodeId },
+    And4 { inputs: [NodeId; 4] },
+    And8 { inputs: [NodeId; 8] },
+    Nor4 { inputs: [NodeId; 4] },
+    Nor8 { inputs: [NodeId; 8] },
+    Xnor { a: NodeId, b: NodeId },
 }
 
 impl GateKind {
@@ -28,6 +34,11 @@ impl GateKind {
             Self::Or { .. } => ComponentKindId::GateOr,
             Self::Nor { .. } => ComponentKindId::GateNor,
             Self::Xor { .. } => ComponentKindId::GateXor,
+            Self::And4 { .. } => ComponentKindId::GateAnd4,
+            Self::And8 { .. } => ComponentKindId::GateAnd8,
+            Self::Nor4 { .. } => ComponentKindId::GateNor4,
+            Self::Nor8 { .. } => ComponentKindId::GateNor8,
+            Self::Xnor { .. } => ComponentKindId::GateXnor,
         }
     }
 
@@ -66,6 +77,53 @@ impl GateKind {
                     LogicLevel::Low
                 }
             },
+            Self::And4 { inputs } => {
+                if inputs
+                    .iter()
+                    .all(|&n| read_node(node_states, n) == LogicLevel::High)
+                {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                }
+            }
+            Self::And8 { inputs } => {
+                if inputs
+                    .iter()
+                    .all(|&n| read_node(node_states, n) == LogicLevel::High)
+                {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                }
+            }
+            Self::Nor4 { inputs } => {
+                if inputs
+                    .iter()
+                    .all(|&n| read_node(node_states, n) == LogicLevel::Low)
+                {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                }
+            }
+            Self::Nor8 { inputs } => {
+                if inputs
+                    .iter()
+                    .all(|&n| read_node(node_states, n) == LogicLevel::Low)
+                {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                }
+            }
+            Self::Xnor { a, b } => {
+                if read_node(node_states, a) == read_node(node_states, b) {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                }
+            }
         }
     }
 }
@@ -139,16 +197,191 @@ struct Adder8Runtime {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RollLatch8Runtime {
+    d_nodes: [NodeId; 8],
+    load_node: NodeId,
+    dir_node: NodeId,
+    cin_node: NodeId,
+    thru_c_node: NodeId,
+    clk_node: NodeId,
+    rst_node: NodeId,
+    q_nodes: [NodeId; 8],
+    cout_node: NodeId,
+    stored_value: ByteValue,
+    stored_cout: LogicLevel,
+    prev_clk: LogicLevel,
+    out_current: ByteValue,
+    out_cout_current: LogicLevel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mux2To1_1Runtime {
+    a: NodeId,
+    b: NodeId,
+    sel: NodeId,
+    out_node: NodeId,
+    current_output: LogicLevel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mux2To1_4Runtime {
+    a: [NodeId; 4],
+    b: [NodeId; 4],
+    sel: NodeId,
+    out_nodes: [NodeId; 4],
+    current_output: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mux2To1_8Runtime {
+    a: [NodeId; 8],
+    b: [NodeId; 8],
+    sel: NodeId,
+    out_nodes: [NodeId; 8],
+    current_output: ByteValue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mux4To1_1Runtime {
+    a: NodeId,
+    b: NodeId,
+    c: NodeId,
+    d: NodeId,
+    sel0: NodeId,
+    sel1: NodeId,
+    out_node: NodeId,
+    current_output: LogicLevel,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mux4To1_4Runtime {
+    a: [NodeId; 4],
+    b: [NodeId; 4],
+    c: [NodeId; 4],
+    d: [NodeId; 4],
+    sel0: NodeId,
+    sel1: NodeId,
+    out_nodes: [NodeId; 4],
+    current_output: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Alu8Runtime {
+    a_nodes: [NodeId; 8],
+    b_nodes: [NodeId; 8],
+    op_nodes: [NodeId; 3],
+    out_nodes: [NodeId; 8],
+    zero_node: NodeId,
+    carry_node: NodeId,
+    neg_node: NodeId,
+    ovf_node: NodeId,
+    current_out: ByteValue,
+    current_zero: LogicLevel,
+    current_carry: LogicLevel,
+    current_neg: LogicLevel,
+    current_ovf: LogicLevel,
+}
+
+#[derive(Debug, Clone)]
+struct MemRw64kRuntime {
+    addr_nodes: [NodeId; 16],
+    din_nodes: [NodeId; 8],
+    rw_node: NodeId,
+    clk_node: NodeId,
+    dout_nodes: [NodeId; 8],
+    read_only: bool,
+    mem: Vec<u8>,
+    prev_clk: LogicLevel,
+    dout_current: ByteValue,
+}
+
+#[derive(Debug, Clone)]
+struct AsciiDisplayRuntime {
+    d_nodes: [NodeId; 8],
+    clk_node: NodeId,
+    rst_node: NodeId,
+    buf: [u8; 25],
+    prev_clk: LogicLevel,
+    dirty: VramDirtyState,
+}
+
+#[derive(Debug, Clone)]
+struct DotMatrix16Runtime {
+    a_nodes: [NodeId; 8],
+    val_node: NodeId,
+    clk_node: NodeId,
+    rst_node: NodeId,
+    pixels: Vec<u8>,
+    prev_clk: LogicLevel,
+    dirty: VramDirtyState,
+}
+
+#[derive(Debug, Clone)]
+enum VramRegionRuntime {
+    AsciiDisplay(AsciiDisplayRuntime),
+    DotMatrix16(DotMatrix16Runtime),
+}
+
+impl VramRegionRuntime {
+    fn slice(&self) -> &[u8] {
+        match self {
+            Self::AsciiDisplay(disp) => &disp.buf,
+            Self::DotMatrix16(dm) => &dm.pixels,
+        }
+    }
+
+    fn take_dirty(&mut self) -> VramDirtyState {
+        let dirty_ref = match self {
+            Self::AsciiDisplay(disp) => &mut disp.dirty,
+            Self::DotMatrix16(dm) => &mut dm.dirty,
+        };
+        let prev = *dirty_ref;
+        *dirty_ref = VramDirtyState::Clean;
+        prev
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AsciiAction {
+    None,
+    Clear,
+    Push(u8),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DotMatrixAction {
+    None,
+    Clear,
+    SetPixel { addr: u8, val: u8 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EvalUnitRuntime {
     Gate(GateRuntime),
     FlipFlop(FlipFlopRuntime),
     Latch8(Latch8Runtime),
     Counter8(Counter8Runtime),
+    RollLatch8(RollLatch8Runtime),
     Adder8(Adder8Runtime),
+    Mux2To1_1(Mux2To1_1Runtime),
+    Mux2To1_4(Mux2To1_4Runtime),
+    Mux2To1_8(Mux2To1_8Runtime),
+    Mux4To1_1(Mux4To1_1Runtime),
+    Mux4To1_4(Mux4To1_4Runtime),
+    Alu8(Alu8Runtime),
+    MemRw64k { mem_idx: usize },
+    AsciiDisplay { vram_idx: usize },
+    DotMatrix16 { vram_idx: usize },
 }
 
 impl EvalUnitRuntime {
-    fn evaluate(&self, node_states: &[LogicLevel], unit_idx: usize) -> Option<PendingUnitUpdate> {
+    fn evaluate(
+        &self,
+        node_states: &[LogicLevel],
+        memories: &[MemRw64kRuntime],
+        vram_regions: &[VramRegionRuntime],
+        unit_idx: usize,
+    ) -> Option<PendingUnitUpdate> {
         match self {
             Self::Gate(g) => {
                 let next_output = g.kind.eval(node_states);
@@ -245,6 +478,58 @@ impl EvalUnitRuntime {
                     None
                 }
             }
+            Self::RollLatch8(rl) => {
+                let curr_clk = read_node(node_states, rl.clk_node);
+                let rst = read_node(node_states, rl.rst_node);
+                let (next_val, next_cout) = if rst == LogicLevel::High {
+                    (ByteValue::ZERO, LogicLevel::Low)
+                } else if rl.prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High {
+                    if read_node(node_states, rl.load_node) == LogicLevel::High {
+                        (read_byte(&rl.d_nodes, node_states), LogicLevel::Low)
+                    } else {
+                        let thru_c = read_node(node_states, rl.thru_c_node) == LogicLevel::High;
+                        let cin = read_node(node_states, rl.cin_node).as_u8();
+                        if read_node(node_states, rl.dir_node) == LogicLevel::Low {
+                            let msb = (rl.stored_value.0 >> 7) & 1;
+                            let bit_in = if thru_c { cin } else { msb };
+                            let rolled = (rl.stored_value.0 << 1) | bit_in;
+                            let cout = if msb != 0 {
+                                LogicLevel::High
+                            } else {
+                                LogicLevel::Low
+                            };
+                            (ByteValue(rolled), cout)
+                        } else {
+                            let lsb = rl.stored_value.0 & 1;
+                            let bit_in = if thru_c { cin } else { lsb };
+                            let rolled = (rl.stored_value.0 >> 1) | (bit_in << 7);
+                            let cout = if lsb != 0 {
+                                LogicLevel::High
+                            } else {
+                                LogicLevel::Low
+                            };
+                            (ByteValue(rolled), cout)
+                        }
+                    }
+                } else {
+                    (rl.stored_value, rl.stored_cout)
+                };
+                if next_val != rl.out_current
+                    || next_cout != rl.out_cout_current
+                    || next_val != rl.stored_value
+                    || next_cout != rl.stored_cout
+                    || curr_clk != rl.prev_clk
+                {
+                    Some(PendingUnitUpdate::RollLatch8 {
+                        unit_idx,
+                        next_val,
+                        next_cout,
+                        next_prev_clk: curr_clk,
+                    })
+                } else {
+                    None
+                }
+            }
             Self::Adder8(adder) => {
                 let a_val = u16::from(read_byte(&adder.a_nodes, node_states).0);
                 let b_val = u16::from(read_byte(&adder.b_nodes, node_states).0);
@@ -266,11 +551,300 @@ impl EvalUnitRuntime {
                     None
                 }
             }
+            Self::Mux2To1_1(mux) => {
+                let next_output = if read_node(node_states, mux.sel) == LogicLevel::Low {
+                    read_node(node_states, mux.a)
+                } else {
+                    read_node(node_states, mux.b)
+                };
+                if next_output != mux.current_output {
+                    Some(PendingUnitUpdate::Mux2To1_1 {
+                        unit_idx,
+                        next_output,
+                    })
+                } else {
+                    None
+                }
+            }
+            Self::Mux2To1_4(mux) => {
+                let next_output = if read_node(node_states, mux.sel) == LogicLevel::Low {
+                    read_nibble(&mux.a, node_states)
+                } else {
+                    read_nibble(&mux.b, node_states)
+                };
+                if next_output != mux.current_output {
+                    Some(PendingUnitUpdate::Mux2To1_4 {
+                        unit_idx,
+                        next_output,
+                    })
+                } else {
+                    None
+                }
+            }
+            Self::Mux2To1_8(mux) => {
+                let next_output = if read_node(node_states, mux.sel) == LogicLevel::Low {
+                    read_byte(&mux.a, node_states)
+                } else {
+                    read_byte(&mux.b, node_states)
+                };
+                if next_output != mux.current_output {
+                    Some(PendingUnitUpdate::Mux2To1_8 {
+                        unit_idx,
+                        next_output,
+                    })
+                } else {
+                    None
+                }
+            }
+            Self::Mux4To1_1(mux) => {
+                let s = (read_node(node_states, mux.sel1).as_u8() << 1)
+                    | read_node(node_states, mux.sel0).as_u8();
+                let selected = match s {
+                    0 => mux.a,
+                    1 => mux.b,
+                    2 => mux.c,
+                    _ => mux.d,
+                };
+                let next_output = read_node(node_states, selected);
+                if next_output != mux.current_output {
+                    Some(PendingUnitUpdate::Mux4To1_1 {
+                        unit_idx,
+                        next_output,
+                    })
+                } else {
+                    None
+                }
+            }
+            Self::Mux4To1_4(mux) => {
+                let s = (read_node(node_states, mux.sel1).as_u8() << 1)
+                    | read_node(node_states, mux.sel0).as_u8();
+                let selected = match s {
+                    0 => &mux.a,
+                    1 => &mux.b,
+                    2 => &mux.c,
+                    _ => &mux.d,
+                };
+                let next_output = read_nibble(selected, node_states);
+                if next_output != mux.current_output {
+                    Some(PendingUnitUpdate::Mux4To1_4 {
+                        unit_idx,
+                        next_output,
+                    })
+                } else {
+                    None
+                }
+            }
+            Self::Alu8(alu) => {
+                let a = read_byte(&alu.a_nodes, node_states).0;
+                let b = read_byte(&alu.b_nodes, node_states).0;
+                let op = read_node(node_states, alu.op_nodes[0]).as_u8()
+                    | (read_node(node_states, alu.op_nodes[1]).as_u8() << 1)
+                    | (read_node(node_states, alu.op_nodes[2]).as_u8() << 2);
+
+                let (out_u8, carry_flag, ovf_flag) = match op {
+                    0 => {
+                        let sum = u16::from(a) + u16::from(b);
+                        let out = u8::try_from(sum & 0xFF).unwrap_or(0);
+                        let carry = sum > 0xFF;
+                        let ovf = ((!(a ^ b)) & (a ^ out) & 0x80) != 0;
+                        (out, carry, ovf)
+                    }
+                    1 => {
+                        let out = a.wrapping_sub(b);
+                        let carry = a < b;
+                        let ovf = ((a ^ b) & (a ^ out) & 0x80) != 0;
+                        (out, carry, ovf)
+                    }
+                    2 => (a.rotate_left(1), (a & 0x80) != 0, false),
+                    3 => (a.rotate_right(1), (a & 1) != 0, false),
+                    4 => (a & b, false, false),
+                    5 => (a | b, false, false),
+                    6 => (a ^ b, false, false),
+                    _ => ((!a).wrapping_add(1), a != 0, a == 0x80),
+                };
+
+                let next_out = ByteValue(out_u8);
+                let next_zero = if out_u8 == 0 {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                };
+                let next_carry = if carry_flag {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                };
+                let next_neg = if (out_u8 & 0x80) != 0 {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                };
+                let next_ovf = if ovf_flag {
+                    LogicLevel::High
+                } else {
+                    LogicLevel::Low
+                };
+
+                if next_out != alu.current_out
+                    || next_zero != alu.current_zero
+                    || next_carry != alu.current_carry
+                    || next_neg != alu.current_neg
+                    || next_ovf != alu.current_ovf
+                {
+                    Some(PendingUnitUpdate::Alu8 {
+                        unit_idx,
+                        next_out,
+                        next_zero,
+                        next_carry,
+                        next_neg,
+                        next_ovf,
+                    })
+                } else {
+                    None
+                }
+            }
+            Self::MemRw64k { mem_idx } => {
+                let mem_rt = memories.get(*mem_idx)?;
+                let curr_clk = read_node(node_states, mem_rt.clk_node);
+                if mem_rt.prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High {
+                    let addr = read_u16(&mem_rt.addr_nodes, node_states);
+                    if read_node(node_states, mem_rt.rw_node) == LogicLevel::Low {
+                        let byte = mem_rt.mem.get(usize::from(addr)).copied().unwrap_or(0);
+                        Some(PendingUnitUpdate::MemRw64k {
+                            mem_idx: *mem_idx,
+                            next_dout: ByteValue(byte),
+                            next_prev_clk: curr_clk,
+                            write: None,
+                        })
+                    } else {
+                        let write = if mem_rt.read_only {
+                            None
+                        } else {
+                            Some((addr, read_byte(&mem_rt.din_nodes, node_states).0))
+                        };
+                        Some(PendingUnitUpdate::MemRw64k {
+                            mem_idx: *mem_idx,
+                            next_dout: mem_rt.dout_current,
+                            next_prev_clk: curr_clk,
+                            write,
+                        })
+                    }
+                } else if curr_clk != mem_rt.prev_clk {
+                    Some(PendingUnitUpdate::MemRw64k {
+                        mem_idx: *mem_idx,
+                        next_dout: mem_rt.dout_current,
+                        next_prev_clk: curr_clk,
+                        write: None,
+                    })
+                } else {
+                    None
+                }
+            }
+            Self::AsciiDisplay { vram_idx } => {
+                let Some(VramRegionRuntime::AsciiDisplay(disp)) = vram_regions.get(*vram_idx)
+                else {
+                    return None;
+                };
+                let curr_clk = read_node(node_states, disp.clk_node);
+                let rst = read_node(node_states, disp.rst_node);
+                if rst == LogicLevel::High {
+                    let needs_clear = disp.buf.iter().any(|&b| b != 0x20);
+                    if needs_clear || curr_clk != disp.prev_clk {
+                        Some(PendingUnitUpdate::AsciiDisplay {
+                            vram_idx: *vram_idx,
+                            action: if needs_clear {
+                                AsciiAction::Clear
+                            } else {
+                                AsciiAction::None
+                            },
+                            next_prev_clk: curr_clk,
+                        })
+                    } else {
+                        None
+                    }
+                } else if disp.prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High {
+                    let byte = read_byte(&disp.d_nodes, node_states).0;
+                    let action = match byte {
+                        0x00 => AsciiAction::None,
+                        0xFF => {
+                            if disp.buf.iter().any(|&b| b != 0x20) {
+                                AsciiAction::Clear
+                            } else {
+                                AsciiAction::None
+                            }
+                        }
+                        0x20..=0x7E => AsciiAction::Push(byte),
+                        0x01..=0x1F | 0x7F..=0xFE => AsciiAction::Push(b'?'),
+                    };
+                    Some(PendingUnitUpdate::AsciiDisplay {
+                        vram_idx: *vram_idx,
+                        action,
+                        next_prev_clk: curr_clk,
+                    })
+                } else if curr_clk != disp.prev_clk {
+                    Some(PendingUnitUpdate::AsciiDisplay {
+                        vram_idx: *vram_idx,
+                        action: AsciiAction::None,
+                        next_prev_clk: curr_clk,
+                    })
+                } else {
+                    None
+                }
+            }
+            Self::DotMatrix16 { vram_idx } => {
+                let Some(VramRegionRuntime::DotMatrix16(dm)) = vram_regions.get(*vram_idx) else {
+                    return None;
+                };
+                let curr_clk = read_node(node_states, dm.clk_node);
+                let rst = read_node(node_states, dm.rst_node);
+                if rst == LogicLevel::High {
+                    let needs_clear = dm.pixels.iter().any(|&p| p != 0);
+                    if needs_clear || curr_clk != dm.prev_clk {
+                        Some(PendingUnitUpdate::DotMatrix16 {
+                            vram_idx: *vram_idx,
+                            action: if needs_clear {
+                                DotMatrixAction::Clear
+                            } else {
+                                DotMatrixAction::None
+                            },
+                            next_prev_clk: curr_clk,
+                        })
+                    } else {
+                        None
+                    }
+                } else if dm.prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High {
+                    let addr = read_byte(&dm.a_nodes, node_states).0;
+                    let val = if read_node(node_states, dm.val_node) == LogicLevel::High {
+                        0xFF
+                    } else {
+                        0x00
+                    };
+                    Some(PendingUnitUpdate::DotMatrix16 {
+                        vram_idx: *vram_idx,
+                        action: DotMatrixAction::SetPixel { addr, val },
+                        next_prev_clk: curr_clk,
+                    })
+                } else if curr_clk != dm.prev_clk {
+                    Some(PendingUnitUpdate::DotMatrix16 {
+                        vram_idx: *vram_idx,
+                        action: DotMatrixAction::None,
+                        next_prev_clk: curr_clk,
+                    })
+                } else {
+                    None
+                }
+            }
         }
     }
 
-    fn needs_tick_work(&self, node_states: &[LogicLevel]) -> bool {
-        self.evaluate(node_states, 0).is_some()
+    fn needs_tick_work(
+        &self,
+        node_states: &[LogicLevel],
+        memories: &[MemRw64kRuntime],
+        vram_regions: &[VramRegionRuntime],
+    ) -> bool {
+        self.evaluate(node_states, memories, vram_regions, 0)
+            .is_some()
     }
 }
 
@@ -295,10 +869,60 @@ enum PendingUnitUpdate {
         next_count: ByteValue,
         next_prev_clk: LogicLevel,
     },
+    RollLatch8 {
+        unit_idx: usize,
+        next_val: ByteValue,
+        next_cout: LogicLevel,
+        next_prev_clk: LogicLevel,
+    },
     Adder8 {
         unit_idx: usize,
         next_sum: ByteValue,
         next_cout: LogicLevel,
+    },
+    Mux2To1_1 {
+        unit_idx: usize,
+        next_output: LogicLevel,
+    },
+    Mux2To1_4 {
+        unit_idx: usize,
+        next_output: u8,
+    },
+    Mux2To1_8 {
+        unit_idx: usize,
+        next_output: ByteValue,
+    },
+    Mux4To1_1 {
+        unit_idx: usize,
+        next_output: LogicLevel,
+    },
+    Mux4To1_4 {
+        unit_idx: usize,
+        next_output: u8,
+    },
+    Alu8 {
+        unit_idx: usize,
+        next_out: ByteValue,
+        next_zero: LogicLevel,
+        next_carry: LogicLevel,
+        next_neg: LogicLevel,
+        next_ovf: LogicLevel,
+    },
+    MemRw64k {
+        mem_idx: usize,
+        next_dout: ByteValue,
+        next_prev_clk: LogicLevel,
+        write: Option<(u16, u8)>,
+    },
+    AsciiDisplay {
+        vram_idx: usize,
+        action: AsciiAction,
+        next_prev_clk: LogicLevel,
+    },
+    DotMatrix16 {
+        vram_idx: usize,
+        action: DotMatrixAction,
+        next_prev_clk: LogicLevel,
     },
 }
 
@@ -335,6 +959,8 @@ struct Input8Runtime {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ComponentRuntimeRef {
     EvalUnit(usize),
+    Memory { unit_idx: usize, mem_idx: usize },
+    Vram { unit_idx: usize, vram_idx: usize },
     Button(usize),
     Switch(usize),
     Clock(usize),
@@ -355,6 +981,37 @@ fn write_node(node_states: &mut [LogicLevel], node: NodeId, level: LogicLevel) {
             *slot = level;
         }
     }
+}
+
+fn read_nibble(nodes: &[NodeId; 4], node_states: &[LogicLevel]) -> u8 {
+    let mut acc: u8 = 0;
+    for (i, &node) in nodes.iter().enumerate() {
+        if read_node(node_states, node) == LogicLevel::High {
+            acc |= 1_u8 << i;
+        }
+    }
+    acc
+}
+
+fn write_nibble(node_states: &mut [LogicLevel], nodes: &[NodeId; 4], nibble: u8) {
+    for (i, &node) in nodes.iter().enumerate() {
+        let level = if ((nibble >> i) & 1) != 0 {
+            LogicLevel::High
+        } else {
+            LogicLevel::Low
+        };
+        write_node(node_states, node, level);
+    }
+}
+
+fn read_u16(nodes: &[NodeId; 16], node_states: &[LogicLevel]) -> u16 {
+    let mut acc: u16 = 0;
+    for (i, &node) in nodes.iter().enumerate() {
+        if read_node(node_states, node) == LogicLevel::High {
+            acc |= 1_u16 << i;
+        }
+    }
+    acc
 }
 
 fn read_byte(nodes: &[NodeId; 8], node_states: &[LogicLevel]) -> ByteValue {
@@ -434,6 +1091,9 @@ pub struct SimEngine {
     node_count: NodeCount,
     node_states: Vec<LogicLevel>,
     eval_units: Vec<EvalUnitRuntime>,
+    memories: Vec<MemRw64kRuntime>,
+    vram_regions: Vec<VramRegionRuntime>,
+    vram_infos: Vec<VramRegionInfo>,
     buttons: Vec<ButtonRuntime>,
     switches: Vec<SwitchRuntime>,
     clocks: Vec<ClockRuntime>,
@@ -463,6 +1123,9 @@ impl SimEngine {
             node_count: NodeCount(0),
             node_states: Vec::new(),
             eval_units: Vec::new(),
+            memories: Vec::new(),
+            vram_regions: Vec::new(),
+            vram_infos: Vec::new(),
             buttons: Vec::new(),
             switches: Vec::new(),
             clocks: Vec::new(),
@@ -593,6 +1256,8 @@ impl SimEngine {
                 InputKind::ButtonSet,
                 InputPayload::Bit(_),
                 ComponentRuntimeRef::EvalUnit(_)
+                | ComponentRuntimeRef::Memory { .. }
+                | ComponentRuntimeRef::Vram { .. }
                 | ComponentRuntimeRef::Switch(_)
                 | ComponentRuntimeRef::Clock(_)
                 | ComponentRuntimeRef::Input8(_)
@@ -602,6 +1267,8 @@ impl SimEngine {
                 InputKind::SwitchSet,
                 InputPayload::Bit(_),
                 ComponentRuntimeRef::EvalUnit(_)
+                | ComponentRuntimeRef::Memory { .. }
+                | ComponentRuntimeRef::Vram { .. }
                 | ComponentRuntimeRef::Button(_)
                 | ComponentRuntimeRef::Clock(_)
                 | ComponentRuntimeRef::Input8(_)
@@ -611,6 +1278,8 @@ impl SimEngine {
                 InputKind::ByteSet,
                 InputPayload::Byte(_),
                 ComponentRuntimeRef::EvalUnit(_)
+                | ComponentRuntimeRef::Memory { .. }
+                | ComponentRuntimeRef::Vram { .. }
                 | ComponentRuntimeRef::Button(_)
                 | ComponentRuntimeRef::Switch(_)
                 | ComponentRuntimeRef::Clock(_)
@@ -627,7 +1296,12 @@ impl SimEngine {
         self.pending_updates.clear();
         for &unit_idx in &self.current_queue {
             if let Some(unit) = self.eval_units.get(unit_idx) {
-                if let Some(update) = unit.evaluate(&self.node_states, unit_idx) {
+                if let Some(update) = unit.evaluate(
+                    &self.node_states,
+                    &self.memories,
+                    &self.vram_regions,
+                    unit_idx,
+                ) {
                     self.pending_updates.push(update);
                 }
             }
@@ -799,6 +1473,301 @@ impl SimEngine {
                         }
                     }
                 }
+                PendingUnitUpdate::RollLatch8 {
+                    unit_idx,
+                    next_val,
+                    next_cout,
+                    next_prev_clk,
+                } => {
+                    if let Some(EvalUnitRuntime::RollLatch8(rl)) = self.eval_units.get_mut(unit_idx)
+                    {
+                        let prev_val = rl.out_current;
+                        let prev_cout = rl.out_cout_current;
+                        rl.stored_value = next_val;
+                        rl.stored_cout = next_cout;
+                        rl.prev_clk = next_prev_clk;
+                        rl.out_current = next_val;
+                        rl.out_cout_current = next_cout;
+                        for (i, &q_node) in rl.q_nodes.iter().enumerate() {
+                            let pin = PinIndex(u8::try_from(i).unwrap_or(0));
+                            let new_bit = next_val.bit(pin);
+                            if new_bit != prev_val.bit(pin) {
+                                write_node(&mut self.node_states, q_node, new_bit);
+                                enqueue_fanout(
+                                    &self.fanout,
+                                    q_node,
+                                    &mut self.next_queue,
+                                    &mut self.scheduled_epoch,
+                                    self.enqueue_epoch,
+                                );
+                            }
+                        }
+                        if next_cout != prev_cout {
+                            write_node(&mut self.node_states, rl.cout_node, next_cout);
+                            enqueue_fanout(
+                                &self.fanout,
+                                rl.cout_node,
+                                &mut self.next_queue,
+                                &mut self.scheduled_epoch,
+                                self.enqueue_epoch,
+                            );
+                        }
+                    }
+                }
+                PendingUnitUpdate::Mux2To1_1 {
+                    unit_idx,
+                    next_output,
+                } => {
+                    if let Some(EvalUnitRuntime::Mux2To1_1(mux)) = self.eval_units.get_mut(unit_idx)
+                    {
+                        mux.current_output = next_output;
+                        write_node(&mut self.node_states, mux.out_node, next_output);
+                        enqueue_fanout(
+                            &self.fanout,
+                            mux.out_node,
+                            &mut self.next_queue,
+                            &mut self.scheduled_epoch,
+                            self.enqueue_epoch,
+                        );
+                    }
+                }
+                PendingUnitUpdate::Mux2To1_4 {
+                    unit_idx,
+                    next_output,
+                } => {
+                    if let Some(EvalUnitRuntime::Mux2To1_4(mux)) = self.eval_units.get_mut(unit_idx)
+                    {
+                        let prev = mux.current_output;
+                        mux.current_output = next_output;
+                        let diff = prev ^ next_output;
+                        for (i, &out_node) in mux.out_nodes.iter().enumerate() {
+                            if ((diff >> i) & 1) != 0 {
+                                let lvl = if ((next_output >> i) & 1) != 0 {
+                                    LogicLevel::High
+                                } else {
+                                    LogicLevel::Low
+                                };
+                                write_node(&mut self.node_states, out_node, lvl);
+                                enqueue_fanout(
+                                    &self.fanout,
+                                    out_node,
+                                    &mut self.next_queue,
+                                    &mut self.scheduled_epoch,
+                                    self.enqueue_epoch,
+                                );
+                            }
+                        }
+                    }
+                }
+                PendingUnitUpdate::Mux2To1_8 {
+                    unit_idx,
+                    next_output,
+                } => {
+                    if let Some(EvalUnitRuntime::Mux2To1_8(mux)) = self.eval_units.get_mut(unit_idx)
+                    {
+                        let prev = mux.current_output;
+                        mux.current_output = next_output;
+                        for (i, &out_node) in mux.out_nodes.iter().enumerate() {
+                            let pin = PinIndex(u8::try_from(i).unwrap_or(0));
+                            let new_bit = next_output.bit(pin);
+                            if new_bit != prev.bit(pin) {
+                                write_node(&mut self.node_states, out_node, new_bit);
+                                enqueue_fanout(
+                                    &self.fanout,
+                                    out_node,
+                                    &mut self.next_queue,
+                                    &mut self.scheduled_epoch,
+                                    self.enqueue_epoch,
+                                );
+                            }
+                        }
+                    }
+                }
+                PendingUnitUpdate::Mux4To1_1 {
+                    unit_idx,
+                    next_output,
+                } => {
+                    if let Some(EvalUnitRuntime::Mux4To1_1(mux)) = self.eval_units.get_mut(unit_idx)
+                    {
+                        mux.current_output = next_output;
+                        write_node(&mut self.node_states, mux.out_node, next_output);
+                        enqueue_fanout(
+                            &self.fanout,
+                            mux.out_node,
+                            &mut self.next_queue,
+                            &mut self.scheduled_epoch,
+                            self.enqueue_epoch,
+                        );
+                    }
+                }
+                PendingUnitUpdate::Mux4To1_4 {
+                    unit_idx,
+                    next_output,
+                } => {
+                    if let Some(EvalUnitRuntime::Mux4To1_4(mux)) = self.eval_units.get_mut(unit_idx)
+                    {
+                        let prev = mux.current_output;
+                        mux.current_output = next_output;
+                        let diff = prev ^ next_output;
+                        for (i, &out_node) in mux.out_nodes.iter().enumerate() {
+                            if ((diff >> i) & 1) != 0 {
+                                let lvl = if ((next_output >> i) & 1) != 0 {
+                                    LogicLevel::High
+                                } else {
+                                    LogicLevel::Low
+                                };
+                                write_node(&mut self.node_states, out_node, lvl);
+                                enqueue_fanout(
+                                    &self.fanout,
+                                    out_node,
+                                    &mut self.next_queue,
+                                    &mut self.scheduled_epoch,
+                                    self.enqueue_epoch,
+                                );
+                            }
+                        }
+                    }
+                }
+                PendingUnitUpdate::Alu8 {
+                    unit_idx,
+                    next_out,
+                    next_zero,
+                    next_carry,
+                    next_neg,
+                    next_ovf,
+                } => {
+                    if let Some(EvalUnitRuntime::Alu8(alu)) = self.eval_units.get_mut(unit_idx) {
+                        let prev_out = alu.current_out;
+                        let prev_zero = alu.current_zero;
+                        let prev_carry = alu.current_carry;
+                        let prev_neg = alu.current_neg;
+                        let prev_ovf = alu.current_ovf;
+                        alu.current_out = next_out;
+                        alu.current_zero = next_zero;
+                        alu.current_carry = next_carry;
+                        alu.current_neg = next_neg;
+                        alu.current_ovf = next_ovf;
+
+                        for (i, &out_node) in alu.out_nodes.iter().enumerate() {
+                            let pin = PinIndex(u8::try_from(i).unwrap_or(0));
+                            let new_bit = next_out.bit(pin);
+                            if new_bit != prev_out.bit(pin) {
+                                write_node(&mut self.node_states, out_node, new_bit);
+                                enqueue_fanout(
+                                    &self.fanout,
+                                    out_node,
+                                    &mut self.next_queue,
+                                    &mut self.scheduled_epoch,
+                                    self.enqueue_epoch,
+                                );
+                            }
+                        }
+                        for (flag_node, next_lvl, prev_lvl) in [
+                            (alu.zero_node, next_zero, prev_zero),
+                            (alu.carry_node, next_carry, prev_carry),
+                            (alu.neg_node, next_neg, prev_neg),
+                            (alu.ovf_node, next_ovf, prev_ovf),
+                        ] {
+                            if next_lvl != prev_lvl {
+                                write_node(&mut self.node_states, flag_node, next_lvl);
+                                enqueue_fanout(
+                                    &self.fanout,
+                                    flag_node,
+                                    &mut self.next_queue,
+                                    &mut self.scheduled_epoch,
+                                    self.enqueue_epoch,
+                                );
+                            }
+                        }
+                    }
+                }
+                PendingUnitUpdate::MemRw64k {
+                    mem_idx,
+                    next_dout,
+                    next_prev_clk,
+                    write,
+                } => {
+                    if let Some(mem_rt) = self.memories.get_mut(mem_idx) {
+                        let prev_dout = mem_rt.dout_current;
+                        mem_rt.prev_clk = next_prev_clk;
+                        if let Some((addr, val)) = write {
+                            if let Some(slot) = mem_rt.mem.get_mut(usize::from(addr)) {
+                                *slot = val;
+                            }
+                        }
+                        mem_rt.dout_current = next_dout;
+                        for (i, &dout_node) in mem_rt.dout_nodes.iter().enumerate() {
+                            let pin = PinIndex(u8::try_from(i).unwrap_or(0));
+                            let new_bit = next_dout.bit(pin);
+                            if new_bit != prev_dout.bit(pin) {
+                                write_node(&mut self.node_states, dout_node, new_bit);
+                                enqueue_fanout(
+                                    &self.fanout,
+                                    dout_node,
+                                    &mut self.next_queue,
+                                    &mut self.scheduled_epoch,
+                                    self.enqueue_epoch,
+                                );
+                            }
+                        }
+                    }
+                }
+                PendingUnitUpdate::AsciiDisplay {
+                    vram_idx,
+                    action,
+                    next_prev_clk,
+                } => {
+                    if let Some(VramRegionRuntime::AsciiDisplay(disp)) =
+                        self.vram_regions.get_mut(vram_idx)
+                    {
+                        disp.prev_clk = next_prev_clk;
+                        match action {
+                            AsciiAction::None => {}
+                            AsciiAction::Clear => {
+                                if disp.buf.iter().any(|&b| b != 0x20) {
+                                    disp.buf.fill(0x20);
+                                    disp.dirty = VramDirtyState::Dirty;
+                                }
+                            }
+                            AsciiAction::Push(ch) => {
+                                let old_buf = disp.buf;
+                                disp.buf.copy_within(1..25, 0);
+                                disp.buf[24] = ch;
+                                if disp.buf != old_buf {
+                                    disp.dirty = VramDirtyState::Dirty;
+                                }
+                            }
+                        }
+                    }
+                }
+                PendingUnitUpdate::DotMatrix16 {
+                    vram_idx,
+                    action,
+                    next_prev_clk,
+                } => {
+                    if let Some(VramRegionRuntime::DotMatrix16(dm)) =
+                        self.vram_regions.get_mut(vram_idx)
+                    {
+                        dm.prev_clk = next_prev_clk;
+                        match action {
+                            DotMatrixAction::None => {}
+                            DotMatrixAction::Clear => {
+                                if dm.pixels.iter().any(|&p| p != 0) {
+                                    dm.pixels.fill(0);
+                                    dm.dirty = VramDirtyState::Dirty;
+                                }
+                            }
+                            DotMatrixAction::SetPixel { addr, val } => {
+                                if let Some(px) = dm.pixels.get_mut(usize::from(addr)) {
+                                    if *px != val {
+                                        *px = val;
+                                        dm.dirty = VramDirtyState::Dirty;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -946,6 +1915,144 @@ impl SimEngine {
         }
     }
 
+    /// Returns all active VRAM region descriptors in netlist component order.
+    #[must_use]
+    pub fn vram_regions(&self) -> &[VramRegionInfo] {
+        &self.vram_infos
+    }
+
+    /// Returns the number of active VRAM-backed peripherals.
+    #[must_use]
+    pub fn vram_region_count(&self) -> u32 {
+        u32::try_from(self.vram_infos.len()).unwrap_or(u32::MAX)
+    }
+
+    /// Returns the immutable descriptor for `slot`, or `None` if out of bounds.
+    #[must_use]
+    pub fn vram_region_info(&self, slot: VramSlot) -> Option<VramRegionInfo> {
+        usize::try_from(slot.0)
+            .ok()
+            .and_then(|idx| self.vram_infos.get(idx).copied())
+    }
+
+    /// Reads and clears the dirty flag for VRAM `slot` (`VramDirtyState::Clean` if out of bounds).
+    pub fn take_vram_dirty(&mut self, slot: VramSlot) -> VramDirtyState {
+        let Ok(idx) = usize::try_from(slot.0) else {
+            return VramDirtyState::Clean;
+        };
+        self.vram_regions
+            .get_mut(idx)
+            .map_or(VramDirtyState::Clean, VramRegionRuntime::take_dirty)
+    }
+
+    /// Returns the current framebuffer byte slice for VRAM `slot`, or `None` if out of bounds.
+    #[must_use]
+    pub fn vram_slice(&self, slot: VramSlot) -> Option<&[u8]> {
+        usize::try_from(slot.0)
+            .ok()
+            .and_then(|idx| self.vram_regions.get(idx))
+            .map(VramRegionRuntime::slice)
+    }
+
+    /// Copies the current framebuffer bytes for VRAM `slot` into `dst`, returning the byte count copied.
+    pub fn copy_vram_slice_to(&self, slot: VramSlot, dst: &mut [u8]) -> Option<usize> {
+        let src = self.vram_slice(slot)?;
+        let count = src.len().min(dst.len());
+        if let (Some(src_slice), Some(dst_slice)) = (src.get(..count), dst.get_mut(..count)) {
+            dst_slice.copy_from_slice(src_slice);
+        }
+        Some(count)
+    }
+
+    /// Copies a slice from a `mem_rw_64k` component's live 64 KiB array into `out` (`COMP-035`).
+    pub fn copy_memory_slice(
+        &self,
+        component_id: ComponentId,
+        offset: MemoryOffset,
+        out: &mut [u8],
+    ) -> Result<(), MemoryAccessError> {
+        let Some(&runtime_ref) = self.component_lookup.get(&component_id) else {
+            return Err(MemoryAccessError::ComponentNotFound { component_id });
+        };
+        let ComponentRuntimeRef::Memory { mem_idx, .. } = runtime_ref else {
+            return Err(MemoryAccessError::NotAMemoryComponent { component_id });
+        };
+        if out.is_empty() {
+            return Err(MemoryAccessError::EmptySlice);
+        }
+        let start = usize::from(offset.0);
+        let Some(end) = start.checked_add(out.len()) else {
+            return Err(MemoryAccessError::OutOfBounds {
+                offset,
+                length: out.len(),
+            });
+        };
+        if end > 65_536 {
+            return Err(MemoryAccessError::OutOfBounds {
+                offset,
+                length: out.len(),
+            });
+        }
+        let Some(src) = self
+            .memories
+            .get(mem_idx)
+            .and_then(|m| m.mem.get(start..end))
+        else {
+            return Err(MemoryAccessError::OutOfBounds {
+                offset,
+                length: out.len(),
+            });
+        };
+        out.copy_from_slice(src);
+        Ok(())
+    }
+
+    /// Overwrites a slice in a `mem_rw_64k` component's live 64 KiB array (`COMP-035`).
+    ///
+    /// Writes succeed regardless of `read_only` (for unlocked Modal D edits) and do not mutate
+    /// `current_tick`, `dout_current`, or `node_states`.
+    pub fn write_memory_slice(
+        &mut self,
+        component_id: ComponentId,
+        offset: MemoryOffset,
+        data: &[u8],
+    ) -> Result<(), MemoryAccessError> {
+        let Some(&runtime_ref) = self.component_lookup.get(&component_id) else {
+            return Err(MemoryAccessError::ComponentNotFound { component_id });
+        };
+        let ComponentRuntimeRef::Memory { mem_idx, .. } = runtime_ref else {
+            return Err(MemoryAccessError::NotAMemoryComponent { component_id });
+        };
+        if data.is_empty() {
+            return Err(MemoryAccessError::EmptySlice);
+        }
+        let start = usize::from(offset.0);
+        let Some(end) = start.checked_add(data.len()) else {
+            return Err(MemoryAccessError::OutOfBounds {
+                offset,
+                length: data.len(),
+            });
+        };
+        if end > 65_536 {
+            return Err(MemoryAccessError::OutOfBounds {
+                offset,
+                length: data.len(),
+            });
+        }
+        let Some(dst) = self
+            .memories
+            .get_mut(mem_idx)
+            .and_then(|m| m.mem.get_mut(start..end))
+        else {
+            return Err(MemoryAccessError::OutOfBounds {
+                offset,
+                length: data.len(),
+            });
+        };
+        dst.copy_from_slice(data);
+        Ok(())
+    }
+
     fn min_ticks_until_clock_edge(&self) -> Option<u64> {
         self.clocks
             .iter()
@@ -958,9 +2065,9 @@ impl SimEngine {
             return true;
         }
         let has_pending_work = self.current_queue.iter().any(|&unit_idx| {
-            self.eval_units
-                .get(unit_idx)
-                .is_some_and(|unit| unit.needs_tick_work(&self.node_states))
+            self.eval_units.get(unit_idx).is_some_and(|unit| {
+                unit.needs_tick_work(&self.node_states, &self.memories, &self.vram_regions)
+            })
         });
         if has_pending_work {
             return false;
@@ -986,6 +2093,15 @@ impl SimEngine {
 
         let prev_lookup = std::mem::take(&mut self.component_lookup);
         let prev_eval_units = std::mem::take(&mut self.eval_units);
+        let mut prev_memories: Vec<Option<MemRw64kRuntime>> = std::mem::take(&mut self.memories)
+            .into_iter()
+            .map(Some)
+            .collect();
+        let mut prev_vram_regions: Vec<Option<VramRegionRuntime>> =
+            std::mem::take(&mut self.vram_regions)
+                .into_iter()
+                .map(Some)
+                .collect();
         let prev_buttons = std::mem::take(&mut self.buttons);
         let prev_switches = std::mem::take(&mut self.switches);
         let prev_clocks = std::mem::take(&mut self.clocks);
@@ -1001,6 +2117,9 @@ impl SimEngine {
         let mut next_node_states = vec![LogicLevel::Low; node_count_usize];
         let mut next_fanout = vec![Vec::new(); node_count_usize];
         let mut next_eval_units = Vec::new();
+        let mut next_memories = Vec::new();
+        let mut next_vram_regions = Vec::new();
+        let mut next_vram_infos = Vec::new();
         let mut next_buttons = Vec::new();
         let mut next_switches = Vec::new();
         let mut next_clocks = Vec::new();
@@ -1017,26 +2136,26 @@ impl SimEngine {
 
             match comp.kind() {
                 ComponentKind::GateNot { input, output } => {
-                    let gate_kind = GateKind::Not { input };
+                    let gate_kind = GateKind::Not { input: *input };
                     let current_output =
                         restore_gate_output(prev_ref, &prev_eval_units, gate_kind.kind_id());
-                    write_node(&mut next_node_states, output, current_output);
+                    write_node(&mut next_node_states, *output, current_output);
                     let unit_idx = next_eval_units.len();
                     next_eval_units.push(EvalUnitRuntime::Gate(GateRuntime {
                         kind: gate_kind,
-                        out_node: output,
+                        out_node: *output,
                         current_output,
                     }));
-                    push_unique_fanout(&mut next_fanout, input, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *input, unit_idx);
                     next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
                 }
                 ComponentKind::GateAnd { a, b, output } => {
                     let _ = push_two_input_gate(
                         comp_id,
-                        GateKind::And { a, b },
-                        a,
-                        b,
-                        output,
+                        GateKind::And { a: *a, b: *b },
+                        *a,
+                        *b,
+                        *output,
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1048,10 +2167,10 @@ impl SimEngine {
                 ComponentKind::GateNand { a, b, output } => {
                     let _ = push_two_input_gate(
                         comp_id,
-                        GateKind::Nand { a, b },
-                        a,
-                        b,
-                        output,
+                        GateKind::Nand { a: *a, b: *b },
+                        *a,
+                        *b,
+                        *output,
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1063,10 +2182,10 @@ impl SimEngine {
                 ComponentKind::GateOr { a, b, output } => {
                     let _ = push_two_input_gate(
                         comp_id,
-                        GateKind::Or { a, b },
-                        a,
-                        b,
-                        output,
+                        GateKind::Or { a: *a, b: *b },
+                        *a,
+                        *b,
+                        *output,
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1078,10 +2197,10 @@ impl SimEngine {
                 ComponentKind::GateNor { a, b, output } => {
                     let _ = push_two_input_gate(
                         comp_id,
-                        GateKind::Nor { a, b },
-                        a,
-                        b,
-                        output,
+                        GateKind::Nor { a: *a, b: *b },
+                        *a,
+                        *b,
+                        *output,
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1093,10 +2212,10 @@ impl SimEngine {
                 ComponentKind::GateXor { a, b, output } => {
                     let _ = push_two_input_gate(
                         comp_id,
-                        GateKind::Xor { a, b },
-                        a,
-                        b,
-                        output,
+                        GateKind::Xor { a: *a, b: *b },
+                        *a,
+                        *b,
+                        *output,
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1105,14 +2224,231 @@ impl SimEngine {
                         &mut next_lookup,
                     );
                 }
+                ComponentKind::GateAnd4 { inputs, output } => {
+                    push_multi_input_gate(
+                        comp_id,
+                        GateKind::And4 { inputs: *inputs },
+                        inputs,
+                        *output,
+                        prev_ref,
+                        &prev_eval_units,
+                        &mut next_node_states,
+                        &mut next_eval_units,
+                        &mut next_fanout,
+                        &mut next_lookup,
+                    );
+                }
+                ComponentKind::GateAnd8 { inputs, output } => {
+                    push_multi_input_gate(
+                        comp_id,
+                        GateKind::And8 { inputs: *inputs },
+                        inputs,
+                        *output,
+                        prev_ref,
+                        &prev_eval_units,
+                        &mut next_node_states,
+                        &mut next_eval_units,
+                        &mut next_fanout,
+                        &mut next_lookup,
+                    );
+                }
+                ComponentKind::GateNor4 { inputs, output } => {
+                    push_multi_input_gate(
+                        comp_id,
+                        GateKind::Nor4 { inputs: *inputs },
+                        inputs,
+                        *output,
+                        prev_ref,
+                        &prev_eval_units,
+                        &mut next_node_states,
+                        &mut next_eval_units,
+                        &mut next_fanout,
+                        &mut next_lookup,
+                    );
+                }
+                ComponentKind::GateNor8 { inputs, output } => {
+                    push_multi_input_gate(
+                        comp_id,
+                        GateKind::Nor8 { inputs: *inputs },
+                        inputs,
+                        *output,
+                        prev_ref,
+                        &prev_eval_units,
+                        &mut next_node_states,
+                        &mut next_eval_units,
+                        &mut next_fanout,
+                        &mut next_lookup,
+                    );
+                }
+                ComponentKind::GateXnor { a, b, output } => {
+                    let _ = push_two_input_gate(
+                        comp_id,
+                        GateKind::Xnor { a: *a, b: *b },
+                        *a,
+                        *b,
+                        *output,
+                        prev_ref,
+                        &prev_eval_units,
+                        &mut next_node_states,
+                        &mut next_eval_units,
+                        &mut next_fanout,
+                        &mut next_lookup,
+                    );
+                }
+                ComponentKind::Mux2To1_1 { a, b, sel, output } => {
+                    let current_output = match prev_ref {
+                        Some(ComponentRuntimeRef::EvalUnit(old_idx)) => {
+                            match prev_eval_units.get(old_idx) {
+                                Some(EvalUnitRuntime::Mux2To1_1(old)) => old.current_output,
+                                _ => LogicLevel::Low,
+                            }
+                        }
+                        _ => LogicLevel::Low,
+                    };
+                    write_node(&mut next_node_states, *output, current_output);
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::Mux2To1_1(Mux2To1_1Runtime {
+                        a: *a,
+                        b: *b,
+                        sel: *sel,
+                        out_node: *output,
+                        current_output,
+                    }));
+                    push_unique_fanout(&mut next_fanout, *a, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *b, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *sel, unit_idx);
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
+                }
+                ComponentKind::Mux2To1_4 { a, b, sel, outputs } => {
+                    let current_output = match prev_ref {
+                        Some(ComponentRuntimeRef::EvalUnit(old_idx)) => {
+                            match prev_eval_units.get(old_idx) {
+                                Some(EvalUnitRuntime::Mux2To1_4(old)) => old.current_output,
+                                _ => 0,
+                            }
+                        }
+                        _ => 0,
+                    };
+                    write_nibble(&mut next_node_states, outputs, current_output);
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::Mux2To1_4(Mux2To1_4Runtime {
+                        a: *a,
+                        b: *b,
+                        sel: *sel,
+                        out_nodes: *outputs,
+                        current_output,
+                    }));
+                    for &node in a.iter().chain(b.iter()) {
+                        push_unique_fanout(&mut next_fanout, node, unit_idx);
+                    }
+                    push_unique_fanout(&mut next_fanout, *sel, unit_idx);
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
+                }
+                ComponentKind::Mux2To1_8 { a, b, sel, outputs } => {
+                    let current_output = match prev_ref {
+                        Some(ComponentRuntimeRef::EvalUnit(old_idx)) => {
+                            match prev_eval_units.get(old_idx) {
+                                Some(EvalUnitRuntime::Mux2To1_8(old)) => old.current_output,
+                                _ => ByteValue::ZERO,
+                            }
+                        }
+                        _ => ByteValue::ZERO,
+                    };
+                    write_byte(&mut next_node_states, outputs, current_output);
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::Mux2To1_8(Mux2To1_8Runtime {
+                        a: *a,
+                        b: *b,
+                        sel: *sel,
+                        out_nodes: *outputs,
+                        current_output,
+                    }));
+                    for &node in a.iter().chain(b.iter()) {
+                        push_unique_fanout(&mut next_fanout, node, unit_idx);
+                    }
+                    push_unique_fanout(&mut next_fanout, *sel, unit_idx);
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
+                }
+                ComponentKind::Mux4To1_1 {
+                    a,
+                    b,
+                    c,
+                    d,
+                    sel0,
+                    sel1,
+                    output,
+                } => {
+                    let current_output = match prev_ref {
+                        Some(ComponentRuntimeRef::EvalUnit(old_idx)) => {
+                            match prev_eval_units.get(old_idx) {
+                                Some(EvalUnitRuntime::Mux4To1_1(old)) => old.current_output,
+                                _ => LogicLevel::Low,
+                            }
+                        }
+                        _ => LogicLevel::Low,
+                    };
+                    write_node(&mut next_node_states, *output, current_output);
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::Mux4To1_1(Mux4To1_1Runtime {
+                        a: *a,
+                        b: *b,
+                        c: *c,
+                        d: *d,
+                        sel0: *sel0,
+                        sel1: *sel1,
+                        out_node: *output,
+                        current_output,
+                    }));
+                    for node in [*a, *b, *c, *d, *sel0, *sel1] {
+                        push_unique_fanout(&mut next_fanout, node, unit_idx);
+                    }
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
+                }
+                ComponentKind::Mux4To1_4 {
+                    a,
+                    b,
+                    c,
+                    d,
+                    sel0,
+                    sel1,
+                    outputs,
+                } => {
+                    let current_output = match prev_ref {
+                        Some(ComponentRuntimeRef::EvalUnit(old_idx)) => {
+                            match prev_eval_units.get(old_idx) {
+                                Some(EvalUnitRuntime::Mux4To1_4(old)) => old.current_output,
+                                _ => 0,
+                            }
+                        }
+                        _ => 0,
+                    };
+                    write_nibble(&mut next_node_states, outputs, current_output);
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::Mux4To1_4(Mux4To1_4Runtime {
+                        a: *a,
+                        b: *b,
+                        c: *c,
+                        d: *d,
+                        sel0: *sel0,
+                        sel1: *sel1,
+                        out_nodes: *outputs,
+                        current_output,
+                    }));
+                    for &node in a.iter().chain(b.iter()).chain(c.iter()).chain(d.iter()) {
+                        push_unique_fanout(&mut next_fanout, node, unit_idx);
+                    }
+                    push_unique_fanout(&mut next_fanout, *sel0, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *sel1, unit_idx);
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
+                }
                 ComponentKind::FfD { d, clk, q, q_bar } => {
                     push_flip_flop(
                         comp_id,
-                        FlipFlopKind::D { d },
-                        clk,
-                        q,
-                        q_bar,
-                        &[d, clk],
+                        FlipFlopKind::D { d: *d },
+                        *clk,
+                        *q,
+                        *q_bar,
+                        &[*d, *clk],
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1130,11 +2466,11 @@ impl SimEngine {
                 } => {
                     push_flip_flop(
                         comp_id,
-                        FlipFlopKind::Sr { s, r },
-                        clk,
-                        q,
-                        q_bar,
-                        &[s, clk, r],
+                        FlipFlopKind::Sr { s: *s, r: *r },
+                        *clk,
+                        *q,
+                        *q_bar,
+                        &[*s, *clk, *r],
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1152,11 +2488,11 @@ impl SimEngine {
                 } => {
                     push_flip_flop(
                         comp_id,
-                        FlipFlopKind::Jk { j, k },
-                        clk,
-                        q,
-                        q_bar,
-                        &[j, clk, k],
+                        FlipFlopKind::Jk { j: *j, k: *k },
+                        *clk,
+                        *q,
+                        *q_bar,
+                        &[*j, *clk, *k],
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1168,11 +2504,11 @@ impl SimEngine {
                 ComponentKind::FfT { t, clk, q, q_bar } => {
                     push_flip_flop(
                         comp_id,
-                        FlipFlopKind::T { t },
-                        clk,
-                        q,
-                        q_bar,
-                        &[t, clk],
+                        FlipFlopKind::T { t: *t },
+                        *clk,
+                        *q,
+                        *q_bar,
+                        &[*t, *clk],
                         prev_ref,
                         &prev_eval_units,
                         &mut next_node_states,
@@ -1188,37 +2524,24 @@ impl SimEngine {
                                 Some(EvalUnitRuntime::Latch8(old)) => {
                                     (old.stored_value, old.out_current)
                                 }
-                                Some(
-                                    EvalUnitRuntime::Gate(_)
-                                    | EvalUnitRuntime::FlipFlop(_)
-                                    | EvalUnitRuntime::Counter8(_)
-                                    | EvalUnitRuntime::Adder8(_),
-                                )
-                                | None => (ByteValue::ZERO, ByteValue::ZERO),
+                                _ => (ByteValue::ZERO, ByteValue::ZERO),
                             }
                         }
-                        Some(
-                            ComponentRuntimeRef::Button(_)
-                            | ComponentRuntimeRef::Switch(_)
-                            | ComponentRuntimeRef::Clock(_)
-                            | ComponentRuntimeRef::Input8(_)
-                            | ComponentRuntimeRef::Observer,
-                        )
-                        | None => (ByteValue::ZERO, ByteValue::ZERO),
+                        _ => (ByteValue::ZERO, ByteValue::ZERO),
                     };
-                    write_byte(&mut next_node_states, &q, out_current);
+                    write_byte(&mut next_node_states, q, out_current);
                     let unit_idx = next_eval_units.len();
                     next_eval_units.push(EvalUnitRuntime::Latch8(Latch8Runtime {
-                        d_nodes: d,
-                        en_node: en,
-                        q_nodes: q,
+                        d_nodes: *d,
+                        en_node: *en,
+                        q_nodes: *q,
                         stored_value,
                         out_current,
                     }));
-                    for node in d {
+                    for &node in d {
                         push_unique_fanout(&mut next_fanout, node, unit_idx);
                     }
-                    push_unique_fanout(&mut next_fanout, en, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *en, unit_idx);
                     next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
                 }
                 ComponentKind::SeqCounter8 { clk, rst, q } => {
@@ -1228,36 +2551,85 @@ impl SimEngine {
                                 Some(EvalUnitRuntime::Counter8(old)) => {
                                     (old.count, old.prev_clk, old.out_current)
                                 }
-                                Some(
-                                    EvalUnitRuntime::Gate(_)
-                                    | EvalUnitRuntime::FlipFlop(_)
-                                    | EvalUnitRuntime::Latch8(_)
-                                    | EvalUnitRuntime::Adder8(_),
-                                )
-                                | None => (ByteValue::ZERO, LogicLevel::Low, ByteValue::ZERO),
+                                _ => (ByteValue::ZERO, LogicLevel::Low, ByteValue::ZERO),
                             }
                         }
-                        Some(
-                            ComponentRuntimeRef::Button(_)
-                            | ComponentRuntimeRef::Switch(_)
-                            | ComponentRuntimeRef::Clock(_)
-                            | ComponentRuntimeRef::Input8(_)
-                            | ComponentRuntimeRef::Observer,
-                        )
-                        | None => (ByteValue::ZERO, LogicLevel::Low, ByteValue::ZERO),
+                        _ => (ByteValue::ZERO, LogicLevel::Low, ByteValue::ZERO),
                     };
-                    write_byte(&mut next_node_states, &q, out_current);
+                    write_byte(&mut next_node_states, q, out_current);
                     let unit_idx = next_eval_units.len();
                     next_eval_units.push(EvalUnitRuntime::Counter8(Counter8Runtime {
-                        clk_node: clk,
-                        rst_node: rst,
-                        q_nodes: q,
+                        clk_node: *clk,
+                        rst_node: *rst,
+                        q_nodes: *q,
                         count,
                         prev_clk,
                         out_current,
                     }));
-                    push_unique_fanout(&mut next_fanout, clk, unit_idx);
-                    push_unique_fanout(&mut next_fanout, rst, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *clk, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *rst, unit_idx);
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
+                }
+                ComponentKind::SeqRollLatch8 {
+                    d,
+                    load,
+                    dir,
+                    cin,
+                    thru_c,
+                    clk,
+                    rst,
+                    q,
+                    cout,
+                } => {
+                    let (stored_value, stored_cout, prev_clk, out_current, out_cout_current) =
+                        match prev_ref {
+                            Some(ComponentRuntimeRef::EvalUnit(old_idx)) => {
+                                match prev_eval_units.get(old_idx) {
+                                    Some(EvalUnitRuntime::RollLatch8(old)) => (
+                                        old.stored_value,
+                                        old.stored_cout,
+                                        old.prev_clk,
+                                        old.out_current,
+                                        old.out_cout_current,
+                                    ),
+                                    _ => (
+                                        ByteValue::ZERO,
+                                        LogicLevel::Low,
+                                        LogicLevel::Low,
+                                        ByteValue::ZERO,
+                                        LogicLevel::Low,
+                                    ),
+                                }
+                            }
+                            _ => (
+                                ByteValue::ZERO,
+                                LogicLevel::Low,
+                                LogicLevel::Low,
+                                ByteValue::ZERO,
+                                LogicLevel::Low,
+                            ),
+                        };
+                    write_byte(&mut next_node_states, q, out_current);
+                    write_node(&mut next_node_states, *cout, out_cout_current);
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::RollLatch8(RollLatch8Runtime {
+                        d_nodes: *d,
+                        load_node: *load,
+                        dir_node: *dir,
+                        cin_node: *cin,
+                        thru_c_node: *thru_c,
+                        clk_node: *clk,
+                        rst_node: *rst,
+                        q_nodes: *q,
+                        cout_node: *cout,
+                        stored_value,
+                        stored_cout,
+                        prev_clk,
+                        out_current,
+                        out_cout_current,
+                    }));
+                    push_unique_fanout(&mut next_fanout, *clk, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *rst, unit_idx);
                     next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
                 }
                 ComponentKind::ArithAdder8 {
@@ -1273,44 +2645,142 @@ impl SimEngine {
                                 Some(EvalUnitRuntime::Adder8(old)) => {
                                     (old.current_sum, old.current_cout)
                                 }
-                                Some(
-                                    EvalUnitRuntime::Gate(_)
-                                    | EvalUnitRuntime::FlipFlop(_)
-                                    | EvalUnitRuntime::Latch8(_)
-                                    | EvalUnitRuntime::Counter8(_),
-                                )
-                                | None => (ByteValue::ZERO, LogicLevel::Low),
+                                _ => (ByteValue::ZERO, LogicLevel::Low),
                             }
                         }
-                        Some(
-                            ComponentRuntimeRef::Button(_)
-                            | ComponentRuntimeRef::Switch(_)
-                            | ComponentRuntimeRef::Clock(_)
-                            | ComponentRuntimeRef::Input8(_)
-                            | ComponentRuntimeRef::Observer,
-                        )
-                        | None => (ByteValue::ZERO, LogicLevel::Low),
+                        _ => (ByteValue::ZERO, LogicLevel::Low),
                     };
-                    write_byte(&mut next_node_states, &sum, current_sum);
-                    write_node(&mut next_node_states, cout, current_cout);
+                    write_byte(&mut next_node_states, sum, current_sum);
+                    write_node(&mut next_node_states, *cout, current_cout);
                     let unit_idx = next_eval_units.len();
                     next_eval_units.push(EvalUnitRuntime::Adder8(Adder8Runtime {
-                        a_nodes: a,
-                        b_nodes: b,
-                        cin_node: cin,
-                        sum_nodes: sum,
-                        cout_node: cout,
+                        a_nodes: *a,
+                        b_nodes: *b,
+                        cin_node: *cin,
+                        sum_nodes: *sum,
+                        cout_node: *cout,
                         current_sum,
                         current_cout,
                     }));
-                    for node in a {
+                    for &node in a {
                         push_unique_fanout(&mut next_fanout, node, unit_idx);
                     }
-                    for node in b {
+                    for &node in b {
                         push_unique_fanout(&mut next_fanout, node, unit_idx);
                     }
-                    push_unique_fanout(&mut next_fanout, cin, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *cin, unit_idx);
                     next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
+                }
+                ComponentKind::ArithAlu8 {
+                    a,
+                    b,
+                    op,
+                    out,
+                    zero,
+                    carry,
+                    neg,
+                    ovf,
+                } => {
+                    let (current_out, current_zero, current_carry, current_neg, current_ovf) =
+                        match prev_ref {
+                            Some(ComponentRuntimeRef::EvalUnit(old_idx)) => {
+                                match prev_eval_units.get(old_idx) {
+                                    Some(EvalUnitRuntime::Alu8(old)) => (
+                                        old.current_out,
+                                        old.current_zero,
+                                        old.current_carry,
+                                        old.current_neg,
+                                        old.current_ovf,
+                                    ),
+                                    _ => (
+                                        ByteValue::ZERO,
+                                        LogicLevel::Low,
+                                        LogicLevel::Low,
+                                        LogicLevel::Low,
+                                        LogicLevel::Low,
+                                    ),
+                                }
+                            }
+                            _ => (
+                                ByteValue::ZERO,
+                                LogicLevel::Low,
+                                LogicLevel::Low,
+                                LogicLevel::Low,
+                                LogicLevel::Low,
+                            ),
+                        };
+                    write_byte(&mut next_node_states, out, current_out);
+                    write_node(&mut next_node_states, *zero, current_zero);
+                    write_node(&mut next_node_states, *carry, current_carry);
+                    write_node(&mut next_node_states, *neg, current_neg);
+                    write_node(&mut next_node_states, *ovf, current_ovf);
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::Alu8(Alu8Runtime {
+                        a_nodes: *a,
+                        b_nodes: *b,
+                        op_nodes: *op,
+                        out_nodes: *out,
+                        zero_node: *zero,
+                        carry_node: *carry,
+                        neg_node: *neg,
+                        ovf_node: *ovf,
+                        current_out,
+                        current_zero,
+                        current_carry,
+                        current_neg,
+                        current_ovf,
+                    }));
+                    for &node in a.iter().chain(b.iter()).chain(op.iter()) {
+                        push_unique_fanout(&mut next_fanout, node, unit_idx);
+                    }
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
+                }
+                ComponentKind::MemRw64k {
+                    addr,
+                    din,
+                    rw,
+                    clk,
+                    dout,
+                    read_only,
+                    initial_chunks,
+                } => {
+                    let restored = match prev_ref {
+                        Some(ComponentRuntimeRef::Memory {
+                            mem_idx: old_mem_idx,
+                            ..
+                        }) => prev_memories.get_mut(old_mem_idx).and_then(Option::take),
+                        _ => None,
+                    };
+                    let (mem, prev_clk, dout_current) = if let Some(old) = restored {
+                        (old.mem, old.prev_clk, old.dout_current)
+                    } else {
+                        let mut mem = vec![0_u8; 65_536];
+                        for chunk in initial_chunks {
+                            let start = usize::from(chunk.offset().0);
+                            let end = start.saturating_add(chunk.data().len());
+                            if let Some(dst) = mem.get_mut(start..end) {
+                                dst.copy_from_slice(chunk.data());
+                            }
+                        }
+                        (mem, LogicLevel::Low, ByteValue::ZERO)
+                    };
+                    write_byte(&mut next_node_states, dout, dout_current);
+                    let mem_idx = next_memories.len();
+                    next_memories.push(MemRw64kRuntime {
+                        addr_nodes: *addr,
+                        din_nodes: *din,
+                        rw_node: *rw,
+                        clk_node: *clk,
+                        dout_nodes: *dout,
+                        read_only: *read_only,
+                        mem,
+                        prev_clk,
+                        dout_current,
+                    });
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::MemRw64k { mem_idx });
+                    push_unique_fanout(&mut next_fanout, *clk, unit_idx);
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::Memory { unit_idx, mem_idx });
                 }
                 ComponentKind::IoButton { output } => {
                     let current_output = if preserve {
@@ -1318,24 +2788,17 @@ impl SimEngine {
                             Some(ComponentRuntimeRef::Button(old_idx)) => prev_buttons
                                 .get(old_idx)
                                 .map_or(LogicLevel::Low, |old| old.current_output),
-                            Some(
-                                ComponentRuntimeRef::EvalUnit(_)
-                                | ComponentRuntimeRef::Switch(_)
-                                | ComponentRuntimeRef::Clock(_)
-                                | ComponentRuntimeRef::Input8(_)
-                                | ComponentRuntimeRef::Observer,
-                            )
-                            | None => LogicLevel::Low,
+                            _ => LogicLevel::Low,
                         }
                     } else if held_set.contains(&comp_id) {
                         LogicLevel::High
                     } else {
                         LogicLevel::Low
                     };
-                    write_node(&mut next_node_states, output, current_output);
+                    write_node(&mut next_node_states, *output, current_output);
                     let btn_idx = next_buttons.len();
                     next_buttons.push(ButtonRuntime {
-                        out_node: output,
+                        out_node: *output,
                         current_output,
                     });
                     next_lookup.insert(comp_id, ComponentRuntimeRef::Button(btn_idx));
@@ -1350,32 +2813,25 @@ impl SimEngine {
                                 if let Some(old) = prev_switches.get(old_idx) {
                                     let out =
                                         if !old.has_been_actuated && self.current_tick == Tick(0) {
-                                            default_state
+                                            *default_state
                                         } else {
                                             old.current_output
                                         };
                                     (out, old.has_been_actuated)
                                 } else {
-                                    (default_state, false)
+                                    (*default_state, false)
                                 }
                             }
-                            Some(
-                                ComponentRuntimeRef::EvalUnit(_)
-                                | ComponentRuntimeRef::Button(_)
-                                | ComponentRuntimeRef::Clock(_)
-                                | ComponentRuntimeRef::Input8(_)
-                                | ComponentRuntimeRef::Observer,
-                            )
-                            | None => (default_state, false),
+                            _ => (*default_state, false),
                         }
                     } else {
-                        (default_state, false)
+                        (*default_state, false)
                     };
-                    write_node(&mut next_node_states, output, current_output);
+                    write_node(&mut next_node_states, *output, current_output);
                     let sw_idx = next_switches.len();
                     next_switches.push(SwitchRuntime {
-                        out_node: output,
-                        default_state,
+                        out_node: *output,
+                        default_state: *default_state,
                         current_output,
                         has_been_actuated,
                     });
@@ -1389,33 +2845,26 @@ impl SimEngine {
                         match prev_ref {
                             Some(ComponentRuntimeRef::Clock(old_idx)) => {
                                 if let Some(old) = prev_clocks.get(old_idx) {
-                                    let remaining = if half_period == old.half_period {
+                                    let remaining = if *half_period == old.half_period {
                                         old.ticks_until_next_edge
                                     } else {
                                         old.ticks_until_next_edge.min(half_period.get()).max(1)
                                     };
                                     (old.current_output, remaining)
                                 } else {
-                                    sync_clock_to_global_tick(self.current_tick, half_period)
+                                    sync_clock_to_global_tick(self.current_tick, *half_period)
                                 }
                             }
-                            Some(
-                                ComponentRuntimeRef::EvalUnit(_)
-                                | ComponentRuntimeRef::Button(_)
-                                | ComponentRuntimeRef::Switch(_)
-                                | ComponentRuntimeRef::Input8(_)
-                                | ComponentRuntimeRef::Observer,
-                            )
-                            | None => sync_clock_to_global_tick(self.current_tick, half_period),
+                            _ => sync_clock_to_global_tick(self.current_tick, *half_period),
                         }
                     } else {
-                        sync_clock_to_global_tick(self.current_tick, half_period)
+                        sync_clock_to_global_tick(self.current_tick, *half_period)
                     };
-                    write_node(&mut next_node_states, output, current_output);
+                    write_node(&mut next_node_states, *output, current_output);
                     let clk_idx = next_clocks.len();
                     next_clocks.push(ClockRuntime {
-                        out_node: output,
-                        half_period,
+                        out_node: *output,
+                        half_period: *half_period,
                         ticks_until_next_edge,
                         current_output,
                     });
@@ -1429,35 +2878,28 @@ impl SimEngine {
                         match prev_ref {
                             Some(ComponentRuntimeRef::Input8(old_idx)) => {
                                 if let Some(old) = prev_inputs_8.get(old_idx) {
-                                    let val = if default_value != old.default_value
+                                    let val = if *default_value != old.default_value
                                         || (!old.has_been_actuated && self.current_tick == Tick(0))
                                     {
-                                        default_value
+                                        *default_value
                                     } else {
                                         old.current_value
                                     };
                                     (val, old.has_been_actuated)
                                 } else {
-                                    (default_value, false)
+                                    (*default_value, false)
                                 }
                             }
-                            Some(
-                                ComponentRuntimeRef::EvalUnit(_)
-                                | ComponentRuntimeRef::Button(_)
-                                | ComponentRuntimeRef::Switch(_)
-                                | ComponentRuntimeRef::Clock(_)
-                                | ComponentRuntimeRef::Observer,
-                            )
-                            | None => (default_value, false),
+                            _ => (*default_value, false),
                         }
                     } else {
-                        (default_value, false)
+                        (*default_value, false)
                     };
-                    write_byte(&mut next_node_states, &outputs, current_value);
+                    write_byte(&mut next_node_states, outputs, current_value);
                     let inp_idx = next_inputs_8.len();
                     next_inputs_8.push(Input8Runtime {
-                        out_nodes: outputs,
-                        default_value,
+                        out_nodes: *outputs,
+                        default_value: *default_value,
                         current_value,
                         has_been_actuated,
                     });
@@ -1469,12 +2911,90 @@ impl SimEngine {
                 | ComponentKind::IoScope8 { .. } => {
                     next_lookup.insert(comp_id, ComponentRuntimeRef::Observer);
                 }
+                ComponentKind::IoAsciiDisplay { d, clk, rst } => {
+                    let restored = match prev_ref {
+                        Some(ComponentRuntimeRef::Vram {
+                            vram_idx: old_vram_idx,
+                            ..
+                        }) => prev_vram_regions
+                            .get_mut(old_vram_idx)
+                            .and_then(Option::take),
+                        _ => None,
+                    };
+                    let (buf, prev_clk) = match restored {
+                        Some(VramRegionRuntime::AsciiDisplay(old)) => (old.buf, old.prev_clk),
+                        _ => ([0x20_u8; 25], LogicLevel::Low),
+                    };
+                    let vram_idx = next_vram_regions.len();
+                    next_vram_regions.push(VramRegionRuntime::AsciiDisplay(AsciiDisplayRuntime {
+                        d_nodes: *d,
+                        clk_node: *clk,
+                        rst_node: *rst,
+                        buf,
+                        prev_clk,
+                        dirty: VramDirtyState::Dirty,
+                    }));
+                    next_vram_infos.push(VramRegionInfo {
+                        component_id: comp_id,
+                        width: 25,
+                        height: 1,
+                        pixel_format: VramPixelFormat::R8Unorm,
+                        stride_bytes: 25,
+                        byte_length: 25,
+                    });
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::AsciiDisplay { vram_idx });
+                    push_unique_fanout(&mut next_fanout, *clk, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *rst, unit_idx);
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::Vram { unit_idx, vram_idx });
+                }
+                ComponentKind::IoDotMatrix16 { a, val, clk, rst } => {
+                    let restored = match prev_ref {
+                        Some(ComponentRuntimeRef::Vram {
+                            vram_idx: old_vram_idx,
+                            ..
+                        }) => prev_vram_regions
+                            .get_mut(old_vram_idx)
+                            .and_then(Option::take),
+                        _ => None,
+                    };
+                    let (pixels, prev_clk) = match restored {
+                        Some(VramRegionRuntime::DotMatrix16(old)) => (old.pixels, old.prev_clk),
+                        _ => (vec![0x00_u8; 256], LogicLevel::Low),
+                    };
+                    let vram_idx = next_vram_regions.len();
+                    next_vram_regions.push(VramRegionRuntime::DotMatrix16(DotMatrix16Runtime {
+                        a_nodes: *a,
+                        val_node: *val,
+                        clk_node: *clk,
+                        rst_node: *rst,
+                        pixels,
+                        prev_clk,
+                        dirty: VramDirtyState::Dirty,
+                    }));
+                    next_vram_infos.push(VramRegionInfo {
+                        component_id: comp_id,
+                        width: 16,
+                        height: 16,
+                        pixel_format: VramPixelFormat::R8Unorm,
+                        stride_bytes: 16,
+                        byte_length: 256,
+                    });
+                    let unit_idx = next_eval_units.len();
+                    next_eval_units.push(EvalUnitRuntime::DotMatrix16 { vram_idx });
+                    push_unique_fanout(&mut next_fanout, *clk, unit_idx);
+                    push_unique_fanout(&mut next_fanout, *rst, unit_idx);
+                    next_lookup.insert(comp_id, ComponentRuntimeRef::Vram { unit_idx, vram_idx });
+                }
             }
         }
 
         self.node_count = netlist.node_count();
         self.node_states = next_node_states;
         self.eval_units = next_eval_units;
+        self.memories = next_memories;
+        self.vram_regions = next_vram_regions;
+        self.vram_infos = next_vram_infos;
         self.buttons = next_buttons;
         self.switches = next_switches;
         self.clocks = next_clocks;
@@ -1489,7 +3009,7 @@ impl SimEngine {
         self.enqueue_epoch = 1;
 
         for (unit_idx, unit) in self.eval_units.iter().enumerate() {
-            if unit.needs_tick_work(&self.node_states) {
+            if unit.needs_tick_work(&self.node_states, &self.memories, &self.vram_regions) {
                 enqueue_unit(
                     &mut self.current_queue,
                     &mut self.scheduled_epoch,
@@ -1540,10 +3060,39 @@ fn restore_gate_output(
             | ComponentRuntimeRef::Switch(_)
             | ComponentRuntimeRef::Clock(_)
             | ComponentRuntimeRef::Input8(_)
+            | ComponentRuntimeRef::Memory { .. }
+            | ComponentRuntimeRef::Vram { .. }
             | ComponentRuntimeRef::Observer,
         )
         | None => LogicLevel::Low,
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_multi_input_gate(
+    comp_id: ComponentId,
+    gate_kind: GateKind,
+    inputs: &[NodeId],
+    output: NodeId,
+    prev_ref: Option<ComponentRuntimeRef>,
+    prev_eval_units: &[EvalUnitRuntime],
+    next_node_states: &mut [LogicLevel],
+    next_eval_units: &mut Vec<EvalUnitRuntime>,
+    next_fanout: &mut [Vec<usize>],
+    next_lookup: &mut HashMap<ComponentId, ComponentRuntimeRef>,
+) {
+    let current_output = restore_gate_output(prev_ref, prev_eval_units, gate_kind.kind_id());
+    write_node(next_node_states, output, current_output);
+    let unit_idx = next_eval_units.len();
+    next_eval_units.push(EvalUnitRuntime::Gate(GateRuntime {
+        kind: gate_kind,
+        out_node: output,
+        current_output,
+    }));
+    for &node in inputs {
+        push_unique_fanout(next_fanout, node, unit_idx);
+    }
+    next_lookup.insert(comp_id, ComponentRuntimeRef::EvalUnit(unit_idx));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1597,14 +3146,7 @@ fn push_flip_flop(
                 old.out_q_current,
                 old.out_q_bar_current,
             ),
-            Some(
-                EvalUnitRuntime::Gate(_)
-                | EvalUnitRuntime::FlipFlop(_)
-                | EvalUnitRuntime::Latch8(_)
-                | EvalUnitRuntime::Counter8(_)
-                | EvalUnitRuntime::Adder8(_),
-            )
-            | None => (
+            _ => (
                 LogicLevel::Low,
                 LogicLevel::Low,
                 LogicLevel::Low,
@@ -1616,6 +3158,8 @@ fn push_flip_flop(
             | ComponentRuntimeRef::Switch(_)
             | ComponentRuntimeRef::Clock(_)
             | ComponentRuntimeRef::Input8(_)
+            | ComponentRuntimeRef::Memory { .. }
+            | ComponentRuntimeRef::Vram { .. }
             | ComponentRuntimeRef::Observer,
         )
         | None => (
@@ -2090,9 +3634,8 @@ mod tests {
                         nodes: vec![0],
                     }],
                     params: RawComponentParams {
-                        default_state: None,
                         half_period_ticks: Some(1),
-                        value: None,
+                        ..RawComponentParams::default()
                     },
                 },
                 RawComponent {
@@ -2104,9 +3647,8 @@ mod tests {
                         nodes: vec![1],
                     }],
                     params: RawComponentParams {
-                        default_state: None,
                         half_period_ticks: Some(5),
-                        value: None,
+                        ..RawComponentParams::default()
                     },
                 },
                 RawComponent {
@@ -2118,9 +3660,8 @@ mod tests {
                         nodes: vec![2],
                     }],
                     params: RawComponentParams {
-                        default_state: None,
                         half_period_ticks: Some(u64::MAX),
-                        value: None,
+                        ..RawComponentParams::default()
                     },
                 },
             ],

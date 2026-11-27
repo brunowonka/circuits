@@ -1,0 +1,724 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 2760" width="1280" height="2760" role="img" aria-labelledby="title desc">
+  <title id="title">10 — Component Library Expansion II Visual Catalog &amp; Grid Footprint Sheet Low-Fi Wireframe</title>
+  <desc id="desc">Grid-scaled visual specification wireframe sheet (sheet scale 1u = 28px; canonical PixiJS world scale 1u = 24px) covering COMP-022 through COMP-036: wide AND/NOR reduction gates, XNOR gate, 2:1 and 4:1 multiplexers, rolling 8-bit latch with carry, 8-bit combinatorial ALU, ASCII rolling display, 16x16 dot matrix display, and 64 KiB R/W memory.</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F8F9FA; }
+      .card { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .panel-subtle { fill: #F1F3F5; stroke: #CED4DA; stroke-width: 1; }
+      .grid-box { fill: url(#grid28); stroke: #DEE2E6; stroke-width: 1; }
+      .footprint-guide { fill: none; stroke: #ADB5BD; stroke-width: 1; stroke-dasharray: 3 3; }
+      .gate-body { fill: #FFFFFF; stroke: #212529; stroke-width: 2; stroke-linejoin: round; }
+      .well-dark { fill: #F1F3F5; stroke: #495057; stroke-width: 1.4; }
+      .badge-ram { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.25; }
+      .badge-rom { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.25; }
+      .pixel-on { fill: #2563EB; stroke: #1D4ED8; stroke-width: 0.6; }
+      .pixel-off { fill: #E9ECEF; stroke: #CED4DA; stroke-width: 0.6; }
+      .divider-inner { stroke: #CED4DA; stroke-width: 1; }
+      .pin-stub { stroke: #212529; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .pin-dot { fill: #FFFFFF; stroke: #212529; stroke-width: 1.5; }
+      .clk-chevron { fill: none; stroke: #212529; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+      .pivot-dot { fill: #2563EB; stroke: #FFFFFF; stroke-width: 1.5; }
+      .txt-title { font: 700 14px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; letter-spacing: 0.04em; }
+      .txt-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-lg { font: 700 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1D4ED8; }
+      .txt-mono-sm { font: 500 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-pin { font: 600 8.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-accent { font: 600 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .txt-warn { font: 700 10px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #92400E; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+
+    <pattern id="grid28" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#E9ECEF" stroke-width="1" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="2760" class="bg-canvas" />
+
+  <!-- ======================================================================= -->
+  <!-- ROW 1: WIDE REDUCTION GATES & XNOR GATE (COMP-028..032)                 -->
+  <!-- ======================================================================= -->
+  <text x="20" y="26" class="txt-title">ROW 1 — XNOR &amp; Wide 4-/8-Input Reduction Gates (COMP-028..032 | Sheet 1u = 28px | Canonical World 1u = 24px)</text>
+  <g transform="translate(838, 21)">
+    <circle cx="0" cy="0" r="10" class="callout-circle" />
+    <text x="0" y="0" class="callout-num">1</text>
+  </g>
+
+  <!-- COMP-032: gate_xnor (3x2u = 84x56; a=(0,0), b=(0,2), out=(3,1)) -->
+  <g transform="translate(20, 40)">
+    <rect x="0" y="0" width="238" height="366" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-032 • gate_xnor</text>
+    <text x="12" y="38" class="txt-muted">3 x 2u | a(0,0) b(0,2) out(3,1)</text>
+    <rect x="12" y="48" width="214" height="260" class="grid-box" />
+    <g transform="translate(77, 150)">
+      <rect x="0" y="0" width="84" height="56" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <polyline points="0,0 7,0 7,14 17,14" fill="none" class="pin-stub" />
+      <polyline points="0,56 7,56 7,42 17,42" fill="none" class="pin-stub" />
+      <circle cx="0" cy="0" r="3" class="pin-dot" />
+      <circle cx="0" cy="56" r="3" class="pin-dot" />
+      <path d="M 11,4 Q 25,28 11,52" fill="none" stroke="#212529" stroke-width="2" stroke-linecap="round" />
+      <path d="M 18,4 Q 32,28 18,52 Q 48,52 63,28 Q 48,4 18,4 Z" class="gate-body" />
+      <circle cx="68" cy="28" r="4.5" class="gate-body" />
+      <line x1="73" y1="28" x2="84" y2="28" class="pin-stub" />
+      <circle cx="84" cy="28" r="3" class="pin-dot" />
+      <text x="-7" y="4" text-anchor="end" class="txt-pin">a</text>
+      <text x="-7" y="60" text-anchor="end" class="txt-pin">b</text>
+      <text x="90" y="31" class="txt-pin">out</text>
+    </g>
+    <text x="12" y="330" class="txt-mono-sm">out = !(a ^ b) (1 tick delay)</text>
+    <text x="12" y="348" class="txt-muted">Tick 0-&gt;1 settles 1 when a=b=0</text>
+  </g>
+
+  <!-- COMP-028: gate_and_4 (3x5u = 84x140; in0..3=(0,1..4), out=(3,2)) -->
+  <g transform="translate(270, 40)">
+    <rect x="0" y="0" width="238" height="366" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-028 • gate_and_4</text>
+    <text x="12" y="38" class="txt-muted">3 x 5u | in0..3(0,1..4) out(3,2)</text>
+    <rect x="12" y="48" width="214" height="260" class="grid-box" />
+    <g transform="translate(77, 108)">
+      <rect x="0" y="0" width="84" height="140" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <line x1="0" y1="28" x2="12" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="3" class="pin-dot" /><text x="-6" y="31" text-anchor="end" class="txt-pin">i0</text>
+      <line x1="0" y1="56" x2="12" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="3" class="pin-dot" /><text x="-6" y="59" text-anchor="end" class="txt-pin">i1</text>
+      <line x1="0" y1="84" x2="12" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="3" class="pin-dot" /><text x="-6" y="87" text-anchor="end" class="txt-pin">i2</text>
+      <line x1="0" y1="112" x2="12" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="3" class="pin-dot" /><text x="-6" y="115" text-anchor="end" class="txt-pin">i3</text>
+      <path d="M 12,12 L 42,12 C 66,12 72,38 72,70 C 72,102 66,128 42,128 L 12,128 Z" class="gate-body" />
+      <line x1="72" y1="56" x2="84" y2="56" class="pin-stub" /><circle cx="84" cy="56" r="3" class="pin-dot" /><text x="90" y="59" class="txt-pin">out</text>
+      <text x="40" y="74" text-anchor="middle" class="txt-mono-sm">&amp;4</text>
+    </g>
+    <text x="12" y="330" class="txt-mono-sm">out = in0 &amp; in1 &amp; in2 &amp; in3</text>
+    <text x="12" y="348" class="txt-muted">Power-on: 0 (1 tick comb)</text>
+  </g>
+
+  <!-- COMP-030: gate_nor_4 (3x5u = 84x140; in0..3=(0,1..4), out=(3,2)) -->
+  <g transform="translate(520, 40)">
+    <rect x="0" y="0" width="238" height="366" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-030 • gate_nor_4</text>
+    <text x="12" y="38" class="txt-muted">3 x 5u | in0..3(0,1..4) out(3,2)</text>
+    <rect x="12" y="48" width="214" height="260" class="grid-box" />
+    <g transform="translate(77, 108)">
+      <rect x="0" y="0" width="84" height="140" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <line x1="0" y1="28" x2="18" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="3" class="pin-dot" /><text x="-6" y="31" text-anchor="end" class="txt-pin">i0</text>
+      <line x1="0" y1="56" x2="21" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="3" class="pin-dot" /><text x="-6" y="59" text-anchor="end" class="txt-pin">i1</text>
+      <line x1="0" y1="84" x2="21" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="3" class="pin-dot" /><text x="-6" y="87" text-anchor="end" class="txt-pin">i2</text>
+      <line x1="0" y1="112" x2="18" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="3" class="pin-dot" /><text x="-6" y="115" text-anchor="end" class="txt-pin">i3</text>
+      <path d="M 13,12 Q 29,70 13,128 Q 48,128 63,56 Q 48,12 13,12 Z" class="gate-body" />
+      <circle cx="68" cy="56" r="4.5" class="gate-body" />
+      <line x1="73" y1="56" x2="84" y2="56" class="pin-stub" /><circle cx="84" cy="56" r="3" class="pin-dot" /><text x="90" y="59" class="txt-pin">out</text>
+      <text x="41" y="72" text-anchor="middle" class="txt-mono-sm">≥1</text>
+    </g>
+    <text x="12" y="330" class="txt-mono-sm">out = !(in0 | in1 | in2 | in3)</text>
+    <text x="12" y="348" class="txt-muted">Tick 0-&gt;1 settles 1 when all 0</text>
+  </g>
+
+  <!-- COMP-029: gate_and_8 (3x9u = 84x252; in0..7=(0,1..8), out=(3,4)) -->
+  <g transform="translate(770, 40)">
+    <rect x="0" y="0" width="240" height="366" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-029 • gate_and_8</text>
+    <text x="12" y="38" class="txt-muted">3 x 9u | in0..7(0,1..8) out(3,4)</text>
+    <rect x="12" y="48" width="216" height="260" class="grid-box" />
+    <g transform="translate(78, 52)">
+      <rect x="0" y="0" width="84" height="252" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <line x1="0" y1="28" x2="12" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.8" class="pin-dot" /><text x="-5" y="31" text-anchor="end" class="txt-pin">i0</text>
+      <line x1="0" y1="56" x2="12" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.8" class="pin-dot" /><text x="-5" y="59" text-anchor="end" class="txt-pin">i1</text>
+      <line x1="0" y1="84" x2="12" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.8" class="pin-dot" /><text x="-5" y="87" text-anchor="end" class="txt-pin">i2</text>
+      <line x1="0" y1="112" x2="12" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.8" class="pin-dot" /><text x="-5" y="115" text-anchor="end" class="txt-pin">i3</text>
+      <line x1="0" y1="140" x2="12" y2="140" class="pin-stub" /><circle cx="0" cy="140" r="2.8" class="pin-dot" /><text x="-5" y="143" text-anchor="end" class="txt-pin">i4</text>
+      <line x1="0" y1="168" x2="12" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.8" class="pin-dot" /><text x="-5" y="171" text-anchor="end" class="txt-pin">i5</text>
+      <line x1="0" y1="196" x2="12" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.8" class="pin-dot" /><text x="-5" y="199" text-anchor="end" class="txt-pin">i6</text>
+      <line x1="0" y1="224" x2="12" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.8" class="pin-dot" /><text x="-5" y="227" text-anchor="end" class="txt-pin">i7</text>
+      <path d="M 12,12 L 42,12 C 68,12 72,62 72,112 C 72,162 68,240 42,240 L 12,240 Z" class="gate-body" />
+      <line x1="72" y1="112" x2="84" y2="112" class="pin-stub" /><circle cx="84" cy="112" r="3" class="pin-dot" /><text x="90" y="115" class="txt-pin">out</text>
+      <text x="41" y="116" text-anchor="middle" class="txt-mono-sm">&amp;8</text>
+    </g>
+    <text x="12" y="330" class="txt-mono-sm">out = (byte == 0xFF) in 1 tick</text>
+    <text x="12" y="348" class="txt-muted">Used in Sample 1 (0xFF loop)</text>
+  </g>
+
+  <!-- COMP-031: gate_nor_8 (3x9u = 84x252; in0..7=(0,1..8), out=(3,4)) -->
+  <g transform="translate(1022, 40)">
+    <rect x="0" y="0" width="238" height="366" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-031 • gate_nor_8</text>
+    <text x="12" y="38" class="txt-muted">3 x 9u | in0..7(0,1..8) out(3,4)</text>
+    <rect x="12" y="48" width="214" height="260" class="grid-box" />
+    <g transform="translate(77, 52)">
+      <rect x="0" y="0" width="84" height="252" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <line x1="0" y1="28" x2="17" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.8" class="pin-dot" /><text x="-5" y="31" text-anchor="end" class="txt-pin">i0</text>
+      <line x1="0" y1="56" x2="19" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.8" class="pin-dot" /><text x="-5" y="59" text-anchor="end" class="txt-pin">i1</text>
+      <line x1="0" y1="84" x2="21" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.8" class="pin-dot" /><text x="-5" y="87" text-anchor="end" class="txt-pin">i2</text>
+      <line x1="0" y1="112" x2="22" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.8" class="pin-dot" /><text x="-5" y="115" text-anchor="end" class="txt-pin">i3</text>
+      <line x1="0" y1="140" x2="22" y2="140" class="pin-stub" /><circle cx="0" cy="140" r="2.8" class="pin-dot" /><text x="-5" y="143" text-anchor="end" class="txt-pin">i4</text>
+      <line x1="0" y1="168" x2="21" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.8" class="pin-dot" /><text x="-5" y="171" text-anchor="end" class="txt-pin">i5</text>
+      <line x1="0" y1="196" x2="19" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.8" class="pin-dot" /><text x="-5" y="199" text-anchor="end" class="txt-pin">i6</text>
+      <line x1="0" y1="224" x2="17" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.8" class="pin-dot" /><text x="-5" y="227" text-anchor="end" class="txt-pin">i7</text>
+      <path d="M 13,12 Q 31,126 13,240 Q 48,240 63,112 Q 48,12 13,12 Z" class="gate-body" />
+      <circle cx="68" cy="112" r="4.5" class="gate-body" />
+      <line x1="73" y1="112" x2="84" y2="112" class="pin-stub" /><circle cx="84" cy="112" r="3" class="pin-dot" /><text x="90" y="115" class="txt-pin">out</text>
+      <text x="41" y="116" text-anchor="middle" class="txt-mono-sm">≥1</text>
+    </g>
+    <text x="12" y="330" class="txt-mono-sm">out = (byte == 0x00) in 1 tick</text>
+    <text x="12" y="348" class="txt-muted">Tick 0-&gt;1 settles 1 when all 0</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 2: MULTIPLEXERS (COMP-023..027)                                     -->
+  <!-- ======================================================================= -->
+  <text x="20" y="434" class="txt-title">ROW 2 — Combinational 2:1 &amp; 4:1 Multiplexers (COMP-023..027 | 1u = 28px Sheet | Trapezoid MUX Silhouette)</text>
+  <g transform="translate(822, 429)">
+    <circle cx="0" cy="0" r="10" class="callout-circle" />
+    <text x="0" y="0" class="callout-num">2</text>
+  </g>
+
+  <!-- COL 1 TOP: COMP-023 mux_2to1_1 (3x5u = 84x140) -->
+  <g transform="translate(20, 448)">
+    <rect x="0" y="0" width="286" height="310" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-023 • mux_2to1_1 (3 x 5u)</text>
+    <text x="12" y="38" class="txt-muted">a(0,1) b(0,2) sel(0,4) | out(3,2)</text>
+    <rect x="12" y="48" width="262" height="206" class="grid-box" />
+    <g transform="translate(101, 80)">
+      <rect x="0" y="0" width="84" height="140" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <!-- Trapezoid MUX body -->
+      <polygon points="9,8 75,28 75,84 9,128" class="gate-body" />
+      <line x1="12" y1="84" x2="68" y2="84" class="divider-inner" />
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="3" class="pin-dot" /><text x="14" y="31" class="txt-pin">a</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="3" class="pin-dot" /><text x="14" y="59" class="txt-pin">b</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="3" class="pin-dot" /><text x="14" y="115" class="txt-pin">sel</text>
+      <line x1="75" y1="56" x2="84" y2="56" class="pin-stub" /><circle cx="84" cy="56" r="3" class="pin-dot" /><text x="70" y="59" text-anchor="end" class="txt-pin">y</text>
+      <text x="42" y="59" text-anchor="middle" class="txt-mono-sm">2:1</text>
+    </g>
+    <text x="12" y="276" class="txt-mono-sm">sel=0 -&gt; a; sel=1 -&gt; b (1 tick)</text>
+    <text x="12" y="294" class="txt-muted">1u spacer at y=3 above sel</text>
+  </g>
+
+  <!-- COL 1 BOTTOM: COMP-026 mux_4to1_1 (3x8u = 84x224) -->
+  <g transform="translate(20, 770)">
+    <rect x="0" y="0" width="286" height="436" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-026 • mux_4to1_1 (3 x 8u)</text>
+    <text x="12" y="38" class="txt-muted">a..d(0,1..4) sel0..1(0,6..7) | out(3,4)</text>
+    <rect x="12" y="48" width="262" height="330" class="grid-box" />
+    <g transform="translate(101, 100)">
+      <rect x="0" y="0" width="84" height="224" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <polygon points="9,8 75,66 75,158 9,214" class="gate-body" />
+      <line x1="12" y1="140" x2="72" y2="140" class="divider-inner" />
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.8" class="pin-dot" /><text x="14" y="31" class="txt-pin">a</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.8" class="pin-dot" /><text x="14" y="59" class="txt-pin">b</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.8" class="pin-dot" /><text x="14" y="87" class="txt-pin">c</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.8" class="pin-dot" /><text x="14" y="115" class="txt-pin">d</text>
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.8" class="pin-dot" /><text x="14" y="171" class="txt-pin">s0</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.8" class="pin-dot" /><text x="14" y="199" class="txt-pin">s1</text>
+      <line x1="75" y1="112" x2="84" y2="112" class="pin-stub" /><circle cx="84" cy="112" r="3" class="pin-dot" /><text x="70" y="115" text-anchor="end" class="txt-pin">y</text>
+      <text x="42" y="115" text-anchor="middle" class="txt-mono-sm">4:1</text>
+    </g>
+    <text x="12" y="400" class="txt-mono-sm">sel=(s1&lt;&lt;1)|s0: 0-&gt;a 1-&gt;b 2-&gt;c 3-&gt;d</text>
+    <text x="12" y="418" class="txt-muted">85 units build 256:1 tree in Sample 2</text>
+  </g>
+
+  <!-- COL 2 TOP: COMP-024 mux_2to1_4 (4x12u = 112x336) -->
+  <g transform="translate(318, 448)">
+    <rect x="0" y="0" width="302" height="516" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-024 • mux_2to1_4 (4 x 12u)</text>
+    <text x="12" y="38" class="txt-muted">a0..3(0,1..4) b0..3(0,6..9) sel(0,11) | out0..3(4,4..7)</text>
+    <rect x="12" y="48" width="278" height="410" class="grid-box" />
+    <g transform="translate(95, 84)">
+      <rect x="0" y="0" width="112" height="336" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <polygon points="9,8 103,80 103,234 9,324" class="gate-body" />
+      <line x1="12" y1="140" x2="100" y2="140" class="divider-inner" />
+      <line x1="12" y1="280" x2="72" y2="280" class="divider-inner" />
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.8" class="pin-dot" /><text x="14" y="31" class="txt-pin">a0</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.8" class="pin-dot" /><text x="14" y="59" class="txt-pin">a1</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.8" class="pin-dot" /><text x="14" y="87" class="txt-pin">a2</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.8" class="pin-dot" /><text x="14" y="115" class="txt-pin">a3</text>
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.8" class="pin-dot" /><text x="14" y="171" class="txt-pin">b0</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.8" class="pin-dot" /><text x="14" y="199" class="txt-pin">b1</text>
+      <line x1="0" y1="224" x2="9" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.8" class="pin-dot" /><text x="14" y="227" class="txt-pin">b2</text>
+      <line x1="0" y1="252" x2="9" y2="252" class="pin-stub" /><circle cx="0" cy="252" r="2.8" class="pin-dot" /><text x="14" y="255" class="txt-pin">b3</text>
+      <line x1="0" y1="308" x2="9" y2="308" class="pin-stub" /><circle cx="0" cy="308" r="2.8" class="pin-dot" /><text x="14" y="311" class="txt-pin">sel</text>
+      <line x1="103" y1="112" x2="112" y2="112" class="pin-stub" /><circle cx="112" cy="112" r="2.8" class="pin-dot" /><text x="98" y="115" text-anchor="end" class="txt-pin">y0</text>
+      <line x1="103" y1="140" x2="112" y2="140" class="pin-stub" /><circle cx="112" cy="140" r="2.8" class="pin-dot" /><text x="98" y="143" text-anchor="end" class="txt-pin">y1</text>
+      <line x1="103" y1="168" x2="112" y2="168" class="pin-stub" /><circle cx="112" cy="168" r="2.8" class="pin-dot" /><text x="98" y="171" text-anchor="end" class="txt-pin">y2</text>
+      <line x1="103" y1="196" x2="112" y2="196" class="pin-stub" /><circle cx="112" cy="196" r="2.8" class="pin-dot" /><text x="98" y="199" text-anchor="end" class="txt-pin">y3</text>
+      <text x="56" y="160" text-anchor="middle" class="txt-mono-sm">2:1</text>
+      <text x="56" y="174" text-anchor="middle" class="txt-muted">4b</text>
+    </g>
+    <text x="12" y="480" class="txt-mono-sm">4-bit parallel MUX: out[0..3] = sel ? b : a</text>
+    <text x="12" y="498" class="txt-muted">1u spacers at y=5 and y=10; 1 tick delay</text>
+  </g>
+
+  <!-- COL 2 BOTTOM: MUX DESIGN RULES CARD -->
+  <g transform="translate(318, 976)">
+    <rect x="0" y="0" width="302" height="230" rx="6" class="card" />
+    <text x="14" y="24" class="txt-h2">MULTIPLEXER SILHOUETTE &amp; PIN RULES</text>
+    <g transform="translate(282, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">3</text>
+    </g>
+    <line x1="14" y1="36" x2="288" y2="36" class="divider-inner" />
+    <text x="14" y="58" class="txt-muted">• Category: 'Multiplexers' (5 primitives)</text>
+    <text x="14" y="78" class="txt-muted">• Shape: Tapered trapezoid (full West height</text>
+    <text x="14" y="94" class="txt-muted">  tapering to centered East output span)</text>
+    <text x="14" y="114" class="txt-muted">• Dividers: 1u horizontal spacer &amp; hairline</text>
+    <text x="14" y="130" class="txt-muted">  between channels and above sel / sel0..1</text>
+    <text x="14" y="150" class="txt-muted">• Pin order: LSB-first (bit 0 at lowest Y)</text>
+    <text x="14" y="170" class="txt-muted">• Unwired sel defaults to 0 -&gt; channel 'a'</text>
+    <text x="14" y="190" class="txt-mono-sm">• All 5 MUXes: 1-tick combinational delay</text>
+    <text x="14" y="210" class="txt-mono-sm">• Params: {} (common label + 0/90/180/270°)</text>
+  </g>
+
+  <!-- COL 3: COMP-025 mux_2to1_8 (4x20u = 112x560) -->
+  <g transform="translate(632, 448)">
+    <rect x="0" y="0" width="308" height="758" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-025 • mux_2to1_8 (4 x 20u)</text>
+    <text x="12" y="38" class="txt-muted">a0..7(0,1..8) b0..7(0,10..17) sel(0,19) | out0..7(4,6..13)</text>
+    <rect x="12" y="48" width="284" height="652" class="grid-box" />
+    <g transform="translate(98, 94)">
+      <rect x="0" y="0" width="112" height="560" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <polygon points="9,8 103,144 103,392 9,550" class="gate-body" />
+      <line x1="12" y1="252" x2="100" y2="252" class="divider-inner" />
+      <line x1="12" y1="504" x2="40" y2="504" class="divider-inner" />
+      <!-- a0..a7 @(0, 28..224) -->
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.5" class="pin-dot" /><text x="14" y="31" class="txt-pin">a0</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.5" class="pin-dot" /><text x="14" y="59" class="txt-pin">a1</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.5" class="pin-dot" /><text x="14" y="87" class="txt-pin">a2</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.5" class="pin-dot" /><text x="14" y="115" class="txt-pin">a3</text>
+      <line x1="0" y1="140" x2="9" y2="140" class="pin-stub" /><circle cx="0" cy="140" r="2.5" class="pin-dot" /><text x="14" y="143" class="txt-pin">a4</text>
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.5" class="pin-dot" /><text x="14" y="171" class="txt-pin">a5</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.5" class="pin-dot" /><text x="14" y="199" class="txt-pin">a6</text>
+      <line x1="0" y1="224" x2="9" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.5" class="pin-dot" /><text x="14" y="227" class="txt-pin">a7</text>
+      <!-- b0..b7 @(0, 280..476) -->
+      <line x1="0" y1="280" x2="9" y2="280" class="pin-stub" /><circle cx="0" cy="280" r="2.5" class="pin-dot" /><text x="14" y="283" class="txt-pin">b0</text>
+      <line x1="0" y1="308" x2="9" y2="308" class="pin-stub" /><circle cx="0" cy="308" r="2.5" class="pin-dot" /><text x="14" y="311" class="txt-pin">b1</text>
+      <line x1="0" y1="336" x2="9" y2="336" class="pin-stub" /><circle cx="0" cy="336" r="2.5" class="pin-dot" /><text x="14" y="339" class="txt-pin">b2</text>
+      <line x1="0" y1="364" x2="9" y2="364" class="pin-stub" /><circle cx="0" cy="364" r="2.5" class="pin-dot" /><text x="14" y="367" class="txt-pin">b3</text>
+      <line x1="0" y1="392" x2="9" y2="392" class="pin-stub" /><circle cx="0" cy="392" r="2.5" class="pin-dot" /><text x="14" y="395" class="txt-pin">b4</text>
+      <line x1="0" y1="420" x2="9" y2="420" class="pin-stub" /><circle cx="0" cy="420" r="2.5" class="pin-dot" /><text x="14" y="423" class="txt-pin">b5</text>
+      <line x1="0" y1="448" x2="9" y2="448" class="pin-stub" /><circle cx="0" cy="448" r="2.5" class="pin-dot" /><text x="14" y="451" class="txt-pin">b6</text>
+      <line x1="0" y1="476" x2="9" y2="476" class="pin-stub" /><circle cx="0" cy="476" r="2.5" class="pin-dot" /><text x="14" y="479" class="txt-pin">b7</text>
+      <!-- sel @(0, 532) -->
+      <line x1="0" y1="532" x2="9" y2="532" class="pin-stub" /><circle cx="0" cy="532" r="2.5" class="pin-dot" /><text x="14" y="535" class="txt-pin">sel</text>
+      <!-- out0..out7 @(112, 168..364) -->
+      <line x1="103" y1="168" x2="112" y2="168" class="pin-stub" /><circle cx="112" cy="168" r="2.5" class="pin-dot" /><text x="98" y="171" text-anchor="end" class="txt-pin">y0</text>
+      <line x1="103" y1="196" x2="112" y2="196" class="pin-stub" /><circle cx="112" cy="196" r="2.5" class="pin-dot" /><text x="98" y="199" text-anchor="end" class="txt-pin">y1</text>
+      <line x1="103" y1="224" x2="112" y2="224" class="pin-stub" /><circle cx="112" cy="224" r="2.5" class="pin-dot" /><text x="98" y="227" text-anchor="end" class="txt-pin">y2</text>
+      <line x1="103" y1="252" x2="112" y2="252" class="pin-stub" /><circle cx="112" cy="252" r="2.5" class="pin-dot" /><text x="98" y="255" text-anchor="end" class="txt-pin">y3</text>
+      <line x1="103" y1="280" x2="112" y2="280" class="pin-stub" /><circle cx="112" cy="280" r="2.5" class="pin-dot" /><text x="98" y="283" text-anchor="end" class="txt-pin">y4</text>
+      <line x1="103" y1="308" x2="112" y2="308" class="pin-stub" /><circle cx="112" cy="308" r="2.5" class="pin-dot" /><text x="98" y="311" text-anchor="end" class="txt-pin">y5</text>
+      <line x1="103" y1="336" x2="112" y2="336" class="pin-stub" /><circle cx="112" cy="336" r="2.5" class="pin-dot" /><text x="98" y="339" text-anchor="end" class="txt-pin">y6</text>
+      <line x1="103" y1="364" x2="112" y2="364" class="pin-stub" /><circle cx="112" cy="364" r="2.5" class="pin-dot" /><text x="98" y="367" text-anchor="end" class="txt-pin">y7</text>
+      <text x="56" y="282" text-anchor="middle" class="txt-mono-sm">2:1</text>
+      <text x="56" y="296" text-anchor="middle" class="txt-muted">8-bit</text>
+    </g>
+    <text x="12" y="722" class="txt-mono-sm">8-bit 2:1 MUX | out[0..7] = sel ? b : a</text>
+    <text x="12" y="740" class="txt-muted">Matches arith_adder_8 / alu_8 operand pitch</text>
+  </g>
+
+  <!-- COL 4: COMP-027 mux_4to1_4 (4x23u = 112x644) -->
+  <g transform="translate(952, 448)">
+    <rect x="0" y="0" width="308" height="758" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-027 • mux_4to1_4 (4 x 23u)</text>
+    <text x="12" y="38" class="txt-muted">a..d(1..19) sel0..1(21..22) | out0..3(9..12)</text>
+    <rect x="12" y="48" width="284" height="652" class="grid-box" />
+    <g transform="translate(98, 52)">
+      <rect x="0" y="0" width="112" height="644" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <polygon points="9,8 103,220 103,372 9,634" class="gate-body" />
+      <line x1="12" y1="140" x2="66" y2="140" class="divider-inner" />
+      <line x1="12" y1="280" x2="100" y2="280" class="divider-inner" />
+      <line x1="12" y1="420" x2="82" y2="420" class="divider-inner" />
+      <line x1="12" y1="560" x2="36" y2="560" class="divider-inner" />
+      <!-- a0..a3 (28..112) -->
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.4" class="pin-dot" /><text x="14" y="31" class="txt-pin">a0</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.4" class="pin-dot" /><text x="14" y="59" class="txt-pin">a1</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.4" class="pin-dot" /><text x="14" y="87" class="txt-pin">a2</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.4" class="pin-dot" /><text x="14" y="115" class="txt-pin">a3</text>
+      <!-- b0..b3 (168..252) -->
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.4" class="pin-dot" /><text x="14" y="171" class="txt-pin">b0</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.4" class="pin-dot" /><text x="14" y="199" class="txt-pin">b1</text>
+      <line x1="0" y1="224" x2="9" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.4" class="pin-dot" /><text x="14" y="227" class="txt-pin">b2</text>
+      <line x1="0" y1="252" x2="9" y2="252" class="pin-stub" /><circle cx="0" cy="252" r="2.4" class="pin-dot" /><text x="14" y="255" class="txt-pin">b3</text>
+      <!-- c0..c3 (308..392) -->
+      <line x1="0" y1="308" x2="9" y2="308" class="pin-stub" /><circle cx="0" cy="308" r="2.4" class="pin-dot" /><text x="14" y="311" class="txt-pin">c0</text>
+      <line x1="0" y1="336" x2="9" y2="336" class="pin-stub" /><circle cx="0" cy="336" r="2.4" class="pin-dot" /><text x="14" y="339" class="txt-pin">c1</text>
+      <line x1="0" y1="364" x2="9" y2="364" class="pin-stub" /><circle cx="0" cy="364" r="2.4" class="pin-dot" /><text x="14" y="367" class="txt-pin">c2</text>
+      <line x1="0" y1="392" x2="9" y2="392" class="pin-stub" /><circle cx="0" cy="392" r="2.4" class="pin-dot" /><text x="14" y="395" class="txt-pin">c3</text>
+      <!-- d0..d3 (448..532) -->
+      <line x1="0" y1="448" x2="9" y2="448" class="pin-stub" /><circle cx="0" cy="448" r="2.4" class="pin-dot" /><text x="14" y="451" class="txt-pin">d0</text>
+      <line x1="0" y1="476" x2="9" y2="476" class="pin-stub" /><circle cx="0" cy="476" r="2.4" class="pin-dot" /><text x="14" y="479" class="txt-pin">d1</text>
+      <line x1="0" y1="504" x2="9" y2="504" class="pin-stub" /><circle cx="0" cy="504" r="2.4" class="pin-dot" /><text x="14" y="507" class="txt-pin">d2</text>
+      <line x1="0" y1="532" x2="9" y2="532" class="pin-stub" /><circle cx="0" cy="532" r="2.4" class="pin-dot" /><text x="14" y="535" class="txt-pin">d3</text>
+      <!-- sel0..1 (588..616) -->
+      <line x1="0" y1="588" x2="9" y2="588" class="pin-stub" /><circle cx="0" cy="588" r="2.4" class="pin-dot" /><text x="14" y="591" class="txt-pin">s0</text>
+      <line x1="0" y1="616" x2="9" y2="616" class="pin-stub" /><circle cx="0" cy="616" r="2.4" class="pin-dot" /><text x="14" y="619" class="txt-pin">s1</text>
+      <!-- out0..3 (252..336) -->
+      <line x1="103" y1="252" x2="112" y2="252" class="pin-stub" /><circle cx="112" cy="252" r="2.4" class="pin-dot" /><text x="98" y="255" text-anchor="end" class="txt-pin">y0</text>
+      <line x1="103" y1="280" x2="112" y2="280" class="pin-stub" /><circle cx="112" cy="280" r="2.4" class="pin-dot" /><text x="98" y="283" text-anchor="end" class="txt-pin">y1</text>
+      <line x1="103" y1="308" x2="112" y2="308" class="pin-stub" /><circle cx="112" cy="308" r="2.4" class="pin-dot" /><text x="98" y="311" text-anchor="end" class="txt-pin">y2</text>
+      <line x1="103" y1="336" x2="112" y2="336" class="pin-stub" /><circle cx="112" cy="336" r="2.4" class="pin-dot" /><text x="98" y="339" text-anchor="end" class="txt-pin">y3</text>
+      <text x="56" y="302" text-anchor="middle" class="txt-mono-sm">4:1</text>
+      <text x="56" y="316" text-anchor="middle" class="txt-muted">4-bit</text>
+    </g>
+    <text x="12" y="722" class="txt-mono-sm">4-bit 4:1 MUX | out = {a,b,c,d}[sel]</text>
+    <text x="12" y="740" class="txt-muted">1u spacers at y=5, 10, 15, 20</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 3: ROLLING 8-BIT LATCH, 8-BIT ALU & 64 KiB MEMORY                   -->
+  <!-- ======================================================================= -->
+  <text x="20" y="1236" class="txt-title">ROW 3 — Rolling 8-Bit Latch (COMP-022), 8-Bit Combinatorial ALU (COMP-033) &amp; 64 KiB Memory (COMP-035)</text>
+
+  <!-- COL 1 TOP: COMP-022 seq_roll_latch_8 (5x16u = 140x448) -->
+  <g transform="translate(20, 1250)">
+    <rect x="0" y="0" width="430" height="580" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-022 • seq_roll_latch_8 (5 x 16u)</text>
+    <text x="12" y="38" class="txt-muted">Rolling 8-Bit Latch | 14 West / 9 East | Rising clk + async rst</text>
+    <g transform="translate(410, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">4</text>
+    </g>
+    <rect x="12" y="48" width="406" height="474" class="grid-box" />
+    <g transform="translate(145, 61)">
+      <rect x="0" y="0" width="140" height="448" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <rect x="9" y="5" width="122" height="438" rx="5" class="gate-body" />
+      <line x1="12" y1="252" x2="128" y2="252" class="divider-inner" />
+      <!-- d0..d7 (28..224) -->
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.8" class="pin-dot" /><text x="14" y="31" class="txt-pin">d0</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.8" class="pin-dot" /><text x="14" y="59" class="txt-pin">d1</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.8" class="pin-dot" /><text x="14" y="87" class="txt-pin">d2</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.8" class="pin-dot" /><text x="14" y="115" class="txt-pin">d3</text>
+      <line x1="0" y1="140" x2="9" y2="140" class="pin-stub" /><circle cx="0" cy="140" r="2.8" class="pin-dot" /><text x="14" y="143" class="txt-pin">d4</text>
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.8" class="pin-dot" /><text x="14" y="171" class="txt-pin">d5</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.8" class="pin-dot" /><text x="14" y="199" class="txt-pin">d6</text>
+      <line x1="0" y1="224" x2="9" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.8" class="pin-dot" /><text x="14" y="227" class="txt-pin">d7</text>
+      <!-- controls (280..420) -->
+      <line x1="0" y1="280" x2="9" y2="280" class="pin-stub" /><circle cx="0" cy="280" r="2.8" class="pin-dot" /><text x="14" y="283" class="txt-pin">load</text>
+      <line x1="0" y1="308" x2="9" y2="308" class="pin-stub" /><circle cx="0" cy="308" r="2.8" class="pin-dot" /><text x="14" y="311" class="txt-pin">dir</text>
+      <line x1="0" y1="336" x2="9" y2="336" class="pin-stub" /><circle cx="0" cy="336" r="2.8" class="pin-dot" /><text x="14" y="339" class="txt-pin">cin</text>
+      <line x1="0" y1="364" x2="9" y2="364" class="pin-stub" /><circle cx="0" cy="364" r="2.8" class="pin-dot" /><text x="14" y="367" class="txt-pin">thru_c</text>
+      <line x1="0" y1="392" x2="9" y2="392" class="pin-stub" /><circle cx="0" cy="392" r="2.8" class="pin-dot" />
+      <polyline points="9,386 17,392 9,398" class="clk-chevron" />
+      <text x="21" y="395" class="txt-pin">CLK</text>
+      <line x1="0" y1="420" x2="9" y2="420" class="pin-stub" /><circle cx="0" cy="420" r="2.8" class="pin-dot" /><text x="14" y="423" class="txt-pin">RST</text>
+      <!-- East q0..q7 (28..224), cout (280) -->
+      <line x1="131" y1="28" x2="140" y2="28" class="pin-stub" /><circle cx="140" cy="28" r="2.8" class="pin-dot" /><text x="126" y="31" text-anchor="end" class="txt-pin">q0</text>
+      <line x1="131" y1="56" x2="140" y2="56" class="pin-stub" /><circle cx="140" cy="56" r="2.8" class="pin-dot" /><text x="126" y="59" text-anchor="end" class="txt-pin">q1</text>
+      <line x1="131" y1="84" x2="140" y2="84" class="pin-stub" /><circle cx="140" cy="84" r="2.8" class="pin-dot" /><text x="126" y="87" text-anchor="end" class="txt-pin">q2</text>
+      <line x1="131" y1="112" x2="140" y2="112" class="pin-stub" /><circle cx="140" cy="112" r="2.8" class="pin-dot" /><text x="126" y="115" text-anchor="end" class="txt-pin">q3</text>
+      <line x1="131" y1="140" x2="140" y2="140" class="pin-stub" /><circle cx="140" cy="140" r="2.8" class="pin-dot" /><text x="126" y="143" text-anchor="end" class="txt-pin">q4</text>
+      <line x1="131" y1="168" x2="140" y2="168" class="pin-stub" /><circle cx="140" cy="168" r="2.8" class="pin-dot" /><text x="126" y="171" text-anchor="end" class="txt-pin">q5</text>
+      <line x1="131" y1="196" x2="140" y2="196" class="pin-stub" /><circle cx="140" cy="196" r="2.8" class="pin-dot" /><text x="126" y="199" text-anchor="end" class="txt-pin">q6</text>
+      <line x1="131" y1="224" x2="140" y2="224" class="pin-stub" /><circle cx="140" cy="224" r="2.8" class="pin-dot" /><text x="126" y="227" text-anchor="end" class="txt-pin">q7</text>
+      <line x1="131" y1="280" x2="140" y2="280" class="pin-stub" /><circle cx="140" cy="280" r="2.8" class="pin-dot" /><text x="126" y="283" text-anchor="end" class="txt-pin">cout</text>
+      <text x="70" y="122" text-anchor="middle" class="txt-mono-sm">ROLL</text>
+      <text x="70" y="136" text-anchor="middle" class="txt-muted">LATCH 8b</text>
+    </g>
+    <text x="12" y="546" class="txt-mono-sm">dir: 0=ROL, 1=ROR | thru_c: 0=8b circular, 1=9b via cin</text>
+    <text x="12" y="564" class="txt-muted">load=1 loads d0..7 on clk 0-&gt;1; rst=1 clears Q=0x00, cout=0</text>
+  </g>
+
+  <!-- COL 1 BOTTOM: ROLLING LATCH & SHARED GEOMETRY RULES -->
+  <g transform="translate(20, 1842)">
+    <rect x="0" y="0" width="430" height="372" rx="6" class="card" />
+    <text x="14" y="24" class="txt-h2">ROLLING LATCH SEMANTICS &amp; ROTATION INVARIANTS</text>
+    <line x1="14" y1="36" x2="416" y2="36" class="divider-inner" />
+    <rect x="14" y="48" width="402" height="148" rx="4" class="panel-subtle" />
+    <text x="24" y="68" class="txt-mono">seq_roll_latch_8 Mode Truth Table (1-Tick Delay)</text>
+    <text x="24" y="88" class="txt-mono-sm">rst=1              -&gt; Q=0x00, cout=0 (async)</text>
+    <text x="24" y="106" class="txt-mono-sm">clk↑, load=1       -&gt; Q=D[7:0], cout=0</text>
+    <text x="24" y="124" class="txt-mono-sm">clk↑, dir=0, tc=0  -&gt; cout=Q[7], Q=(Q&lt;&lt;1)|Q[7]</text>
+    <text x="24" y="142" class="txt-mono-sm">clk↑, dir=0, tc=1  -&gt; cout=Q[7], Q=(Q&lt;&lt;1)|cin</text>
+    <text x="24" y="160" class="txt-mono-sm">clk↑, dir=1, tc=0  -&gt; cout=Q[0], Q=(Q&gt;&gt;1)|(Q[0]&lt;&lt;7)</text>
+    <text x="24" y="178" class="txt-mono-sm">clk↑, dir=1, tc=1  -&gt; cout=Q[0], Q=(Q&gt;&gt;1)|(cin&lt;&lt;7)</text>
+
+    <rect x="14" y="208" width="402" height="148" rx="4" class="panel-subtle" />
+    <text x="24" y="228" class="txt-mono">Shared Renderer &amp; Rotation Contract (ARCH-005)</text>
+    <text x="24" y="248" class="txt-muted">• Canonical world 1u = 24px (this sheet 1u = 28px)</text>
+    <text x="24" y="266" class="txt-muted">• Top-left pivot dot (blue) anchors rotated [rotW x rotH]</text>
+    <text x="24" y="284" class="txt-muted">• Pin text &amp; component labels stay upright (0°) at 90/180/270°</text>
+    <text x="24" y="302" class="txt-muted">• All 15 primitives: bitWidth=1, LSB-first, West-in / East-out</text>
+    <text x="24" y="320" class="txt-muted">• Unwired inputs default to 0 (REQ-SIM-002): safe defaults!</text>
+    <text x="24" y="338" class="txt-mono-sm">  (thru_c=0 circular, rw=0 Read-Only, rst=0 active)</text>
+  </g>
+
+  <!-- COL 2: COMP-033 arith_alu_8 (6x22u = 168x616) + Opcode Table Card -->
+  <g transform="translate(462, 1250)">
+    <rect x="0" y="0" width="440" height="752" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-033 • arith_alu_8 (6 x 22u)</text>
+    <text x="12" y="38" class="txt-muted">8-Bit Combinatorial ALU | 19 West / 12 East | Zero Clocks (1 tick)</text>
+    <g transform="translate(420, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">5</text>
+    </g>
+    <rect x="12" y="48" width="416" height="644" class="grid-box" />
+    <g transform="translate(136, 62)">
+      <rect x="0" y="0" width="168" height="616" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <rect x="9" y="5" width="150" height="606" rx="5" class="gate-body" />
+      <!-- Dividers -->
+      <line x1="12" y1="252" x2="76" y2="252" class="divider-inner" />
+      <line x1="12" y1="504" x2="76" y2="504" class="divider-inner" />
+      <line x1="92" y1="364" x2="156" y2="364" class="divider-inner" />
+      <!-- Top right ALU header & live mnemonic badge -->
+      <text x="116" y="44" text-anchor="middle" class="txt-mono">ALU 8b</text>
+      <rect x="86" y="54" width="60" height="22" rx="4" class="badge-ram" />
+      <text x="116" y="69" text-anchor="middle" class="txt-accent">ADD</text>
+      <text x="116" y="90" text-anchor="middle" class="txt-muted">op=000</text>
+      <!-- West a0..a7 (28..224) -->
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.5" class="pin-dot" /><text x="14" y="31" class="txt-pin">a0</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.5" class="pin-dot" /><text x="14" y="59" class="txt-pin">a1</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.5" class="pin-dot" /><text x="14" y="87" class="txt-pin">a2</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.5" class="pin-dot" /><text x="14" y="115" class="txt-pin">a3</text>
+      <line x1="0" y1="140" x2="9" y2="140" class="pin-stub" /><circle cx="0" cy="140" r="2.5" class="pin-dot" /><text x="14" y="143" class="txt-pin">a4</text>
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.5" class="pin-dot" /><text x="14" y="171" class="txt-pin">a5</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.5" class="pin-dot" /><text x="14" y="199" class="txt-pin">a6</text>
+      <line x1="0" y1="224" x2="9" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.5" class="pin-dot" /><text x="14" y="227" class="txt-pin">a7</text>
+      <!-- West b0..b7 (280..476) -->
+      <line x1="0" y1="280" x2="9" y2="280" class="pin-stub" /><circle cx="0" cy="280" r="2.5" class="pin-dot" /><text x="14" y="283" class="txt-pin">b0</text>
+      <line x1="0" y1="308" x2="9" y2="308" class="pin-stub" /><circle cx="0" cy="308" r="2.5" class="pin-dot" /><text x="14" y="311" class="txt-pin">b1</text>
+      <line x1="0" y1="336" x2="9" y2="336" class="pin-stub" /><circle cx="0" cy="336" r="2.5" class="pin-dot" /><text x="14" y="339" class="txt-pin">b2</text>
+      <line x1="0" y1="364" x2="9" y2="364" class="pin-stub" /><circle cx="0" cy="364" r="2.5" class="pin-dot" /><text x="14" y="367" class="txt-pin">b3</text>
+      <line x1="0" y1="392" x2="9" y2="392" class="pin-stub" /><circle cx="0" cy="392" r="2.5" class="pin-dot" /><text x="14" y="395" class="txt-pin">b4</text>
+      <line x1="0" y1="420" x2="9" y2="420" class="pin-stub" /><circle cx="0" cy="420" r="2.5" class="pin-dot" /><text x="14" y="423" class="txt-pin">b5</text>
+      <line x1="0" y1="448" x2="9" y2="448" class="pin-stub" /><circle cx="0" cy="448" r="2.5" class="pin-dot" /><text x="14" y="451" class="txt-pin">b6</text>
+      <line x1="0" y1="476" x2="9" y2="476" class="pin-stub" /><circle cx="0" cy="476" r="2.5" class="pin-dot" /><text x="14" y="479" class="txt-pin">b7</text>
+      <!-- West op0..op2 (532..588) -->
+      <line x1="0" y1="532" x2="9" y2="532" class="pin-stub" /><circle cx="0" cy="532" r="2.5" class="pin-dot" /><text x="14" y="535" class="txt-pin">op0</text>
+      <line x1="0" y1="560" x2="9" y2="560" class="pin-stub" /><circle cx="0" cy="560" r="2.5" class="pin-dot" /><text x="14" y="563" class="txt-pin">op1</text>
+      <line x1="0" y1="588" x2="9" y2="588" class="pin-stub" /><circle cx="0" cy="588" r="2.5" class="pin-dot" /><text x="14" y="591" class="txt-pin">op2</text>
+      <!-- East out0..out7 (140..336) -->
+      <line x1="159" y1="140" x2="168" y2="140" class="pin-stub" /><circle cx="168" cy="140" r="2.5" class="pin-dot" /><text x="154" y="143" text-anchor="end" class="txt-pin">y0</text>
+      <line x1="159" y1="168" x2="168" y2="168" class="pin-stub" /><circle cx="168" cy="168" r="2.5" class="pin-dot" /><text x="154" y="171" text-anchor="end" class="txt-pin">y1</text>
+      <line x1="159" y1="196" x2="168" y2="196" class="pin-stub" /><circle cx="168" cy="196" r="2.5" class="pin-dot" /><text x="154" y="199" text-anchor="end" class="txt-pin">y2</text>
+      <line x1="159" y1="224" x2="168" y2="224" class="pin-stub" /><circle cx="168" cy="224" r="2.5" class="pin-dot" /><text x="154" y="227" text-anchor="end" class="txt-pin">y3</text>
+      <line x1="159" y1="252" x2="168" y2="252" class="pin-stub" /><circle cx="168" cy="252" r="2.5" class="pin-dot" /><text x="154" y="255" text-anchor="end" class="txt-pin">y4</text>
+      <line x1="159" y1="280" x2="168" y2="280" class="pin-stub" /><circle cx="168" cy="280" r="2.5" class="pin-dot" /><text x="154" y="283" text-anchor="end" class="txt-pin">y5</text>
+      <line x1="159" y1="308" x2="168" y2="308" class="pin-stub" /><circle cx="168" cy="308" r="2.5" class="pin-dot" /><text x="154" y="311" text-anchor="end" class="txt-pin">y6</text>
+      <line x1="159" y1="336" x2="168" y2="336" class="pin-stub" /><circle cx="168" cy="336" r="2.5" class="pin-dot" /><text x="154" y="339" text-anchor="end" class="txt-pin">y7</text>
+      <!-- East flags zero, carry, neg, ovf (392..476) -->
+      <line x1="159" y1="392" x2="168" y2="392" class="pin-stub" /><circle cx="168" cy="392" r="2.5" class="pin-dot" /><text x="154" y="395" text-anchor="end" class="txt-pin">Z</text>
+      <line x1="159" y1="420" x2="168" y2="420" class="pin-stub" /><circle cx="168" cy="420" r="2.5" class="pin-dot" /><text x="154" y="423" text-anchor="end" class="txt-pin">C</text>
+      <line x1="159" y1="448" x2="168" y2="448" class="pin-stub" /><circle cx="168" cy="448" r="2.5" class="pin-dot" /><text x="154" y="451" text-anchor="end" class="txt-pin">N</text>
+      <line x1="159" y1="476" x2="168" y2="476" class="pin-stub" /><circle cx="168" cy="476" r="2.5" class="pin-dot" /><text x="154" y="479" text-anchor="end" class="txt-pin">V</text>
+    </g>
+    <text x="12" y="716" class="txt-mono-sm">3-bit op (op2..op0): 000 ADD | 001 SUB | 010 ROL | 011 ROR</text>
+    <text x="12" y="734" class="txt-muted">100 AND | 101 OR | 110 XOR | 111 NEG (~A+1); flags Z, C, N, V</text>
+  </g>
+
+  <!-- COL 2 BOTTOM: ALU 3-BIT OPCODE SUMMARY -->
+  <g transform="translate(462, 2014)">
+    <rect x="0" y="0" width="440" height="200" rx="6" class="card" />
+    <text x="14" y="24" class="txt-h2">ALU 3-BIT OPCODE TABLE (CPU-FRIENDLY BIT ENCODING)</text>
+    <line x1="14" y1="36" x2="426" y2="36" class="divider-inner" />
+    <text x="16" y="56" class="txt-mono-sm">000 ADD: A+B       | C: A+B&gt;255    | V: signed ovf</text>
+    <text x="16" y="74" class="txt-mono-sm">001 SUB: A-B       | C: A&lt;B borrow | V: signed ovf</text>
+    <text x="16" y="92" class="txt-mono-sm">010 ROL: rotL1(A)  | C: A[7]       | V: 0</text>
+    <text x="16" y="110" class="txt-mono-sm">011 ROR: rotR1(A)  | C: A[0]       | V: 0</text>
+    <text x="16" y="128" class="txt-mono-sm">100 AND: A&amp;B       | 101 OR: A|B   | 110 XOR: A^B</text>
+    <text x="16" y="146" class="txt-mono-sm">111 NEG: (~A+1)&amp;FF | C: A!=0       | V: A==0x80</text>
+    <text x="16" y="172" class="txt-muted">Universal flags: Z = (out == 0x00); N = out[7].</text>
+    <text x="16" y="188" class="txt-muted">Live mnemonic pill inside ALU body uses dirty-checked Pixi.Text.</text>
+  </g>
+
+  <!-- COL 3: COMP-035 mem_rw_64k (7x30u = 196x840) -->
+  <g transform="translate(914, 1250)">
+    <rect x="0" y="0" width="346" height="964" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-035 • mem_rw_64k (7 x 30u)</text>
+    <text x="12" y="38" class="txt-muted">64 KiB R/W Memory | 26 West / 8 East | RAM / ROM</text>
+    <g transform="translate(326, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">6</text>
+    </g>
+    <rect x="12" y="48" width="322" height="866" class="grid-box" />
+    <g transform="translate(75, 61)">
+      <rect x="0" y="0" width="196" height="840" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <rect x="9" y="5" width="178" height="830" rx="5" class="gate-body" />
+      <!-- Dividers -->
+      <line x1="12" y1="476" x2="100" y2="476" class="divider-inner" />
+      <line x1="12" y1="728" x2="120" y2="728" class="divider-inner" />
+      <line x1="94" y1="252" x2="184" y2="252" class="divider-inner" />
+      <line x1="94" y1="504" x2="184" y2="504" class="divider-inner" />
+      <!-- Top Header & RAM/ROM Mode Badge -->
+      <text x="126" y="48" text-anchor="middle" class="txt-mono">64 KiB MEM</text>
+      <rect x="86" y="58" width="80" height="22" rx="4" class="badge-ram" />
+      <text x="126" y="73" text-anchor="middle" class="txt-accent">RAM (R/W)</text>
+      <rect x="86" y="88" width="80" height="22" rx="4" class="badge-rom" />
+      <text x="126" y="103" text-anchor="middle" class="txt-warn">ROM (RO)</text>
+      <text x="126" y="130" text-anchor="middle" class="txt-muted">Dbl-click: Hex</text>
+      <!-- West a0..a15 (28..448) -->
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.2" class="pin-dot" /><text x="14" y="31" class="txt-pin">a0</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.2" class="pin-dot" /><text x="14" y="59" class="txt-pin">a1</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.2" class="pin-dot" /><text x="14" y="87" class="txt-pin">a2</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.2" class="pin-dot" /><text x="14" y="115" class="txt-pin">a3</text>
+      <line x1="0" y1="140" x2="9" y2="140" class="pin-stub" /><circle cx="0" cy="140" r="2.2" class="pin-dot" /><text x="14" y="143" class="txt-pin">a4</text>
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.2" class="pin-dot" /><text x="14" y="171" class="txt-pin">a5</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.2" class="pin-dot" /><text x="14" y="199" class="txt-pin">a6</text>
+      <line x1="0" y1="224" x2="9" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.2" class="pin-dot" /><text x="14" y="227" class="txt-pin">a7</text>
+      <line x1="0" y1="252" x2="9" y2="252" class="pin-stub" /><circle cx="0" cy="252" r="2.2" class="pin-dot" /><text x="14" y="255" class="txt-pin">a8</text>
+      <line x1="0" y1="280" x2="9" y2="280" class="pin-stub" /><circle cx="0" cy="280" r="2.2" class="pin-dot" /><text x="14" y="283" class="txt-pin">a9</text>
+      <line x1="0" y1="308" x2="9" y2="308" class="pin-stub" /><circle cx="0" cy="308" r="2.2" class="pin-dot" /><text x="14" y="311" class="txt-pin">a10</text>
+      <line x1="0" y1="336" x2="9" y2="336" class="pin-stub" /><circle cx="0" cy="336" r="2.2" class="pin-dot" /><text x="14" y="339" class="txt-pin">a11</text>
+      <line x1="0" y1="364" x2="9" y2="364" class="pin-stub" /><circle cx="0" cy="364" r="2.2" class="pin-dot" /><text x="14" y="367" class="txt-pin">a12</text>
+      <line x1="0" y1="392" x2="9" y2="392" class="pin-stub" /><circle cx="0" cy="392" r="2.2" class="pin-dot" /><text x="14" y="395" class="txt-pin">a13</text>
+      <line x1="0" y1="420" x2="9" y2="420" class="pin-stub" /><circle cx="0" cy="420" r="2.2" class="pin-dot" /><text x="14" y="423" class="txt-pin">a14</text>
+      <line x1="0" y1="448" x2="9" y2="448" class="pin-stub" /><circle cx="0" cy="448" r="2.2" class="pin-dot" /><text x="14" y="451" class="txt-pin">a15</text>
+      <!-- West din0..din7 (504..700) -->
+      <line x1="0" y1="504" x2="9" y2="504" class="pin-stub" /><circle cx="0" cy="504" r="2.2" class="pin-dot" /><text x="14" y="507" class="txt-pin">din0</text>
+      <line x1="0" y1="532" x2="9" y2="532" class="pin-stub" /><circle cx="0" cy="532" r="2.2" class="pin-dot" /><text x="14" y="535" class="txt-pin">din1</text>
+      <line x1="0" y1="560" x2="9" y2="560" class="pin-stub" /><circle cx="0" cy="560" r="2.2" class="pin-dot" /><text x="14" y="563" class="txt-pin">din2</text>
+      <line x1="0" y1="588" x2="9" y2="588" class="pin-stub" /><circle cx="0" cy="588" r="2.2" class="pin-dot" /><text x="14" y="591" class="txt-pin">din3</text>
+      <line x1="0" y1="616" x2="9" y2="616" class="pin-stub" /><circle cx="0" cy="616" r="2.2" class="pin-dot" /><text x="14" y="619" class="txt-pin">din4</text>
+      <line x1="0" y1="644" x2="9" y2="644" class="pin-stub" /><circle cx="0" cy="644" r="2.2" class="pin-dot" /><text x="14" y="647" class="txt-pin">din5</text>
+      <line x1="0" y1="672" x2="9" y2="672" class="pin-stub" /><circle cx="0" cy="672" r="2.2" class="pin-dot" /><text x="14" y="675" class="txt-pin">din6</text>
+      <line x1="0" y1="700" x2="9" y2="700" class="pin-stub" /><circle cx="0" cy="700" r="2.2" class="pin-dot" /><text x="14" y="703" class="txt-pin">din7</text>
+      <!-- West rw (756), clk (784) -->
+      <line x1="0" y1="756" x2="9" y2="756" class="pin-stub" /><circle cx="0" cy="756" r="2.2" class="pin-dot" /><text x="14" y="759" class="txt-pin">rw (0=R)</text>
+      <line x1="0" y1="784" x2="9" y2="784" class="pin-stub" /><circle cx="0" cy="784" r="2.2" class="pin-dot" />
+      <polyline points="9,778 17,784 9,790" class="clk-chevron" />
+      <text x="21" y="787" class="txt-pin">CLK</text>
+      <!-- East dout0..dout7 (280..476) -->
+      <line x1="187" y1="280" x2="196" y2="280" class="pin-stub" /><circle cx="196" cy="280" r="2.2" class="pin-dot" /><text x="182" y="283" text-anchor="end" class="txt-pin">dout0</text>
+      <line x1="187" y1="308" x2="196" y2="308" class="pin-stub" /><circle cx="196" cy="308" r="2.2" class="pin-dot" /><text x="182" y="311" text-anchor="end" class="txt-pin">dout1</text>
+      <line x1="187" y1="336" x2="196" y2="336" class="pin-stub" /><circle cx="196" cy="336" r="2.2" class="pin-dot" /><text x="182" y="339" text-anchor="end" class="txt-pin">dout2</text>
+      <line x1="187" y1="364" x2="196" y2="364" class="pin-stub" /><circle cx="196" cy="364" r="2.2" class="pin-dot" /><text x="182" y="367" text-anchor="end" class="txt-pin">dout3</text>
+      <line x1="187" y1="392" x2="196" y2="392" class="pin-stub" /><circle cx="196" cy="392" r="2.2" class="pin-dot" /><text x="182" y="395" text-anchor="end" class="txt-pin">dout4</text>
+      <line x1="187" y1="420" x2="196" y2="420" class="pin-stub" /><circle cx="196" cy="420" r="2.2" class="pin-dot" /><text x="182" y="423" text-anchor="end" class="txt-pin">dout5</text>
+      <line x1="187" y1="448" x2="196" y2="448" class="pin-stub" /><circle cx="196" cy="448" r="2.2" class="pin-dot" /><text x="182" y="451" text-anchor="end" class="txt-pin">dout6</text>
+      <line x1="187" y1="476" x2="196" y2="476" class="pin-stub" /><circle cx="196" cy="476" r="2.2" class="pin-dot" /><text x="182" y="479" text-anchor="end" class="txt-pin">dout7</text>
+    </g>
+    <text x="12" y="934" class="txt-mono-sm">Params: readOnly (bool), initialChunks (sparse base64)</text>
+    <text x="12" y="952" class="txt-muted">Split bus prevents contention; sig hashes readOnly only</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 4: VRAM PERIPHERAL DISPLAYS (COMP-034 & COMP-036)                   -->
+  <!-- ======================================================================= -->
+  <text x="20" y="2244" class="txt-title">ROW 4 — VRAM-Backed Peripheral Displays (COMP-034 ASCII Rolling Display &amp; COMP-036 16x16 Dot Matrix)</text>
+
+  <!-- COMP-034: io_ascii_display (15x12u = 420x336) -->
+  <g transform="translate(20, 2258)">
+    <rect x="0" y="0" width="614" height="482" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-034 • io_ascii_display (15 x 12u)</text>
+    <text x="12" y="38" class="txt-muted">ASCII Rolling Display | d0..7(0,1..8) clk(0,10) rst(0,11) | 25x1 R8_UNORM VRAM</text>
+    <g transform="translate(594, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">7</text>
+    </g>
+    <rect x="12" y="48" width="590" height="380" class="grid-box" />
+    <g transform="translate(97, 70)">
+      <rect x="0" y="0" width="420" height="336" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <rect x="9" y="5" width="406" height="326" rx="6" class="gate-body" />
+      <!-- West pins d0..d7 (28..224), clk (280), rst (308) -->
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.5" class="pin-dot" /><text x="14" y="31" class="txt-pin">d0</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.5" class="pin-dot" /><text x="14" y="59" class="txt-pin">d1</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.5" class="pin-dot" /><text x="14" y="87" class="txt-pin">d2</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.5" class="pin-dot" /><text x="14" y="115" class="txt-pin">d3</text>
+      <line x1="0" y1="140" x2="9" y2="140" class="pin-stub" /><circle cx="0" cy="140" r="2.5" class="pin-dot" /><text x="14" y="143" class="txt-pin">d4</text>
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.5" class="pin-dot" /><text x="14" y="171" class="txt-pin">d5</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.5" class="pin-dot" /><text x="14" y="199" class="txt-pin">d6</text>
+      <line x1="0" y1="224" x2="9" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.5" class="pin-dot" /><text x="14" y="227" class="txt-pin">d7</text>
+      <line x1="0" y1="280" x2="9" y2="280" class="pin-stub" /><circle cx="0" cy="280" r="2.5" class="pin-dot" />
+      <polyline points="9,274 17,280 9,286" class="clk-chevron" />
+      <text x="21" y="283" class="txt-pin">CLK</text>
+      <line x1="0" y1="308" x2="9" y2="308" class="pin-stub" /><circle cx="0" cy="308" r="2.5" class="pin-dot" /><text x="14" y="311" class="txt-pin">RST</text>
+
+      <!-- Recessed OLED / VFD Display Bezel -->
+      <rect x="48" y="24" width="354" height="288" rx="5" class="well-dark" />
+      <text x="62" y="48" class="txt-h2">ASCII ROLLING DISPLAY (25 CHARS)</text>
+      <rect x="336" y="34" width="54" height="18" rx="3" class="badge-ram" />
+      <text x="363" y="47" text-anchor="middle" class="txt-accent">25x1</text>
+
+      <!-- 25-char single-line marquee well -->
+      <rect x="62" y="128" width="326" height="58" rx="4" fill="#FFFFFF" stroke="#495057" stroke-width="1.5" />
+      <text x="74" y="162" class="txt-mono-lg">Hello World              </text>
+      <text x="62" y="206" class="txt-muted">buf[0..23] = buf[1..24]; buf[24] = byte (scroll left)</text>
+      <text x="62" y="268" class="txt-mono-sm">0x00: NOP | 0xFF: Clear (25x 0x20) | else '?'</text>
+      <text x="62" y="288" class="txt-muted">Dirty-checked Pixi.Text from SAB VRAM_POOL (IPC-004)</text>
+    </g>
+    <text x="12" y="448" class="txt-mono-sm">Params: {} (common label + rotation only)</text>
+    <text x="12" y="466" class="txt-muted">Reset / Power-on: 25 spaces (0x20); PreserveState keeps (buf, prev_clk)</text>
+  </g>
+
+  <!-- COMP-036: io_dot_matrix_16 (14x14u = 392x392) -->
+  <g transform="translate(646, 2258)">
+    <rect x="0" y="0" width="614" height="482" rx="6" class="card" />
+    <text x="12" y="22" class="txt-mono">COMP-036 • io_dot_matrix_16 (14 x 14u)</text>
+    <text x="12" y="38" class="txt-muted">16x16 Dot Matrix | a0..7(0,1..8) val(0,10) clk(0,11) rst(0,12) | REQ-REND-004</text>
+    <g transform="translate(594, 20)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">8</text>
+    </g>
+    <rect x="12" y="48" width="590" height="404" class="grid-box" />
+    <g transform="translate(111, 54)">
+      <rect x="0" y="0" width="392" height="392" class="footprint-guide" />
+      <circle cx="0" cy="0" r="3" class="pivot-dot" />
+      <rect x="9" y="5" width="378" height="382" rx="6" class="gate-body" />
+      <!-- West pins a0..a7 (28..224), val (280), clk (308), rst (336) -->
+      <line x1="0" y1="28" x2="9" y2="28" class="pin-stub" /><circle cx="0" cy="28" r="2.5" class="pin-dot" /><text x="14" y="31" class="txt-pin">a0</text>
+      <line x1="0" y1="56" x2="9" y2="56" class="pin-stub" /><circle cx="0" cy="56" r="2.5" class="pin-dot" /><text x="14" y="59" class="txt-pin">a1</text>
+      <line x1="0" y1="84" x2="9" y2="84" class="pin-stub" /><circle cx="0" cy="84" r="2.5" class="pin-dot" /><text x="14" y="87" class="txt-pin">a2</text>
+      <line x1="0" y1="112" x2="9" y2="112" class="pin-stub" /><circle cx="0" cy="112" r="2.5" class="pin-dot" /><text x="14" y="115" class="txt-pin">a3</text>
+      <line x1="0" y1="140" x2="9" y2="140" class="pin-stub" /><circle cx="0" cy="140" r="2.5" class="pin-dot" /><text x="14" y="143" class="txt-pin">a4</text>
+      <line x1="0" y1="168" x2="9" y2="168" class="pin-stub" /><circle cx="0" cy="168" r="2.5" class="pin-dot" /><text x="14" y="171" class="txt-pin">a5</text>
+      <line x1="0" y1="196" x2="9" y2="196" class="pin-stub" /><circle cx="0" cy="196" r="2.5" class="pin-dot" /><text x="14" y="199" class="txt-pin">a6</text>
+      <line x1="0" y1="224" x2="9" y2="224" class="pin-stub" /><circle cx="0" cy="224" r="2.5" class="pin-dot" /><text x="14" y="227" class="txt-pin">a7</text>
+      <line x1="0" y1="280" x2="9" y2="280" class="pin-stub" /><circle cx="0" cy="280" r="2.5" class="pin-dot" /><text x="14" y="283" class="txt-pin">val</text>
+      <line x1="0" y1="308" x2="9" y2="308" class="pin-stub" /><circle cx="0" cy="308" r="2.5" class="pin-dot" />
+      <polyline points="9,302 17,308 9,314" class="clk-chevron" />
+      <text x="21" y="311" class="txt-pin">CLK</text>
+      <line x1="0" y1="336" x2="9" y2="336" class="pin-stub" /><circle cx="0" cy="336" r="2.5" class="pin-dot" /><text x="14" y="339" class="txt-pin">RST</text>
+
+      <!-- Recessed 16x16 Matrix Display Bezel -->
+      <rect x="48" y="20" width="324" height="352" rx="5" class="well-dark" />
+      <text x="60" y="40" class="txt-h2">16x16 DOT MATRIX (NEAREST)</text>
+      <rect x="280" y="26" width="80" height="18" rx="3" class="badge-ram" />
+      <text x="320" y="39" text-anchor="middle" class="txt-accent">16x16 R8</text>
+
+      <!-- Crisp 16x16 Pixel Viewport (272x272 = 17px/cell) -->
+      <g transform="translate(74, 54)">
+        <rect x="-2" y="-2" width="276" height="276" fill="#FFFFFF" stroke="#495057" stroke-width="1.25" />
+        <!-- Sample lit smiley / crosshatch pattern on 16x16 grid (showing crisp pixel cells) -->
+        <rect x="0" y="0" width="272" height="272" class="pixel-off" />
+        <!-- Row 0 & Row 15 border dots -->
+        <rect x="68" y="34" width="17" height="17" class="pixel-on" />
+        <rect x="85" y="34" width="17" height="17" class="pixel-on" />
+        <rect x="170" y="34" width="17" height="17" class="pixel-on" />
+        <rect x="187" y="34" width="17" height="17" class="pixel-on" />
+        <rect x="68" y="51" width="17" height="17" class="pixel-on" />
+        <rect x="85" y="51" width="17" height="17" class="pixel-on" />
+        <rect x="170" y="51" width="17" height="17" class="pixel-on" />
+        <rect x="187" y="51" width="17" height="17" class="pixel-on" />
+        <!-- Smile curve -->
+        <rect x="51" y="153" width="17" height="17" class="pixel-on" />
+        <rect x="204" y="153" width="17" height="17" class="pixel-on" />
+        <rect x="68" y="170" width="17" height="17" class="pixel-on" />
+        <rect x="187" y="170" width="17" height="17" class="pixel-on" />
+        <rect x="85" y="187" width="17" height="17" class="pixel-on" />
+        <rect x="102" y="187" width="17" height="17" class="pixel-on" />
+        <rect x="119" y="187" width="17" height="17" class="pixel-on" />
+        <rect x="136" y="187" width="17" height="17" class="pixel-on" />
+        <rect x="153" y="187" width="17" height="17" class="pixel-on" />
+        <rect x="170" y="187" width="17" height="17" class="pixel-on" />
+        <!-- Subtle 16x16 grid overlay -->
+        <path d="M 17 0 V 272 M 34 0 V 272 M 51 0 V 272 M 68 0 V 272 M 85 0 V 272 M 102 0 V 272 M 119 0 V 272 M 136 0 V 272 M 153 0 V 272 M 170 0 V 272 M 187 0 V 272 M 204 0 V 272 M 221 0 V 272 M 238 0 V 272 M 255 0 V 272" stroke="#CED4DA" stroke-width="0.6" />
+        <path d="M 0 17 H 272 M 0 34 H 272 M 0 51 H 272 M 0 68 H 272 M 0 85 H 272 M 0 102 H 272 M 0 119 H 272 M 0 136 H 272 M 0 153 H 272 M 0 170 H 272 M 0 187 H 272 M 0 204 H 272 M 0 221 H 272 M 0 238 H 272 M 0 255 H 272" stroke="#CED4DA" stroke-width="0.6" />
+      </g>
+      <text x="60" y="348" class="txt-mono-sm">row = addr[7:4] (0 top) | col = addr[3:0] (0 left)</text>
+      <text x="60" y="364" class="txt-muted">BufferImageSource scaleMode='nearest' + LedColor tint</text>
+    </g>
+    <text x="12" y="470" class="txt-mono-sm">Params: color ('red'|'green'|'yellow'|'blue', def 'red') • Reset clears 256px</text>
+  </g>
+</svg>

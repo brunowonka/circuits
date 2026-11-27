@@ -10,7 +10,9 @@ const { workspace }: Props = $props();
 
 const CATEGORIES: readonly PaletteCategory[] = [
   'Logic Gates',
+  'Multiplexers',
   'Sequential',
+  'Memory',
   'Arithmetic',
   'Inputs & Sources',
   'Indicators & Displays',
@@ -110,7 +112,7 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
       <input
         type="search"
         class="search-input"
-        placeholder="Search parts (e.g. nand, clock)..."
+        placeholder="Search parts (e.g. nand, mux, alu, 64k)..."
         value={workspace.paletteSearchQuery}
         oninput={handleSearchInput}
         onkeydown={handleSearchKeydown}
@@ -161,7 +163,56 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                       ondblclick={() => workspace.placeComponent(item.typeId)}
                       title={`Click to arm ${item.name} or double-click to place`}
                     >
-                      <span class="part-glyph" aria-hidden="true">&#9670;</span>
+                      <span class="part-glyph" aria-hidden="true">
+                        <svg
+                          class="part-glyph-svg"
+                          width="13"
+                          height="13"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                          aria-hidden="true"
+                        >
+                          {#if item.typeId === 'gate_not'}
+                            <path d="M2 3l8 5-8 5z" />
+                            <circle cx="12" cy="8" r="1.5" />
+                          {:else if item.typeId === 'gate_and'}
+                            <path d="M3 3h4a5 5 0 0 1 0 10H3z" />
+                          {:else if item.typeId === 'gate_nand'}
+                            <path d="M2 3h4a5 5 0 0 1 0 10H2z" />
+                            <circle cx="12.5" cy="8" r="1.5" />
+                          {:else if item.typeId === 'gate_or'}
+                            <path d="M2 3c2 3 2 7 0 10 5 0 9-2.5 11-5-2-2.5-6-5-11-5z" />
+                          {:else if item.typeId === 'gate_nor'}
+                            <path d="M1.5 3c1.8 3 1.8 7 0 10 4.2 0 7.5-2.5 9-5-1.5-2.5-4.8-5-9-5z" />
+                            <circle cx="12.5" cy="8" r="1.5" />
+                          {:else if item.typeId === 'gate_xor'}
+                            <path d="M1.5 3c2 3 2 7 0 10" />
+                            <path d="M4 3c2 3 2 7 0 10 4.5 0 8-2.5 10-5-2-2.5-5.5-5-10-5z" />
+                          {:else if item.typeId === 'gate_xnor'}
+                            <path d="M1 3c1.8 3 1.8 7 0 10" />
+                            <path d="M3.2 3c1.8 3 1.8 7 0 10 3.8 0 6.5-2.5 8-5-1.5-2.5-4.2-5-8-5z" />
+                            <circle cx="13" cy="8" r="1.5" />
+                          {:else if item.typeId === 'gate_and_4'}
+                            <path d="M1 3.5h2M1 6.5h2M1 9.5h2M1 12.5h2M3 2.5h4.5a5.5 5.5 0 0 1 0 11H3zM13 8h2" />
+                          {:else if item.typeId === 'gate_and_8'}
+                            <path d="M1.5 2.5v11M1.5 4h1.5M1.5 8h1.5M1.5 12h1.5M3 2.5h4.5a5.5 5.5 0 0 1 0 11H3zM13 8h2" />
+                          {:else if item.typeId === 'gate_nor_4'}
+                            <path d="M1 3.5h1.8M1 6.5h1.8M1 9.5h1.8M1 12.5h1.8" />
+                            <path d="M2.5 2.5c1.5 3 1.5 8 0 11 4.5 0 7.5-2.5 9-5.5-1.5-3-4.5-5.5-9-5.5z" />
+                            <circle cx="13" cy="8" r="1.5" />
+                          {:else if item.typeId === 'gate_nor_8'}
+                            <path d="M1.2 2.5v11M1.2 4h1.3M1.2 8h1.3M1.2 12h1.3" />
+                            <path d="M2.5 2.5c1.5 3 1.5 8 0 11 4.5 0 7.5-2.5 9-5.5-1.5-3-4.5-5.5-9-5.5z" />
+                            <circle cx="13" cy="8" r="1.5" />
+                          {:else}
+                            <path d="M8 2l6 6-6 6-6-6z" />
+                          {/if}
+                        </svg>
+                      </span>
                       <span class="part-name">{shortGateName(item)}</span>
                     </button>
                   {/each}
@@ -183,14 +234,95 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                     >
                       <span class="row-left">
                         <span class="part-glyph" aria-hidden="true">
-                          {#if item.typeId === 'ff_d' || item.typeId === 'ff_sr' || item.typeId === 'ff_jk' || item.typeId === 'ff_t'}
+                          {#if item.typeId === 'mux_2to1_1' || item.typeId === 'mux_2to1_4' || item.typeId === 'mux_2to1_8'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M3 2l10 3v6l-10 3z" />
+                              <path d="M3 8h10M7 13v2" />
+                            </svg>
+                          {:else if item.typeId === 'mux_4to1_1' || item.typeId === 'mux_4to1_4'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M3 1.5l10 2.8v7.4L3 14.5z" />
+                              <path d="M3 5.8h10M3 10.2h10M6 13.5V15M9 12.6V15" />
+                            </svg>
+                          {:else if item.typeId === 'ff_d' || item.typeId === 'ff_sr' || item.typeId === 'ff_jk' || item.typeId === 'ff_t'}
                             &#9707;
                           {:else if item.typeId === 'seq_latch_8'}
                             &#9638;
                           {:else if item.typeId === 'seq_counter_8'}
                             &#8635;
+                          {:else if item.typeId === 'seq_roll_latch_8'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="2.5" y="2" width="11" height="12" rx="1" />
+                              <path d="M2.5 10.5l2.5 1.2-2.5 1.2" />
+                              <path d="M6.2 6.5a2.4 2.4 0 1 1 3.6 2.1M10.4 6.2l-.3 2.2-2.2-.3" />
+                            </svg>
+                          {:else if item.typeId === 'mem_rw_64k'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="3" y="2" width="10.5" height="12" rx="1" />
+                              <path d="M3 6h10.5M3 10h10.5M8.2 2v12M1.2 4.5H3M1.2 8H3M1.2 11.5H3" />
+                            </svg>
                           {:else if item.typeId === 'arith_adder_8'}
                             &#931;
+                          {:else if item.typeId === 'arith_alu_8'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="2.5" y="2" width="11" height="12" rx="1.5" />
+                              <path d="M5 6h3M6.5 4.5v3M9.5 10.5l2 2M11.5 10.5l-2 2" />
+                            </svg>
                           {:else if item.typeId === 'io_button'}
                             &#9673;
                           {:else if item.typeId === 'io_switch'}
@@ -207,6 +339,41 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                             &#9678;
                           {:else if item.typeId === 'io_scope_8'}
                             &#9776;
+                          {:else if item.typeId === 'io_ascii_display'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="1.5" y="3" width="13" height="10" rx="1.5" />
+                              <path d="M3.5 8h4M9.5 6.5v3M11.5 8h1" />
+                            </svg>
+                          {:else if item.typeId === 'io_dot_matrix_16'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.3"
+                              aria-hidden="true"
+                            >
+                              <rect x="2" y="2" width="12" height="12" rx="1.5" />
+                              <circle cx="5" cy="5" r="0.9" fill="currentColor" stroke="none" />
+                              <circle cx="8" cy="5" r="0.9" fill="currentColor" stroke="none" />
+                              <circle cx="11" cy="5" r="0.9" fill="currentColor" stroke="none" />
+                              <circle cx="5" cy="8" r="0.9" fill="currentColor" stroke="none" />
+                              <circle cx="8" cy="8" r="0.9" fill="currentColor" stroke="none" />
+                              <circle cx="11" cy="11" r="0.9" fill="currentColor" stroke="none" />
+                            </svg>
                           {:else if item.typeId === 'port_input'}
                             &#8674;
                           {:else if item.typeId === 'port_output'}
@@ -445,12 +612,13 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
   }
 
   .part-chip {
-    height: 36px;
-    padding: 0 8px;
+    min-width: 0;
+    height: 34px;
+    padding: 0 6px;
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
+    gap: 5px;
+    font-size: 11px;
     font-weight: 500;
   }
 

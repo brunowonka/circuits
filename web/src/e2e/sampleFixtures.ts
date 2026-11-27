@@ -2,7 +2,9 @@ import { vi } from 'vitest';
 import sevenSegSampleRaw from '../../public/samples/7-segment-encoder.json?raw';
 import adderSampleRaw from '../../public/samples/8-bit-adder-with-gates.json?raw';
 import counterSampleRaw from '../../public/samples/8-bit-counter-with-gates.json?raw';
+import dotMatrixSampleRaw from '../../public/samples/dot-matrix-switch-scanner.json?raw';
 import flipFlopsSampleRaw from '../../public/samples/flip-flops-with-gates.json?raw';
+import helloWorldSampleRaw from '../../public/samples/hello-world-memory-display.json?raw';
 import manifestRaw from '../../public/samples/manifest.json?raw';
 import type { ComponentTypeId, LogicLevel, PlacedComponent, SchematicDocument } from '../core';
 import {
@@ -19,6 +21,8 @@ export const SAMPLE_SLUGS = [
   '8-bit-counter-with-gates',
   'flip-flops-with-gates',
   '7-segment-encoder',
+  'hello-world-memory-display',
+  'dot-matrix-switch-scanner',
 ] as const;
 
 export type SampleSlug = (typeof SAMPLE_SLUGS)[number];
@@ -30,6 +34,8 @@ export const SAMPLE_BUNDLE_RAW_BY_SLUG: Readonly<Record<SampleSlug, string>> = {
   '8-bit-counter-with-gates': counterSampleRaw,
   'flip-flops-with-gates': flipFlopsSampleRaw,
   '7-segment-encoder': sevenSegSampleRaw,
+  'hello-world-memory-display': helloWorldSampleRaw,
+  'dot-matrix-switch-scanner': dotMatrixSampleRaw,
 };
 
 export interface SevenSegPinVector {
@@ -418,6 +424,7 @@ export function buildRendererStateFromWorkspace(
     heldButtons: workspace.heldButtons,
     getPendingSwitchLevel: workspace.getPendingSwitchLevel,
     getPendingByteInput: workspace.getPendingByteInput,
+    readVramRegion: (id, out) => workspace.readVramRegion(id, out),
     toolMode: workspace.toolMode,
     armedTypeId: workspace.armedComponentTypeId,
     ghostRotation: workspace.ghostRotation,
@@ -426,6 +433,91 @@ export function buildRendererStateFromWorkspace(
     zoomPercent,
     readOnly: workspace.activePeekIc !== null,
   };
+}
+
+export function subscribeSampleRenderer(
+  workspace: WorkspaceLogic,
+  renderer: PixiSchematicRenderer,
+): () => void {
+  let hasSyncedOnce = false;
+  let prevComponents = workspace.activeProject.schematic.components;
+  let prevWires = workspace.activeProject.schematic.wires;
+  let prevCustomIcs = workspace.activeProject.customIcs;
+  let prevSelectedComps = workspace.selectedComponentIds;
+  let prevSelectedWires = workspace.selectedWireIds;
+  let prevDiagnostics = workspace.compileDiagnostics;
+  let prevCompNodes = workspace.lastValidComponentNodes;
+  let prevWireNodes = workspace.lastValidWireNodes;
+  let prevJunctions = workspace.lastValidJunctionPoints;
+  let prevToolMode = workspace.toolMode;
+  let prevArmed = workspace.armedComponentTypeId;
+  let prevGhostRot = workspace.ghostRotation;
+  let prevGridVisible = workspace.preferences.gridVisible;
+  let prevSnapToGrid = workspace.preferences.snapToGrid;
+  let prevZoomPercent = workspace.preferences.zoomPercent;
+  let prevReadOnly = workspace.activePeekIc !== null;
+
+  return workspace.subscribe(() => {
+    const nextComponents = workspace.activeProject.schematic.components;
+    const nextWires = workspace.activeProject.schematic.wires;
+    const nextCustomIcs = workspace.activeProject.customIcs;
+    const nextSelectedComps = workspace.selectedComponentIds;
+    const nextSelectedWires = workspace.selectedWireIds;
+    const nextDiagnostics = workspace.compileDiagnostics;
+    const nextCompNodes = workspace.lastValidComponentNodes;
+    const nextWireNodes = workspace.lastValidWireNodes;
+    const nextJunctions = workspace.lastValidJunctionPoints;
+    const nextToolMode = workspace.toolMode;
+    const nextArmed = workspace.armedComponentTypeId;
+    const nextGhostRot = workspace.ghostRotation;
+    const nextGridVisible = workspace.preferences.gridVisible;
+    const nextSnapToGrid = workspace.preferences.snapToGrid;
+    const nextZoomPercent = workspace.preferences.zoomPercent;
+    const nextReadOnly = workspace.activePeekIc !== null;
+
+    const changed =
+      !hasSyncedOnce ||
+      prevComponents !== nextComponents ||
+      prevWires !== nextWires ||
+      prevCustomIcs !== nextCustomIcs ||
+      prevSelectedComps !== nextSelectedComps ||
+      prevSelectedWires !== nextSelectedWires ||
+      prevDiagnostics !== nextDiagnostics ||
+      prevCompNodes !== nextCompNodes ||
+      prevWireNodes !== nextWireNodes ||
+      prevJunctions !== nextJunctions ||
+      prevToolMode !== nextToolMode ||
+      prevArmed !== nextArmed ||
+      prevGhostRot !== nextGhostRot ||
+      prevGridVisible !== nextGridVisible ||
+      prevSnapToGrid !== nextSnapToGrid ||
+      prevZoomPercent !== nextZoomPercent ||
+      prevReadOnly !== nextReadOnly;
+
+    if (!changed) {
+      return;
+    }
+
+    hasSyncedOnce = true;
+    prevComponents = nextComponents;
+    prevWires = nextWires;
+    prevCustomIcs = nextCustomIcs;
+    prevSelectedComps = nextSelectedComps;
+    prevSelectedWires = nextSelectedWires;
+    prevDiagnostics = nextDiagnostics;
+    prevCompNodes = nextCompNodes;
+    prevWireNodes = nextWireNodes;
+    prevJunctions = nextJunctions;
+    prevToolMode = nextToolMode;
+    prevArmed = nextArmed;
+    prevGhostRot = nextGhostRot;
+    prevGridVisible = nextGridVisible;
+    prevSnapToGrid = nextSnapToGrid;
+    prevZoomPercent = nextZoomPercent;
+    prevReadOnly = nextReadOnly;
+
+    renderer.syncState(buildRendererStateFromWorkspace(workspace));
+  });
 }
 
 export async function createSampleRenderer(

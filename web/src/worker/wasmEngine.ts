@@ -1,5 +1,10 @@
 import { type ComponentId, MAX_SAFE_COMPONENT_ID, asComponentId } from '../core';
 import initSimWasm, { type InitOutput, WasmSimEngine, initSync } from '../wasm-pkg/sim_wasm.js';
+import {
+  VRAM_PIXEL_FORMAT_R8_UNORM,
+  VRAM_PIXEL_FORMAT_RGBA8_UNORM,
+  type VramPixelFormat,
+} from './arena';
 import { MockSimEngine, parseAndValidateNetlist } from './mockSimEngine';
 import type {
   InputKind,
@@ -9,6 +14,15 @@ import type {
   StepOutcome,
   WorkerErrorCode,
 } from './protocol';
+
+export interface VramRegionMetadata {
+  readonly componentId: ComponentId;
+  readonly width: number;
+  readonly height: number;
+  readonly pixelFormat: VramPixelFormat;
+  readonly strideBytes: number;
+  readonly byteLength: number;
+}
 
 export type BackendCommandResult =
   | { readonly ok: true }
@@ -39,7 +53,21 @@ export interface SimBackend {
   getNodeCount(): number;
   getNetlistGeneration(): number;
   copyNodeStatesTo(dst: Uint8Array): void;
-  copyDirtyVramTo(sabVramSlices: readonly Uint8Array[]): number;
+  getVramDescriptors(): readonly VramRegionMetadata[];
+  copyDirtyVramTo(
+    sabVramSlices: readonly Uint8Array[],
+    onSlotCopied?: (slot: number) => void,
+  ): number;
+  copyAllVramTo(
+    sabVramSlices: readonly Uint8Array[],
+    onSlotCopied?: (slot: number) => void,
+  ): number;
+  copyMemorySlice(componentId: ComponentId, offset: number, out: Uint8Array): BackendCommandResult;
+  writeMemorySlice(
+    componentId: ComponentId,
+    offset: number,
+    data: Uint8Array,
+  ): BackendCommandResult;
   dispose?(): void;
 }
 
@@ -261,7 +289,35 @@ export class WasmSimBackend implements SimBackend {
     }
   }
 
-  copyDirtyVramTo(sabVramSlices: readonly Uint8Array[]): number {
+  getVramDescriptors(): readonly VramRegionMetadata[] {
+    const count = this.engine.vram_region_count();
+    const descriptors: VramRegionMetadata[] = [];
+    for (let slot = 0; slot < count; slot++) {
+      const rawId = this.engine.vram_component_id(slot);
+      if (!Number.isSafeInteger(rawId) || rawId < 1 || rawId > MAX_SAFE_COMPONENT_ID) {
+        continue;
+      }
+      const rawFormat = this.engine.vram_pixel_format(slot);
+      const pixelFormat: VramPixelFormat =
+        rawFormat === VRAM_PIXEL_FORMAT_RGBA8_UNORM
+          ? VRAM_PIXEL_FORMAT_RGBA8_UNORM
+          : VRAM_PIXEL_FORMAT_R8_UNORM;
+      descriptors.push({
+        componentId: asComponentId(rawId),
+        width: this.engine.vram_width(slot),
+        height: this.engine.vram_height(slot),
+        pixelFormat,
+        strideBytes: this.engine.vram_stride_bytes(slot),
+        byteLength: this.engine.vram_slice_len(slot),
+      });
+    }
+    return descriptors;
+  }
+
+  copyDirtyVramTo(
+    sabVramSlices: readonly Uint8Array[],
+    onSlotCopied?: (slot: number) => void,
+  ): number {
     const vramCount = this.engine.vram_region_count();
     const limit = Math.min(vramCount, sabVramSlices.length);
     for (let slot = 0; slot < limit; slot++) {
@@ -273,10 +329,101 @@ export class WasmSimBackend implements SimBackend {
           // Construct view strictly AFTER sync_vram_slice_ptr() so memory.grow() cannot detach it.
           const transientVram = new Uint8Array(this.memory.buffer, vramPtr, len);
           dstSlice.subarray(0, len).set(transientVram);
+          onSlotCopied?.(slot);
         }
       }
     }
     return vramCount;
+  }
+
+  copyAllVramTo(
+    sabVramSlices: readonly Uint8Array[],
+    onSlotCopied?: (slot: number) => void,
+  ): number {
+    const vramCount = this.engine.vram_region_count();
+    const limit = Math.min(vramCount, sabVramSlices.length);
+    for (let slot = 0; slot < limit; slot++) {
+      const dstSlice = sabVramSlices[slot];
+      if (dstSlice !== undefined) {
+        const len = Math.min(this.engine.vram_slice_len(slot), dstSlice.length);
+        if (len > 0) {
+          const vramPtr = this.engine.sync_vram_slice_ptr(slot);
+          // Construct view strictly AFTER sync_vram_slice_ptr() so memory.grow() cannot detach it.
+          const transientVram = new Uint8Array(this.memory.buffer, vramPtr, len);
+          dstSlice.subarray(0, len).set(transientVram);
+          onSlotCopied?.(slot);
+        }
+      }
+    }
+    return vramCount;
+  }
+
+  copyMemorySlice(componentId: ComponentId, offset: number, out: Uint8Array): BackendCommandResult {
+    if (
+      !Number.isSafeInteger(componentId) ||
+      componentId < 1 ||
+      componentId > MAX_SAFE_COMPONENT_ID
+    ) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Invalid memory ComponentId: ${String(componentId)}.`,
+      };
+    }
+    if (!Number.isInteger(offset) || offset < 0 || offset > 65_535) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Memory offset ${String(offset)} out of bounds 0..=65535.`,
+      };
+    }
+    if (!(out instanceof Uint8Array) || out.byteLength === 0 || offset + out.byteLength > 65_536) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: 'Memory read length out of bounds 1..=65536.',
+      };
+    }
+    const errJson = this.engine.copy_memory_slice(BigInt(componentId), offset, out);
+    return errJson === '' ? { ok: true } : parseWasmCommandError(errJson);
+  }
+
+  writeMemorySlice(
+    componentId: ComponentId,
+    offset: number,
+    data: Uint8Array,
+  ): BackendCommandResult {
+    if (
+      !Number.isSafeInteger(componentId) ||
+      componentId < 1 ||
+      componentId > MAX_SAFE_COMPONENT_ID
+    ) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Invalid memory ComponentId: ${String(componentId)}.`,
+      };
+    }
+    if (!Number.isInteger(offset) || offset < 0 || offset > 65_535) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Memory offset ${String(offset)} out of bounds 0..=65535.`,
+      };
+    }
+    if (
+      !(data instanceof Uint8Array) ||
+      data.byteLength === 0 ||
+      offset + data.byteLength > 65_536
+    ) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: 'Memory write payload out of bounds 1..=65536.',
+      };
+    }
+    const errJson = this.engine.write_memory_slice(BigInt(componentId), offset, data);
+    return errJson === '' ? { ok: true } : parseWasmCommandError(errJson);
   }
 
   dispose(): void {
@@ -373,8 +520,56 @@ export class MockSimBackend implements SimBackend {
     this.engine.copyNodeStatesTo(dst);
   }
 
-  copyDirtyVramTo(_sabVramSlices: readonly Uint8Array[]): number {
-    return 0;
+  getVramDescriptors(): readonly VramRegionMetadata[] {
+    return this.engine.getVramDescriptors();
+  }
+
+  copyDirtyVramTo(
+    sabVramSlices: readonly Uint8Array[],
+    onSlotCopied?: (slot: number) => void,
+  ): number {
+    const vramCount = this.engine.getVramRegionCount();
+    const limit = Math.min(vramCount, sabVramSlices.length);
+    for (let slot = 0; slot < limit; slot++) {
+      const dstSlice = sabVramSlices[slot];
+      if (dstSlice !== undefined && this.engine.takeVramDirtyFlag(slot)) {
+        const copied = this.engine.copyVramSliceTo(slot, dstSlice);
+        if (copied > 0) {
+          onSlotCopied?.(slot);
+        }
+      }
+    }
+    return vramCount;
+  }
+
+  copyAllVramTo(
+    sabVramSlices: readonly Uint8Array[],
+    onSlotCopied?: (slot: number) => void,
+  ): number {
+    const vramCount = this.engine.getVramRegionCount();
+    const limit = Math.min(vramCount, sabVramSlices.length);
+    for (let slot = 0; slot < limit; slot++) {
+      const dstSlice = sabVramSlices[slot];
+      if (dstSlice !== undefined) {
+        const copied = this.engine.copyVramSliceTo(slot, dstSlice);
+        if (copied > 0) {
+          onSlotCopied?.(slot);
+        }
+      }
+    }
+    return vramCount;
+  }
+
+  copyMemorySlice(componentId: ComponentId, offset: number, out: Uint8Array): BackendCommandResult {
+    return this.engine.copyMemorySlice(componentId, offset, out);
+  }
+
+  writeMemorySlice(
+    componentId: ComponentId,
+    offset: number,
+    data: Uint8Array,
+  ): BackendCommandResult {
+    return this.engine.writeMemorySlice(componentId, offset, data);
   }
 }
 

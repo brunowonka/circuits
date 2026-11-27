@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { type FlattenedNetlist, asComponentId, asNodeId } from '../../core';
+import { type FlattenedNetlist, asComponentId, asNodeId, encodeBase64 } from '../../core';
 import { MockSimEngine, parseAndValidateNetlist } from '../mockSimEngine';
-import { INPUT_KIND_BUTTON_SET, INPUT_KIND_SWITCH_SET } from '../protocol';
+import { INPUT_KIND_BUTTON_SET, INPUT_KIND_BYTE_SET, INPUT_KIND_SWITCH_SET } from '../protocol';
 
 describe('MockSimEngine validation, truth tables, clocks & hot-reload', () => {
   it('rejects malformed JSON and invalid netlists with exact diagnostic kinds', () => {
@@ -781,5 +781,181 @@ describe('MockSimEngine validation, truth tables, clocks & hot-reload', () => {
     expect(engine.getNodeState(asNodeId(1))).toBe(0); // H=11 toggled at +3
     expect(engine.advanceTicks(4n)).toBe(bigTick + 7n);
     expect(engine.getNodeState(asNodeId(0))).toBe(1); // H=10 toggled at +7
+  });
+
+  it('validates mem_rw_64k params, simulates COMP-022..036, and supports VRAM & memory slice RPCs', () => {
+    const engine = new MockSimEngine();
+
+    // mem_rw_64k invalid params
+    const badMemPayloads = [
+      { params: 'not-obj' },
+      { params: { readOnly: 'yes' } },
+      { params: { initialChunks: 'not-arr' } },
+      { params: { initialChunks: [{ offset: 0, dataB64: '===' }] } },
+      { params: { initialChunks: [{ offset: 65_535, dataB64: 'QUI=' }] } },
+      {
+        params: {
+          initialChunks: [
+            { offset: 10, dataB64: 'QUI=' },
+            { offset: 11, dataB64: 'QUI=' },
+          ],
+        },
+      },
+    ];
+    for (const bad of badMemPayloads) {
+      const res = parseAndValidateNetlist(
+        JSON.stringify({
+          schemaVersion: 1,
+          netlistGeneration: 1,
+          nodeCount: 34,
+          components: [
+            {
+              id: 1,
+              typeId: 'mem_rw_64k',
+              inputs: Array.from({ length: 26 }, (_, i) => ({ bitWidth: 1, nodes: [i] })),
+              outputs: Array.from({ length: 8 }, (_, i) => ({ bitWidth: 1, nodes: [26 + i] })),
+              ...bad,
+            },
+          ],
+        }),
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.diagnostic?.kind).toBe('InvalidParam');
+      }
+    }
+
+    const pin = (n: number) => ({ bitWidth: 1, nodes: [asNodeId(n)] });
+    const pins = (start: number, count: number) =>
+      Array.from({ length: count }, (_, i) => pin(start + i));
+
+    // ALU + RollLatch8 + MemRw64k + AsciiDisplay + DotMatrix16
+    const net: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 95,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_input_8',
+          inputs: [],
+          outputs: pins(0, 8),
+          params: { value: 0x41 }, // 'A'
+        },
+        {
+          id: asComponentId(2),
+          typeId: 'io_input_8',
+          inputs: [],
+          outputs: pins(8, 8),
+          params: { value: 0x05 },
+        },
+        {
+          id: asComponentId(3),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(16)], // clk / load
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(4),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(17)], // rst / rw
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(5),
+          typeId: 'arith_alu_8',
+          inputs: [...pins(0, 8), ...pins(8, 8), pin(16), pin(17), pin(17)],
+          outputs: pins(20, 12),
+          params: {},
+        },
+        {
+          id: asComponentId(6),
+          typeId: 'seq_roll_latch_8',
+          inputs: [...pins(0, 8), pin(16), pin(17), pin(17), pin(17), pin(16), pin(17)],
+          outputs: pins(32, 9),
+          params: {},
+        },
+        {
+          id: asComponentId(7),
+          typeId: 'mem_rw_64k',
+          inputs: [...pins(8, 8), ...pins(60, 8), ...pins(0, 8), pin(17), pin(16)],
+          outputs: pins(41, 8),
+          params: {
+            readOnly: true,
+            initialChunks: [{ offset: 5, dataB64: encodeBase64(new Uint8Array([0x5a, 0x5b])) }],
+          },
+        },
+        {
+          id: asComponentId(8),
+          typeId: 'io_ascii_display',
+          inputs: [...pins(0, 8), pin(16), pin(17)],
+          outputs: [],
+          params: {},
+        },
+        {
+          id: asComponentId(9),
+          typeId: 'io_dot_matrix_16',
+          inputs: [...pins(8, 8), pin(16), pin(16), pin(17)],
+          outputs: [],
+          params: {},
+        },
+      ],
+    };
+
+    expect(engine.loadNetlist(JSON.stringify(net), 'coldReset').ok).toBe(true);
+    expect(engine.getVramRegionCount()).toBe(2);
+    expect(engine.getVramDescriptors().map((d) => [d.componentId, d.width, d.height])).toEqual([
+      [asComponentId(8), 25, 1],
+      [asComponentId(9), 16, 16],
+    ]);
+    expect(engine.takeVramDirtyFlag(0)).toBe(true);
+    expect(engine.takeVramDirtyFlag(1)).toBe(true);
+    expect(engine.takeVramDirtyFlag(0)).toBe(false);
+
+    // Tick 1: ALU computes 0x41 + 0x05 = 0x46
+    engine.stepSingleTick();
+    let aluOut = 0;
+    for (let i = 0; i < 8; i++) {
+      aluOut |= engine.getNodeState(asNodeId(20 + i)) << i;
+    }
+    expect(aluOut).toBe(0x46);
+
+    // Rising edge on clk=16: ASCII pushes 'A', DM sets pixel 5 = 0xFF, Mem reads addr 5 = 0x5A
+    engine.applyInputPoke(asComponentId(3), INPUT_KIND_SWITCH_SET, 1);
+    engine.stepSingleTick();
+
+    expect(engine.takeVramDirtyFlag(0)).toBe(true);
+    expect(engine.takeVramDirtyFlag(1)).toBe(true);
+    const asciiBuf = new Uint8Array(25);
+    expect(engine.copyVramSliceTo(0, asciiBuf)).toBe(25);
+    expect(asciiBuf[24]).toBe(0x41);
+    const dmBuf = new Uint8Array(256);
+    expect(engine.copyVramSliceTo(1, dmBuf)).toBe(256);
+    expect(dmBuf[5]).toBe(0xff);
+
+    let memDout = 0;
+    for (let i = 0; i < 8; i++) {
+      memDout |= engine.getNodeState(asNodeId(41 + i)) << i;
+    }
+    expect(memDout).toBe(0x5a);
+
+    // writeMemorySlice works even when readOnly: true without advancing currentTick
+    const tickBefore = engine.getCurrentTick();
+    expect(engine.writeMemorySlice(asComponentId(7), 6, new Uint8Array([0x99]))).toEqual({
+      ok: true,
+    });
+    const memOut = new Uint8Array(2);
+    expect(engine.copyMemorySlice(asComponentId(7), 5, memOut)).toEqual({ ok: true });
+    expect([...memOut]).toEqual([0x5a, 0x99]);
+    expect(engine.getCurrentTick()).toBe(tickBefore);
+    expect(engine.takeVramDirtyFlag(0)).toBe(false);
+
+    // Invalid memory RPC args
+    expect(engine.copyMemorySlice(asComponentId(8), 0, memOut).ok).toBe(false);
+    expect(engine.writeMemorySlice(asComponentId(7), 65_535, new Uint8Array([1, 2])).ok).toBe(
+      false,
+    );
   });
 });

@@ -1,0 +1,328 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 960" width="1280" height="960" role="img" aria-labelledby="title desc">
+  <title id="title">11 — Memory Detail View Modal (64 KiB Hybrid Hex/ASCII 32-Bit Editor) Low-Fi Wireframe</title>
+  <desc id="desc">Low-fidelity wireframe for Modal D (MemoryDetailModal.svelte): virtualized 16,384-word (4x 32-bit words per row = 4,096 rows) hybrid Hex and ASCII editor for mem_rw_64k, supporting Byte-Order BE/LE grouping, inline Hex and ASCII editing, Jump-to-Address, Save edits to Initial Image toggle, ROM read-only unlock state, Clear/Restore actions, and modalFocus.ts keyboard trapping.</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F1F3F5; }
+      .modal { fill: #FFFFFF; stroke: #495057; stroke-width: 1.75; }
+      .card { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .panel-subtle { fill: #F8F9FA; stroke: #CED4DA; stroke-width: 1; }
+      .ctrl { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-white { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-primary { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.5; }
+      .ctrl-danger { fill: #FEE2E2; stroke: #DC2626; stroke-width: 1.5; }
+      .ctrl-warn { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.5; }
+      .row-alt { fill: #F8F9FA; }
+      .row-live { fill: #EFF6FF; stroke: #93C5FD; stroke-width: 1; }
+      .cell-dirty { fill: #FEF3C7; stroke: #D97706; stroke-width: 1; }
+      .cell-editing { fill: #FFFFFF; stroke: #2563EB; stroke-width: 2; }
+      .divider { stroke: #DEE2E6; stroke-width: 1; }
+      .txt-title { font: 700 15px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #495057; letter-spacing: 0.04em; }
+      .txt-body { font: 500 12px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-sm { font: 500 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-sm { font: 500 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-accent { font: 600 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .txt-warn { font: 700 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #92400E; }
+      .txt-danger { font: 700 11px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #B91C1C; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="960" class="bg-canvas" />
+
+  <!-- ======================================================================= -->
+  <!-- MODAL D: MEMORY DETAIL VIEW (x=24, y=20, w=1232, h=584)                 -->
+  <!-- ======================================================================= -->
+  <g transform="translate(24, 20)">
+    <rect x="0" y="0" width="1232" height="584" rx="8" class="modal" />
+
+    <!-- Header -->
+    <text x="20" y="30" class="txt-title">Memory Inspector &amp; Editor — mem_rw_64k (#14 • MAIN_RAM)</text>
+    <text x="20" y="48" class="txt-muted">Modal D (Extends 001 §1.7) | 65,536 bytes (16,384 x 32-bit words) | Range 0x0000–0xFFFC</text>
+    <g transform="translate(490, 24)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">1</text>
+    </g>
+
+    <!-- Mode Pill + Endianness Toggle + Close -->
+    <rect x="760" y="16" width="104" height="28" rx="4" class="ctrl-primary" />
+    <text x="812" y="34" text-anchor="middle" class="txt-accent">RAM (R/W)</text>
+
+    <rect x="876" y="16" width="276" height="28" rx="4" class="panel-subtle" />
+    <rect x="879" y="19" width="154" height="22" rx="3" class="ctrl-primary" />
+    <text x="956" y="34" text-anchor="middle" class="txt-accent">Byte-Order (BE)</text>
+    <text x="1092" y="34" text-anchor="middle" class="txt-sm">Little-Endian (LE)</text>
+    <g transform="translate(1162, 16)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">2</text>
+    </g>
+
+    <rect x="1182" y="16" width="32" height="28" rx="4" class="ctrl" />
+    <text x="1198" y="34" text-anchor="middle" class="txt-body">✕</text>
+    <line x1="0" y1="62" x2="1232" y2="62" class="divider" />
+
+    <!-- Toolbar Row -->
+    <g transform="translate(20, 74)">
+      <rect x="0" y="0" width="1192" height="44" rx="5" class="panel-subtle" />
+
+      <!-- Jump to Address -->
+      <text x="14" y="26" class="txt-sm">Jump:</text>
+      <rect x="56" y="7" width="98" height="30" rx="4" class="ctrl-white" />
+      <text x="66" y="26" class="txt-mono">0x0010</text>
+      <rect x="160" y="7" width="44" height="30" rx="4" class="ctrl" />
+      <text x="182" y="26" text-anchor="middle" class="txt-sm">Go</text>
+      <g transform="translate(212, 8)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">3</text>
+      </g>
+
+      <!-- Live Telemetry + Refresh Live -->
+      <rect x="242" y="7" width="368" height="30" rx="4" class="ctrl-white" />
+      <text x="254" y="26" class="txt-mono-sm">Tick: 324 | Live ADDR: 0x0010 | Sim: Paused</text>
+      <rect x="618" y="7" width="114" height="30" rx="4" class="ctrl" />
+      <text x="675" y="26" text-anchor="middle" class="txt-sm">↻ Refresh Live</text>
+      <g transform="translate(740, 8)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">4</text>
+      </g>
+
+      <!-- Save edits to Initial Image toggle -->
+      <rect x="780" y="13" width="16" height="16" rx="3" class="ctrl-primary" />
+      <text x="788" y="25" text-anchor="middle" class="txt-accent">✓</text>
+      <text x="804" y="26" class="txt-sm">Save edits to Initial Image (persists on Reset/Save)</text>
+      <g transform="translate(1152, 8)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">5</text>
+      </g>
+    </g>
+
+    <!-- Virtualized 32-Bit Hybrid Hex / ASCII Table -->
+    <g transform="translate(20, 130)">
+      <rect x="0" y="0" width="1192" height="384" rx="5" class="ctrl-white" />
+
+      <!-- Sticky Column Headers -->
+      <rect x="0" y="0" width="1192" height="32" rx="4" class="panel-subtle" />
+      <text x="16" y="21" class="txt-h2">BASE ADDR</text>
+      <text x="130" y="21" class="txt-h2">WORD +0 (B0..3)</text>
+      <text x="310" y="21" class="txt-h2">WORD +4 (B4..7)</text>
+      <text x="490" y="21" class="txt-h2">WORD +8 (B8..B)</text>
+      <text x="670" y="21" class="txt-h2">WORD +C (BC..F)</text>
+      <text x="870" y="21" class="txt-h2">ASCII (16 BYTES)</text>
+      <g transform="translate(1152, 16)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">6</text>
+      </g>
+      <line x1="0" y1="32" x2="1192" y2="32" class="divider" />
+
+      <!-- Virtual Scrollbar Track -->
+      <rect x="1174" y="34" width="14" height="348" rx="4" class="panel-subtle" />
+      <rect x="1176" y="42" width="10" height="36" rx="3" fill="#ADB5BD" />
+
+      <!-- Row 0: 0x0000 ("Hello World     ") -->
+      <g transform="translate(0, 34)">
+        <rect x="2" y="0" width="1168" height="36" fill="#FFFFFF" />
+        <text x="16" y="23" class="txt-mono">0x0000</text>
+        <rect x="124" y="5" width="140" height="26" rx="3" class="cell-dirty" />
+        <text x="134" y="22" class="txt-mono">48 65 6C 6C</text>
+        <rect x="304" y="5" width="140" height="26" rx="3" class="cell-dirty" />
+        <text x="314" y="22" class="txt-mono">6F 20 57 6F</text>
+        <rect x="484" y="5" width="140" height="26" rx="3" class="cell-dirty" />
+        <text x="494" y="22" class="txt-mono">72 6C 64 20</text>
+        <rect x="664" y="5" width="140" height="26" rx="3" class="cell-dirty" />
+        <text x="674" y="22" class="txt-mono">20 20 20 20</text>
+        <line x1="846" y1="4" x2="846" y2="32" class="divider" />
+        <rect x="866" y="5" width="248" height="26" rx="3" class="cell-dirty" />
+        <text x="876" y="22" class="txt-mono">Hello World     </text>
+      </g>
+
+      <!-- Row 1: 0x0010 (Live ADDR highlight + Active Inline Hex Word Edit!) -->
+      <g transform="translate(0, 70)">
+        <rect x="2" y="0" width="1168" height="36" class="row-live" />
+        <text x="16" y="23" class="txt-accent">▶ 0x0010</text>
+        <rect x="124" y="4" width="140" height="28" rx="3" class="cell-editing" />
+        <text x="134" y="22" class="txt-mono">FF000000|</text>
+        <text x="314" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="494" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="674" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <line x1="846" y1="4" x2="846" y2="32" class="divider" />
+        <rect x="866" y="5" width="16" height="26" rx="2" class="cell-dirty" />
+        <text x="876" y="22" class="txt-mono">. . . . . . . . . . . . . . . .</text>
+        <g transform="translate(274, 18)">
+          <circle cx="0" cy="0" r="10" class="callout-circle" />
+          <text x="0" y="0" class="callout-num">7</text>
+        </g>
+      </g>
+
+      <!-- Row 2..8: Virtualized zero rows -->
+      <g transform="translate(0, 106)">
+        <rect x="2" y="0" width="1168" height="34" fill="#FFFFFF" />
+        <text x="16" y="22" class="txt-mono-sm">0x0020</text>
+        <text x="134" y="22" class="txt-mono-sm">00 00 00 00</text><text x="314" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="494" y="22" class="txt-mono-sm">00 00 00 00</text><text x="674" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <line x1="846" y1="4" x2="846" y2="30" class="divider" />
+        <text x="876" y="22" class="txt-mono-sm">. . . . . . . . . . . . . . . .</text>
+      </g>
+      <g transform="translate(0, 140)">
+        <rect x="2" y="0" width="1168" height="34" class="row-alt" />
+        <text x="16" y="22" class="txt-mono-sm">0x0030</text>
+        <text x="134" y="22" class="txt-mono-sm">00 00 00 00</text><text x="314" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="494" y="22" class="txt-mono-sm">00 00 00 00</text><text x="674" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <line x1="846" y1="4" x2="846" y2="30" class="divider" />
+        <text x="876" y="22" class="txt-mono-sm">. . . . . . . . . . . . . . . .</text>
+      </g>
+      <g transform="translate(0, 174)">
+        <rect x="2" y="0" width="1168" height="34" fill="#FFFFFF" />
+        <text x="16" y="22" class="txt-mono-sm">0x0040</text>
+        <text x="134" y="22" class="txt-mono-sm">00 00 00 00</text><text x="314" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="494" y="22" class="txt-mono-sm">00 00 00 00</text><text x="674" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <line x1="846" y1="4" x2="846" y2="30" class="divider" />
+        <text x="876" y="22" class="txt-mono-sm">. . . . . . . . . . . . . . . .</text>
+      </g>
+      <g transform="translate(0, 208)">
+        <rect x="2" y="0" width="1168" height="34" class="row-alt" />
+        <text x="16" y="22" class="txt-mono-sm">0x0050</text>
+        <text x="134" y="22" class="txt-mono-sm">00 00 00 00</text><text x="314" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="494" y="22" class="txt-mono-sm">00 00 00 00</text><text x="674" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <line x1="846" y1="4" x2="846" y2="30" class="divider" />
+        <text x="876" y="22" class="txt-mono-sm">. . . . . . . . . . . . . . . .</text>
+      </g>
+      <g transform="translate(0, 242)">
+        <rect x="2" y="0" width="1168" height="34" fill="#FFFFFF" />
+        <text x="16" y="22" class="txt-mono-sm">0x0060</text>
+        <text x="134" y="22" class="txt-mono-sm">00 00 00 00</text><text x="314" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="494" y="22" class="txt-mono-sm">00 00 00 00</text><text x="674" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <line x1="846" y1="4" x2="846" y2="30" class="divider" />
+        <text x="876" y="22" class="txt-mono-sm">. . . . . . . . . . . . . . . .</text>
+      </g>
+      <g transform="translate(0, 276)">
+        <rect x="2" y="0" width="1168" height="34" class="row-alt" />
+        <text x="16" y="22" class="txt-mono-sm">0x0070</text>
+        <text x="134" y="22" class="txt-mono-sm">00 00 00 00</text><text x="314" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="494" y="22" class="txt-mono-sm">00 00 00 00</text><text x="674" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <line x1="846" y1="4" x2="846" y2="30" class="divider" />
+        <text x="876" y="22" class="txt-mono-sm">. . . . . . . . . . . . . . . .</text>
+      </g>
+      <g transform="translate(0, 310)">
+        <rect x="2" y="0" width="1168" height="34" fill="#FFFFFF" />
+        <text x="16" y="22" class="txt-mono-sm">0x0080</text>
+        <text x="134" y="22" class="txt-mono-sm">00 00 00 00</text><text x="314" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <text x="494" y="22" class="txt-mono-sm">00 00 00 00</text><text x="674" y="22" class="txt-mono-sm">00 00 00 00</text>
+        <line x1="846" y1="4" x2="846" y2="30" class="divider" />
+        <text x="876" y="22" class="txt-mono-sm">. . . . . . . . . . . . . . . .</text>
+      </g>
+      <rect x="2" y="346" width="1168" height="34" class="panel-subtle" />
+      <text x="580" y="367" text-anchor="middle" class="txt-muted">... Virtualized rows 0x0090 – 0xFFF0 (4,096 rows total; only ~18 DOM rows mounted) ...</text>
+    </g>
+
+    <!-- Footer Bar -->
+    <g transform="translate(20, 526)">
+      <text x="0" y="24" class="txt-muted">Showing 16,384 x 32-bit words (4,096 rows) • Modified: 17 B • Amber = non-zero/edited • Esc cancels cell edit first</text>
+      <rect x="816" y="4" width="124" height="34" rx="5" class="ctrl-danger" />
+      <text x="878" y="25" text-anchor="middle" class="txt-danger">Clear Memory...</text>
+      <rect x="948" y="4" width="144" height="34" rx="5" class="ctrl" />
+      <text x="1020" y="25" text-anchor="middle" class="txt-body">Restore Initial</text>
+      <rect x="1100" y="4" width="92" height="34" rx="5" class="ctrl-primary" />
+      <text x="1146" y="25" text-anchor="middle" class="txt-accent">Close</text>
+      <g transform="translate(1188, 6)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">8</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- SECONDARY STATES & CONTRACT PANELS (y=624, h=316)                       -->
+  <!-- ======================================================================= -->
+
+  <!-- PANEL B1: Read-Only (ROM) State Behavior -->
+  <g transform="translate(24, 624)">
+    <rect x="0" y="0" width="400" height="316" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">STATE: READ-ONLY (ROM) MODE &amp; UNLOCK GATE</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">9</text>
+    </g>
+    <line x1="16" y1="38" x2="384" y2="38" class="divider" />
+
+    <rect x="16" y="50" width="110" height="24" rx="4" class="ctrl-warn" />
+    <text x="71" y="66" text-anchor="middle" class="txt-warn">ROM (Read-Only)</text>
+    <text x="136" y="66" class="txt-muted">rw=1 writes ignored in sim</text>
+
+    <rect x="16" y="84" width="368" height="72" rx="5" class="ctrl-warn" />
+    <text x="28" y="104" class="txt-warn">ROM Protection Active — Cells Locked</text>
+    <text x="28" y="122" class="txt-muted">Prevents accidental edits to ROM images.</text>
+    <rect x="28" y="129" width="154" height="22" rx="4" class="ctrl-white" />
+    <text x="105" y="144" text-anchor="middle" class="txt-sm">Unlock ROM Editing</text>
+
+    <rect x="16" y="168" width="368" height="132" rx="5" class="panel-subtle" />
+    <text x="28" y="188" class="txt-mono-sm">ROM Editing Rules:</text>
+    <text x="28" y="208" class="txt-muted">• Locked: inline Hex/ASCII edits, Clear, Restore disabled</text>
+    <text x="28" y="226" class="txt-muted">• Unlocked: allows editing ROM data via WriteMemory RPC</text>
+    <text x="28" y="244" class="txt-muted">• Save edits to Initial Image persists ROM into JSON</text>
+    <text x="28" y="262" class="txt-muted">• Custom IC Peek (activePeekIc != null): strictly</text>
+    <text x="28" y="278" class="txt-muted">  read-only with Unlock control hidden</text>
+  </g>
+
+  <!-- PANEL B2: ASCII Editing, Validation & Clear Confirm -->
+  <g transform="translate(440, 624)">
+    <rect x="0" y="0" width="400" height="316" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">STATE: ASCII BYTE EDIT, VALIDATION &amp; CLEAR</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">10</text>
+    </g>
+    <line x1="16" y1="38" x2="384" y2="38" class="divider" />
+
+    <!-- ASCII slot edit -->
+    <rect x="16" y="50" width="368" height="90" rx="5" class="panel-subtle" />
+    <text x="28" y="70" class="txt-mono-sm">ASCII Direct Byte Typing (Row 0x0000)</text>
+    <text x="28" y="92" class="txt-mono">H e l l [o] _ W o r l d . . . . .</text>
+    <rect x="76" y="76" width="18" height="22" rx="2" class="cell-editing" />
+    <text x="85" y="91" text-anchor="middle" class="txt-accent">o</text>
+    <text x="28" y="114" class="txt-muted">• Click any slot: printable 0x20..0x7E sets byte &amp; advances +1</text>
+    <text x="28" y="130" class="txt-muted">• Hex cell updates live; non-printable renders '.'</text>
+
+    <!-- Validation Error -->
+    <rect x="16" y="150" width="368" height="58" rx="5" class="ctrl-danger" />
+    <text x="28" y="170" class="txt-danger">! Invalid Address or Hex Word (role="alert")</text>
+    <text x="28" y="190" class="txt-muted">Jump requires 0x0000..0xFFFF; Word requires 1..8 hex chars</text>
+
+    <!-- 2-Step Clear Confirmation -->
+    <rect x="16" y="218" width="368" height="82" rx="5" class="ctrl-warn" />
+    <text x="28" y="238" class="txt-warn">Clear all 65,536 bytes to 0x00?</text>
+    <rect x="28" y="250" width="132" height="28" rx="4" class="ctrl-danger" />
+    <text x="94" y="268" text-anchor="middle" class="txt-danger">Confirm Clear All</text>
+    <rect x="168" y="250" width="84" height="28" rx="4" class="ctrl-white" />
+    <text x="210" y="268" text-anchor="middle" class="txt-sm">Cancel</text>
+  </g>
+
+  <!-- PANEL B3: Worker RPC & Focus Trapping Contract -->
+  <g transform="translate(856, 624)">
+    <rect x="0" y="0" width="400" height="316" rx="6" class="card" />
+    <text x="16" y="26" class="txt-h2">WORKER RPC &amp; FOCUS TRAP (modalFocus.ts)</text>
+    <g transform="translate(378, 22)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">11</text>
+    </g>
+    <line x1="16" y1="38" x2="384" y2="38" class="divider" />
+
+    <rect x="16" y="50" width="368" height="122" rx="5" class="panel-subtle" />
+    <text x="28" y="70" class="txt-mono-sm">On-Demand Worker RPCs (IPC_PROTOCOL.md §4.1)</text>
+    <text x="28" y="90" class="txt-muted">1. Modal Open / Refresh -&gt; ReadMemory(0, 65536)</text>
+    <text x="28" y="108" class="txt-muted">   &lt;- MemoryData (64 KiB Uint8Array, zero frame churn)</text>
+    <text x="28" y="126" class="txt-muted">2. Commit Edit -&gt; WriteMemory(compId, offset, bytes)</text>
+    <text x="28" y="144" class="txt-muted">3. If "Save edits to Initial Image" checked:</text>
+    <text x="28" y="160" class="txt-muted">   also commits UpdateComponentPropsCommand(initialChunks)</text>
+
+    <rect x="16" y="182" width="368" height="118" rx="5" class="panel-subtle" />
+    <text x="28" y="202" class="txt-mono-sm">Keyboard &amp; Focus Contract (modalFocus.ts)</text>
+    <text x="28" y="222" class="txt-muted">• setupModalFocus focuses Jump input on open</text>
+    <text x="28" y="240" class="txt-muted">• trapModalTabKey wraps Tab/Shift+Tab inside dialog</text>
+    <text x="28" y="258" class="txt-muted">• Esc priority: 1) Cancel active cell edit</text>
+    <text x="28" y="274" class="txt-muted">  2) Dismiss Clear confirm -&gt; 3) Close modal &amp; restore focus</text>
+  </g>
+</svg>

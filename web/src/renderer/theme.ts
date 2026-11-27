@@ -39,6 +39,10 @@ export const RENDERER_METRICS = {
   scopePipSizePx: 6,
   selectionCornerSizePx: 6,
   hitTolerancePx: 6,
+  dotMatrixCellPx: 14,
+  dotMatrixViewportPx: 224,
+  muxTrapezoidInsetPx: 8,
+  muxTrapezoidVerticalMarginPx: 6,
 } as const;
 
 /** Dark Hardware CAD 24-bit RGB hex tokens synchronized 1:1 with `web/src/ui/styles/tokens.css`. */
@@ -102,6 +106,21 @@ export const RENDERER_COLORS = {
   oledWellFill: 0x0d1117,
   badgeBg: 0x1c2128,
   scopePipOff: 0x484f58,
+  // Phase 8 expanded library (`COMP-022`..`COMP-036`)
+  aluPillFill: 0x1e3a5f,
+  aluPillBorder: 0x3b82f6,
+  aluPillText: 0x93c5fd,
+  memRamBadgeFill: 0x2563eb,
+  memRamBadgeStroke: 0x3b82f6,
+  memRamBadgeText: 0x93c5fd,
+  memRomBadgeFill: 0xd97706,
+  memRomBadgeStroke: 0xf59e0b,
+  memRomBadgeText: 0xfcd34d,
+  asciiWellBorder: 0x484f58,
+  asciiTextLit: 0x93c5fd,
+  dotMatrixBezelFill: 0x1c2128,
+  dotMatrixUnlitCell: 0x0d1117,
+  dotMatrixGridOverlay: 0x30363d,
   // Visual organizational annotations (`REQ-EDIT-009`, `08-visual-annotations.md`)
   annoBoxFill: 0x161b22,
   annoBoxStroke: 0x6e7681,
@@ -142,6 +161,9 @@ export const RENDERER_ALPHAS = {
   annoBoxFill: 0.25,
   annoLabelPlaceholder: 0.65,
   annoResizePreviewFill: 0.08,
+  memBadgeFill: 0.22,
+  aluPillFill: 0.28,
+  dotMatrixGridOverlay: 0.45,
 } as const;
 
 /** Stroke, dash, and screen-space clamping constants (`05-renderer-theme-and-canvas-spec.md`). */
@@ -208,6 +230,8 @@ export const RENDERER_TYPOGRAPHY = {
   byteReadoutWeight: '700',
   badgeMicroSizePx: 8,
   badgeMicroWeight: '700',
+  asciiDisplaySizePx: 13,
+  asciiDisplayWeight: '600',
   labelMarginDefaultPx: 8,
   labelMarginSelectedPx: 12,
   labelMarginLedPx: 14,

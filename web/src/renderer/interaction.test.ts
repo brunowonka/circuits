@@ -1179,4 +1179,886 @@ describe('interaction.ts', () => {
       },
     ]);
   });
+
+  it('emits open-memory-detail on double-click of mem_rw_64k body in Select mode and gates readOnly, tool modes, pins, and drags', () => {
+    const ram = makeComp(1, 'mem_rw_64k', 0, 0); // 7x30u -> 168x720px; body center ~(96, 120)
+    const rom: PlacedComponent = {
+      ...makeComp(2, 'mem_rw_64k', 12, 0),
+      params: { readOnly: true },
+    };
+    const alu = makeComp(3, 'arith_alu_8', 24, 0);
+    const schematic: SchematicDocument = { components: [ram, rom, alu], wires: [] };
+
+    const ctrl = createCanvasInteractionController(makeCtx({ schematic }));
+
+    // 1. Single-click selects RAM without opening modal
+    expect(
+      ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 1 }),
+    ).toEqual([{ type: 'select', componentIds: [ram.id], wireIds: [] }]);
+    expect(
+      ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 1 }),
+    ).toEqual([]);
+
+    // 2. Second click with detail: 2 emits open-memory-detail
+    const selectReadyCtrl = createCanvasInteractionController(
+      makeCtx({ schematic, selectedComponentIds: [ram.id] }),
+    );
+    expect(
+      selectReadyCtrl.handlePointerDown({
+        pointerId: 1,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      selectReadyCtrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+
+    // 3. handleDoubleClick opens ROM (params.readOnly === true must NOT block modal)
+    const romWorldX = 12 * UNIT_PX + 96;
+    const romWorldY = 120;
+    expect(
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: romWorldX,
+        screenY: romWorldY,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: rom.id }]);
+
+    // 4. Drag past threshold suppresses open-memory-detail even if detail >= 2
+    selectReadyCtrl.handlePointerDown({
+      pointerId: 2,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 2,
+    });
+    selectReadyCtrl.handlePointerMove({
+      pointerId: 2,
+      button: 0,
+      screenX: 120,
+      screenY: 120,
+    });
+    expect(
+      selectReadyCtrl.handlePointerUp({
+        pointerId: 2,
+        button: 0,
+        screenX: 120,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'move-components-rubberband', componentIds: [ram.id], dx: 1, dy: 0 }]);
+
+    // 5. Suppressed when outside === true, clicking a pin, modifier keys, non-memory part, readOnly (Peek), wire, pan, or armed placement
+    expect(
+      selectReadyCtrl.handlePointerUp(
+        { pointerId: 3, button: 0, screenX: 96, screenY: 120, detail: 2 },
+        true,
+      ),
+    ).toEqual([]);
+    // Pin a0 at (0, 24)
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 0, screenY: 24, detail: 2 }),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        shiftKey: true,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    // ALU at x=24 -> 576 + 80 = 656
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 656, screenY: 120, detail: 2 }),
+    ).toEqual([]);
+
+    for (const blockedCtx of [
+      makeCtx({ schematic, readOnly: true }),
+      makeCtx({ schematic, toolMode: 'wire' }),
+      makeCtx({ schematic, toolMode: 'pan' }),
+      makeCtx({ schematic, armedComponentTypeId: 'gate_not' }),
+    ]) {
+      const blocked = createCanvasInteractionController(blockedCtx);
+      expect(
+        blocked.handleDoubleClick({
+          pointerId: 0,
+          button: 0,
+          screenX: 96,
+          screenY: 120,
+          detail: 2,
+        }),
+      ).toEqual([]);
+    }
+  });
+
+  it('suppresses handleDoubleClick after a >4px drag, outside release, additive deselect, or cancelled gesture (DEFECT-M4-01), then allows subsequent clean double-click', () => {
+    const ram = makeComp(1, 'mem_rw_64k', 0, 0);
+    const box: PlacedComponent = {
+      id: asComponentId(2),
+      typeId: 'anno_box',
+      x: asGridX(10),
+      y: asGridY(0),
+      rotation: 0,
+      label: 'Box',
+      params: { width: 4, height: 4, lineStyle: 'dashed' },
+    };
+    const schematic: SchematicDocument = { components: [ram, box], wires: [] };
+
+    // 1. Exact DEFECT-M4-01 sequence: click -> quick press + 6px drag -> pointerup(detail: 2) -> handleDoubleClick(detail: 2)
+    const ctrl = createCanvasInteractionController(makeCtx({ schematic }));
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 1 });
+    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 1 });
+    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 2 });
+    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 102, screenY: 120 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 102, screenY: 120, detail: 2 }),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 102, screenY: 120, detail: 2 }),
+    ).toEqual([]);
+
+    // Subsequent clean native double-click opens once
+    ctrl.handlePointerDown({ pointerId: 2, button: 0, screenX: 102, screenY: 120, detail: 0 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 2, button: 0, screenX: 102, screenY: 120, detail: 0 }),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 102, screenY: 120, detail: 2 }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+
+    // 2. Outside pointerup suppresses subsequent handleDoubleClick
+    ctrl.handlePointerDown({ pointerId: 3, button: 0, screenX: 96, screenY: 120, detail: 2 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 3, button: 0, screenX: 96, screenY: 120, detail: 2 }, true),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+    ).toEqual([]);
+
+    // 3. Additive deselect (Shift-click on selected RAM) suppresses subsequent handleDoubleClick even without shiftKey on dblclick
+    const selectedCtrl = createCanvasInteractionController(
+      makeCtx({ schematic, selectedComponentIds: [ram.id] }),
+    );
+    selectedCtrl.handlePointerDown({
+      pointerId: 4,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      shiftKey: true,
+      detail: 2,
+    });
+    expect(
+      selectedCtrl.handlePointerUp({
+        pointerId: 4,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        shiftKey: true,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'select', componentIds: [], wireIds: [] }]);
+    expect(
+      selectedCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // 4. pointercancel and window blur suppress subsequent handleDoubleClick
+    ctrl.handlePointerDown({ pointerId: 5, button: 0, screenX: 96, screenY: 120, detail: 2 });
+    ctrl.handlePointerCancel({ pointerId: 5, button: 0, screenX: 96, screenY: 120 });
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+    ).toEqual([]);
+
+    ctrl.handlePointerDown({ pointerId: 6, button: 0, screenX: 96, screenY: 120, detail: 2 });
+    ctrl.handleWindowBlur();
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+    ).toEqual([]);
+
+    // 5. Marquee, pan, and resize completions suppress subsequent handleDoubleClick
+    ctrl.handlePointerDown({ pointerId: 7, button: 0, screenX: 500, screenY: 500, detail: 2 });
+    ctrl.handlePointerUp({ pointerId: 7, button: 0, screenX: 500, screenY: 500, detail: 2 });
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+    ).toEqual([]);
+
+    ctrl.handlePointerDown({ pointerId: 8, button: 1, screenX: 96, screenY: 120 });
+    ctrl.handlePointerUp({ pointerId: 8, button: 1, screenX: 96, screenY: 120 });
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+    ).toEqual([]);
+
+    const resizeCtrl = createCanvasInteractionController(
+      makeCtx({ schematic, selectedComponentIds: [box.id] }),
+    );
+    // SE handle of box at x=10..14, y=0..4 -> (14*24+6, 4*24+6) = (342, 102)
+    resizeCtrl.handlePointerDown({ pointerId: 9, button: 0, screenX: 342, screenY: 102 });
+    resizeCtrl.handlePointerUp({ pointerId: 9, button: 0, screenX: 342, screenY: 102 });
+    expect(
+      resizeCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // 6. Clean double-click right after recovery still works
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+  });
+
+  it('suppresses open-memory-detail on wire/armed/button swallowed pointerup (DEFECT-M4-02) and simultaneous pan + left-release (DEFECT-M4-03), then recovers', () => {
+    const ram = makeComp(1, 'mem_rw_64k', 2, 2); // world [48..216, 48..768]
+    const wire = makeWire('w1', 2, 0, 2, 2); // vertical (48, 0)..(48, 48)
+    const btn = makeComp(2, 'io_button', 2, 0); // [48..96, 0..48], actuator center (70, 24)
+
+    // 1. DEFECT-M4-02: Wire-adjacent swallowedPointerId -> +4px onto mem_rw_64k body -> dblclick
+    const wireCtrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [ram], wires: [wire] } }),
+    );
+    expect(
+      wireCtrl.handlePointerDown({
+        pointerId: 60,
+        button: 0,
+        screenX: 52,
+        screenY: 45,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'select', componentIds: [], wireIds: [wire.id] }]);
+    wireCtrl.handlePointerMove({ pointerId: 60, button: 0, screenX: 52, screenY: 49 });
+    expect(
+      wireCtrl.handlePointerUp({
+        pointerId: 60,
+        button: 0,
+        screenX: 52,
+        screenY: 49,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      wireCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 52,
+        screenY: 49,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Recovery (native & synthetic)
+    wireCtrl.handlePointerDown({ pointerId: 61, button: 0, screenX: 96, screenY: 120, detail: 0 });
+    expect(
+      wireCtrl.handlePointerUp({ pointerId: 61, button: 0, screenX: 96, screenY: 120, detail: 0 }),
+    ).toEqual([]);
+    expect(
+      wireCtrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+    wireCtrl.handlePointerDown({ pointerId: 62, button: 0, screenX: 96, screenY: 120, detail: 2 });
+    expect(
+      wireCtrl.handlePointerUp({ pointerId: 62, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+
+    // 2. DEFECT-M4-02: Armed-placement disarm-on-place swallowedPointerId -> pointerup -> dblclick
+    const armedCtrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [], wires: [] }, armedComponentTypeId: 'mem_rw_64k' }),
+    );
+    armedCtrl.handlePointerMove({ pointerId: 63, button: 0, screenX: 132, screenY: 408 });
+    expect(
+      armedCtrl.handlePointerDown({
+        pointerId: 63,
+        button: 0,
+        screenX: 132,
+        screenY: 408,
+        detail: 2,
+      }),
+    ).toEqual([
+      {
+        type: 'place-component',
+        typeId: 'mem_rw_64k',
+        x: asGridX(2),
+        y: asGridY(2),
+        rotation: 0,
+      },
+    ]);
+    armedCtrl.updateContext(
+      makeCtx({ schematic: { components: [ram], wires: [] }, armedComponentTypeId: null }),
+    );
+    expect(
+      armedCtrl.handlePointerUp({
+        pointerId: 63,
+        button: 0,
+        screenX: 132,
+        screenY: 408,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      armedCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 132,
+        screenY: 408,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Recovery (native & synthetic)
+    armedCtrl.handlePointerDown({
+      pointerId: 64,
+      button: 0,
+      screenX: 132,
+      screenY: 408,
+      detail: 0,
+    });
+    expect(
+      armedCtrl.handlePointerUp({
+        pointerId: 64,
+        button: 0,
+        screenX: 132,
+        screenY: 408,
+        detail: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      armedCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 132,
+        screenY: 408,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+
+    // 3. DEFECT-M4-02: pressingButton adjacent to mem_rw_64k -> pointerup on body -> dblclick
+    const btnCtrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [ram, btn], wires: [] } }),
+    );
+    expect(
+      btnCtrl.handlePointerDown({
+        pointerId: 65,
+        button: 0,
+        screenX: 70,
+        screenY: 36,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'press-button', componentId: btn.id }]);
+    btnCtrl.handlePointerMove({ pointerId: 65, button: 0, screenX: 70, screenY: 52 });
+    expect(
+      btnCtrl.handlePointerUp({
+        pointerId: 65,
+        button: 0,
+        screenX: 70,
+        screenY: 52,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'release-button', componentId: btn.id }]);
+    expect(
+      btnCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 70,
+        screenY: 52,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Recovery (synthetic)
+    btnCtrl.handlePointerDown({ pointerId: 66, button: 0, screenX: 70, screenY: 52, detail: 2 });
+    expect(
+      btnCtrl.handlePointerUp({ pointerId: 66, button: 0, screenX: 70, screenY: 52, detail: 2 }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+
+    // 4. DEFECT-M4-03: Simultaneous middle-mouse pan + left-release detail: 2 -> dblclick
+    const panCtrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [ram], wires: [] } }),
+    );
+    panCtrl.handlePointerDown({
+      pointerId: 70,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 2,
+    });
+    panCtrl.handlePointerDown({
+      pointerId: 71,
+      button: 1,
+      screenX: 132,
+      screenY: 120,
+    });
+    expect(
+      panCtrl.handlePointerUp({
+        pointerId: 70,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      panCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      panCtrl.handlePointerUp({
+        pointerId: 71,
+        button: 1,
+        screenX: 132,
+        screenY: 120,
+      }),
+    ).toEqual([]);
+    expect(
+      panCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Recovery (native & synthetic)
+    panCtrl.handlePointerDown({ pointerId: 72, button: 0, screenX: 132, screenY: 120, detail: 0 });
+    expect(
+      panCtrl.handlePointerUp({ pointerId: 72, button: 0, screenX: 132, screenY: 120, detail: 0 }),
+    ).toEqual([]);
+    expect(
+      panCtrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 132, screenY: 120, detail: 2 }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+    panCtrl.handlePointerDown({ pointerId: 73, button: 0, screenX: 132, screenY: 120, detail: 2 });
+    expect(
+      panCtrl.handlePointerUp({ pointerId: 73, button: 0, screenX: 132, screenY: 120, detail: 2 }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+  });
+
+  it('suppresses open-memory-detail on cross-target <=4px drift (DEFECT-M4-04), mid-press completed pan (DEFECT-M4-05), and mid-press deleted button (DEFECT-M4-06), then recovers', () => {
+    const ram = makeComp(1, 'mem_rw_64k', 2, 2); // world [48..216, 48..768], pin a0 at (48, 72)
+    const gate = makeComp(2, 'gate_not', 0, 2); // world [0..48, 48..96]
+    const btn = makeComp(3, 'io_button', 2, 0); // world [48..96, 0..48], actuator center (70, 24)
+
+    // 1. DEFECT-M4-04a: gate_not -> +3px drift onto mem_rw_64k (synthetic detail: 2 AND native detail: 0 -> dblclick(2))
+    const gateDriftCtrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [ram, gate], wires: [] } }),
+    );
+    expect(
+      gateDriftCtrl.handlePointerDown({
+        pointerId: 10,
+        button: 0,
+        screenX: 47,
+        screenY: 55,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'select', componentIds: [gate.id], wireIds: [] }]);
+    gateDriftCtrl.handlePointerMove({ pointerId: 10, button: 0, screenX: 50, screenY: 55 });
+    expect(
+      gateDriftCtrl.handlePointerUp({
+        pointerId: 10,
+        button: 0,
+        screenX: 50,
+        screenY: 55,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      gateDriftCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 50,
+        screenY: 55,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Native browser sequence on gate_not -> +3px drift onto mem_rw_64k
+    gateDriftCtrl.handlePointerDown({
+      pointerId: 11,
+      button: 0,
+      screenX: 47,
+      screenY: 55,
+      detail: 0,
+    });
+    gateDriftCtrl.handlePointerMove({ pointerId: 11, button: 0, screenX: 50, screenY: 55 });
+    expect(
+      gateDriftCtrl.handlePointerUp({
+        pointerId: 11,
+        button: 0,
+        screenX: 50,
+        screenY: 55,
+        detail: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      gateDriftCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 50,
+        screenY: 55,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Recovery (native & synthetic) on mem_rw_64k
+    gateDriftCtrl.handlePointerDown({
+      pointerId: 12,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 0,
+    });
+    expect(
+      gateDriftCtrl.handlePointerUp({
+        pointerId: 12,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      gateDriftCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+    gateDriftCtrl.handlePointerDown({
+      pointerId: 13,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 2,
+    });
+    expect(
+      gateDriftCtrl.handlePointerUp({
+        pointerId: 13,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+
+    // 2. DEFECT-M4-04b: mem_rw_64k pin a0 (57, 72) -> +3px drift inward to (60, 72) onto body
+    const pinDriftCtrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [ram], wires: [] } }),
+    );
+    pinDriftCtrl.handlePointerDown({
+      pointerId: 20,
+      button: 0,
+      screenX: 57,
+      screenY: 72,
+      detail: 2,
+    });
+    pinDriftCtrl.handlePointerMove({ pointerId: 20, button: 0, screenX: 60, screenY: 72 });
+    expect(
+      pinDriftCtrl.handlePointerUp({
+        pointerId: 20,
+        button: 0,
+        screenX: 60,
+        screenY: 72,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      pinDriftCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 60,
+        screenY: 72,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    pinDriftCtrl.handlePointerDown({
+      pointerId: 21,
+      button: 0,
+      screenX: 57,
+      screenY: 72,
+      detail: 0,
+    });
+    pinDriftCtrl.handlePointerMove({ pointerId: 21, button: 0, screenX: 60, screenY: 72 });
+    expect(
+      pinDriftCtrl.handlePointerUp({
+        pointerId: 21,
+        button: 0,
+        screenX: 60,
+        screenY: 72,
+        detail: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      pinDriftCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 60,
+        screenY: 72,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Recovery (native & synthetic)
+    pinDriftCtrl.handlePointerDown({
+      pointerId: 22,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 0,
+    });
+    expect(
+      pinDriftCtrl.handlePointerUp({
+        pointerId: 22,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      pinDriftCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+    pinDriftCtrl.handlePointerDown({
+      pointerId: 23,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 2,
+    });
+    expect(
+      pinDriftCtrl.handlePointerUp({
+        pointerId: 23,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+
+    // 3. DEFECT-M4-05: middle-mouse pan started & finished before left-release detail: 2
+    const midPanCtrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [ram], wires: [] } }),
+    );
+    midPanCtrl.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 2,
+    });
+    midPanCtrl.handlePointerDown({
+      pointerId: 2,
+      button: 1,
+      screenX: 132,
+      screenY: 120,
+    });
+    midPanCtrl.handlePointerMove({
+      pointerId: 2,
+      button: 1,
+      screenX: 152,
+      screenY: 140,
+    });
+    expect(
+      midPanCtrl.handlePointerUp({
+        pointerId: 2,
+        button: 1,
+        screenX: 152,
+        screenY: 140,
+      }),
+    ).toEqual([]);
+    expect(
+      midPanCtrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      midPanCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 152,
+        screenY: 140,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Recovery after pan (+20, +20 offset -> ram body at (152, 140))
+    midPanCtrl.handlePointerDown({
+      pointerId: 3,
+      button: 0,
+      screenX: 152,
+      screenY: 140,
+      detail: 0,
+    });
+    expect(
+      midPanCtrl.handlePointerUp({
+        pointerId: 3,
+        button: 0,
+        screenX: 152,
+        screenY: 140,
+        detail: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      midPanCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 152,
+        screenY: 140,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+    midPanCtrl.handlePointerDown({
+      pointerId: 4,
+      button: 0,
+      screenX: 152,
+      screenY: 140,
+      detail: 2,
+    });
+    expect(
+      midPanCtrl.handlePointerUp({
+        pointerId: 4,
+        button: 0,
+        screenX: 152,
+        screenY: 140,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+
+    // 4. DEFECT-M4-06: pressingButton cleared mid-press by updateContext -> pointerup -> dblclick
+    const orphanBtnCtrl = createCanvasInteractionController(
+      makeCtx({ schematic: { components: [ram, btn], wires: [] } }),
+    );
+    expect(
+      orphanBtnCtrl.handlePointerDown({
+        pointerId: 40,
+        button: 0,
+        screenX: 70,
+        screenY: 36,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'press-button', componentId: btn.id }]);
+    expect(
+      orphanBtnCtrl.updateContext(makeCtx({ schematic: { components: [ram], wires: [] } })),
+    ).toEqual([{ type: 'release-button', componentId: btn.id }]);
+    expect(
+      orphanBtnCtrl.handlePointerUp({
+        pointerId: 40,
+        button: 0,
+        screenX: 70,
+        screenY: 60,
+        detail: 2,
+      }),
+    ).toEqual([]);
+    expect(
+      orphanBtnCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 70,
+        screenY: 60,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Same-pointerId recovery even if pointerup is skipped after updateContext clears pressingButton
+    orphanBtnCtrl.updateContext(makeCtx({ schematic: { components: [ram, btn], wires: [] } }));
+    expect(
+      orphanBtnCtrl.handlePointerDown({
+        pointerId: 40,
+        button: 0,
+        screenX: 70,
+        screenY: 36,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'press-button', componentId: btn.id }]);
+    expect(
+      orphanBtnCtrl.updateContext(makeCtx({ schematic: { components: [ram], wires: [] } })),
+    ).toEqual([{ type: 'release-button', componentId: btn.id }]);
+    expect(
+      orphanBtnCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 70,
+        screenY: 60,
+        detail: 2,
+      }),
+    ).toEqual([]);
+
+    // Recovery (native & synthetic) reusing same pointerId 40
+    orphanBtnCtrl.handlePointerDown({
+      pointerId: 40,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 0,
+    });
+    expect(
+      orphanBtnCtrl.handlePointerUp({
+        pointerId: 40,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 0,
+      }),
+    ).toEqual([]);
+    expect(
+      orphanBtnCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+    orphanBtnCtrl.handlePointerDown({
+      pointerId: 40,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 2,
+    });
+    expect(
+      orphanBtnCtrl.handlePointerUp({
+        pointerId: 40,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
+    ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+  });
 });

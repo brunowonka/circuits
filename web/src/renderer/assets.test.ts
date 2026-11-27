@@ -69,6 +69,34 @@ describe('assets.ts', () => {
       assets.colorLedSpecular,
       assets.scope8Housing,
       assets.scopeBitPip,
+      assets.stubWideIn12,
+      assets.stubWideIn14,
+      assets.stubWideIn15,
+      assets.stubWideIn16,
+      assets.stubWideIn18,
+      assets.stubWideIn19,
+      assets.stubAnd4Out,
+      assets.stubAnd8Out,
+      assets.stubNor4Out,
+      assets.stubNor8Out,
+      assets.gateXnorBody,
+      assets.gateAnd4Body,
+      assets.gateAnd8Body,
+      assets.gateNor4Body,
+      assets.gateNor8Body,
+      assets.mux2to1_1Body,
+      assets.mux2to1_4Body,
+      assets.mux2to1_8Body,
+      assets.mux4to1_1Body,
+      assets.mux4to1_4Body,
+      assets.rollLatch8Body,
+      assets.alu8Body,
+      assets.mem64kBody,
+      assets.memModeBadgeFill,
+      assets.memModeBadgeBorder,
+      assets.asciiDisplayHousing,
+      assets.dotMatrixHousing,
+      assets.dotMatrixGridOverlay,
       assets.unknownFallback,
     ];
     for (const ctx of sharedContexts) {
@@ -76,6 +104,7 @@ describe('assets.ts', () => {
     }
     expect(assets.byteReadoutStyle.fontSize).toBe(12);
     expect(assets.badgeMicroStyle.fontSize).toBe(8);
+    expect(assets.asciiDisplayStyle.fontSize).toBe(13);
     expect(assets.annoBoxHeaderStyle.fontSize).toBe(11);
     expect(assets.annoLabelStyles.sm.fontSize).toBe(12);
     expect(assets.annoLabelStyles.md.fontSize).toBe(14);

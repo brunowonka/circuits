@@ -6,6 +6,7 @@ import {
   asGridY,
   asSubcircuitId,
   createEmptyProject,
+  encodeBase64,
 } from '../core';
 import {
   StorageError,
@@ -549,5 +550,148 @@ describe('storage/codec', () => {
         }
       }
     }
+  });
+
+  it('round-trips COMP-022..COMP-036 and strictly validates mem_rw_64k readOnly and initialChunks', () => {
+    const base = createEmptyProject('p-mem-ext', 'Phase 8 Parts', '2026-11-26T00:00:00.000Z');
+    const fullChunkB64 = encodeBase64(new Uint8Array(65_536).fill(0x55));
+
+    const project = {
+      ...base,
+      schematic: {
+        components: [
+          makeComponent(1, 'seq_roll_latch_8', 0, 0),
+          makeComponent(2, 'mux_2to1_1', 10, 0),
+          makeComponent(3, 'mux_2to1_4', 20, 0),
+          makeComponent(4, 'mux_2to1_8', 30, 0),
+          makeComponent(5, 'mux_4to1_1', 40, 0),
+          makeComponent(6, 'mux_4to1_4', 50, 0),
+          makeComponent(7, 'gate_and_4', 60, 0),
+          makeComponent(8, 'gate_and_8', 70, 0),
+          makeComponent(9, 'gate_nor_4', 80, 0),
+          makeComponent(10, 'gate_nor_8', 90, 0),
+          makeComponent(11, 'gate_xnor', 100, 0),
+          makeComponent(12, 'arith_alu_8', 110, 0),
+          makeComponent(13, 'io_ascii_display', 120, 0),
+          makeComponent(14, 'io_dot_matrix_16', 140, 0, 'DM', { color: 'blue' }),
+          makeComponent(15, 'mem_rw_64k', 160, 0, 'ROM', {
+            readOnly: true,
+            initialChunks: [
+              { offset: 0, dataB64: 'SGVsbG8gV29ybGQgICAgIP8=' },
+              { offset: 65_535, dataB64: 'fg==' },
+            ],
+          }),
+          makeComponent(16, 'mem_rw_64k', 180, 0, 'FULL', {
+            readOnly: false,
+            initialChunks: [{ offset: 0, dataB64: fullChunkB64 }],
+          }),
+        ],
+        wires: [],
+      },
+    };
+
+    const parsed = parseProjectDocument(JSON.parse(JSON.stringify(project)));
+    expect(parsed.schematic.components).toHaveLength(16);
+    expect(parsed.schematic.components[13]?.params).toEqual({ color: 'blue' });
+    expect(parsed.schematic.components[14]?.params).toEqual({
+      readOnly: true,
+      initialChunks: [
+        { offset: 0, dataB64: 'SGVsbG8gV29ybGQgICAgIP8=' },
+        { offset: 65_535, dataB64: 'fg==' },
+      ],
+    });
+    expect(parsed.schematic.components[15]?.params).toEqual({
+      readOnly: false,
+      initialChunks: [{ offset: 0, dataB64: fullChunkB64 }],
+    });
+
+    // Empty initialChunks, undefined keys, -0 offset, Proxy wrappers, and extra chunk keys stripped
+    const plain = toPlainProjectDocument({
+      ...base,
+      schematic: {
+        components: [
+          new Proxy(
+            {
+              ...makeComponent(1, 'mem_rw_64k', 0, 0, 'EMPTY'),
+              params: { readOnly: undefined, initialChunks: [] },
+            },
+            {},
+          ),
+          {
+            ...makeComponent(2, 'mem_rw_64k', 10, 0, 'NORM'),
+            params: {
+              readOnly: true,
+              initialChunks: [
+                Object.assign({ offset: -0, dataB64: 'AQ==' }, { extra: 'drop-me' }),
+              ] as unknown as readonly { offset: number; dataB64: string }[],
+            },
+          },
+        ],
+        wires: [],
+      },
+    } as unknown as Parameters<typeof toPlainProjectDocument>[0]);
+
+    const c0 = plain.schematic.components[0];
+    expect(c0?.params).toEqual({});
+    expect(Object.hasOwn(c0?.params ?? {}, 'readOnly')).toBe(false);
+    expect(Object.hasOwn(c0?.params ?? {}, 'initialChunks')).toBe(false);
+
+    const c1 = plain.schematic.components[1];
+    expect(c1?.params).toEqual({
+      readOnly: true,
+      initialChunks: [{ offset: 0, dataB64: 'AQ==' }],
+    });
+    expect(Object.is(c1?.params.initialChunks?.[0]?.offset, 0)).toBe(true);
+    expect(Object.hasOwn(c1?.params.initialChunks?.[0] ?? {}, 'extra')).toBe(false);
+    expect(() => structuredClone(plain)).not.toThrow();
+
+    // Rejection cases
+    const expectBadMemParams = (params: unknown) => {
+      try {
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [
+              { id: 1, typeId: 'mem_rw_64k', x: 0, y: 0, rotation: 0, label: '', params },
+            ],
+            wires: [],
+          },
+        });
+        throw new Error(`Expected invalid mem_rw_64k params ${JSON.stringify(params)} to throw`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(StorageError);
+        expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+      }
+    };
+
+    expectBadMemParams({ readOnly: 'true' });
+    expectBadMemParams({ readOnly: 1 });
+    expectBadMemParams({ initialChunks: 'not-array' });
+    expectBadMemParams({ initialChunks: [null] });
+    expectBadMemParams({ initialChunks: [{ offset: -1, dataB64: 'AQ==' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 65_536, dataB64: 'AQ==' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 1.5, dataB64: 'AQ==' }] });
+    expectBadMemParams({ initialChunks: [{ offset: Number.NaN, dataB64: 'AQ==' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 0, dataB64: '' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 0, dataB64: 'SGVs bG8=' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 0, dataB64: 'SGVsbG8' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 0, dataB64: 'SGVs-G8=' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 0, dataB64: 'SG=sbG8=' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 0, dataB64: 'AB==' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 0, dataB64: 'SGVsbG9=' }] });
+    expectBadMemParams({ initialChunks: [{ offset: 0, dataB64: `${'AAAA'.repeat(21_845)}AAA=` }] });
+    expectBadMemParams({ initialChunks: [{ offset: 65_535, dataB64: 'AQI=' }] });
+    expectBadMemParams({
+      initialChunks: [
+        { offset: 0, dataB64: 'AQI=' },
+        { offset: 1, dataB64: 'Aw==' },
+      ],
+    });
+    expectBadMemParams({
+      initialChunks: [
+        { offset: 10, dataB64: 'AQ==' },
+        { offset: 0, dataB64: 'Ag==' },
+      ],
+    });
   });
 });

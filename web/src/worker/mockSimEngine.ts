@@ -4,13 +4,18 @@ import {
   type FlattenedNetlist,
   type LogicLevel,
   MAX_SAFE_COMPONENT_ID,
+  type MemRw64kParams,
+  type MemoryChunkDto,
   type NetlistComponent,
   type NetlistPinBinding,
   type NodeId,
   asComponentId,
   asNodeId,
+  decodeMemoryChunks,
   isLogicLevel,
+  validateMemoryChunks,
 } from '../core';
+import { VRAM_PIXEL_FORMAT_R8_UNORM, type VramPixelFormat } from './arena';
 import {
   INPUT_KIND_BUTTON_SET,
   INPUT_KIND_BYTE_SET,
@@ -33,13 +38,26 @@ const PIN_SIGNATURES: Readonly<Record<BuiltinComponentTypeId, PinSignature>> = {
   gate_or: { inputs: 2, outputs: 1 },
   gate_nor: { inputs: 2, outputs: 1 },
   gate_xor: { inputs: 2, outputs: 1 },
+  gate_and_4: { inputs: 4, outputs: 1 },
+  gate_and_8: { inputs: 8, outputs: 1 },
+  gate_nor_4: { inputs: 4, outputs: 1 },
+  gate_nor_8: { inputs: 8, outputs: 1 },
+  gate_xnor: { inputs: 2, outputs: 1 },
+  mux_2to1_1: { inputs: 3, outputs: 1 },
+  mux_2to1_4: { inputs: 9, outputs: 4 },
+  mux_2to1_8: { inputs: 17, outputs: 8 },
+  mux_4to1_1: { inputs: 6, outputs: 1 },
+  mux_4to1_4: { inputs: 18, outputs: 4 },
   ff_d: { inputs: 2, outputs: 2 },
   ff_sr: { inputs: 3, outputs: 2 },
   ff_jk: { inputs: 3, outputs: 2 },
   ff_t: { inputs: 2, outputs: 2 },
   seq_latch_8: { inputs: 9, outputs: 8 },
   seq_counter_8: { inputs: 2, outputs: 8 },
+  seq_roll_latch_8: { inputs: 14, outputs: 9 },
   arith_adder_8: { inputs: 17, outputs: 9 },
+  arith_alu_8: { inputs: 19, outputs: 12 },
+  mem_rw_64k: { inputs: 26, outputs: 8 },
   io_button: { inputs: 0, outputs: 1 },
   io_switch: { inputs: 0, outputs: 1 },
   io_clock: { inputs: 0, outputs: 1 },
@@ -48,6 +66,8 @@ const PIN_SIGNATURES: Readonly<Record<BuiltinComponentTypeId, PinSignature>> = {
   io_7seg: { inputs: 8, outputs: 0 },
   io_color_led: { inputs: 8, outputs: 0 },
   io_scope_8: { inputs: 8, outputs: 0 },
+  io_ascii_display: { inputs: 10, outputs: 0 },
+  io_dot_matrix_16: { inputs: 11, outputs: 0 },
 };
 
 function isBuiltinTypeId(raw: unknown): raw is BuiltinComponentTypeId {
@@ -355,14 +375,108 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
         outputs: outRes.pins,
         params: validatedValue === undefined ? {} : { value: validatedValue },
       });
-    } else {
+    } else if (typeId === 'mem_rw_64k') {
+      if (hasParamsProp && !isPlainParams) {
+        return validationFailure(`mem_rw_64k #${compId} params must be an object.`, {
+          kind: 'InvalidParam',
+          message: 'mem_rw_64k.params must be an object.',
+          componentId: compId,
+        });
+      }
+      let validatedReadOnly: boolean | undefined;
+      if (Object.hasOwn(rawParams, 'readOnly') && rawParams.readOnly !== undefined) {
+        if (typeof rawParams.readOnly !== 'boolean') {
+          return validationFailure(`mem_rw_64k #${compId} readOnly must be a boolean.`, {
+            kind: 'InvalidParam',
+            message: 'mem_rw_64k.params.readOnly must be a boolean.',
+            componentId: compId,
+          });
+        }
+        validatedReadOnly = rawParams.readOnly;
+      }
+      let validatedChunks: readonly MemoryChunkDto[] | undefined;
+      if (Object.hasOwn(rawParams, 'initialChunks') && rawParams.initialChunks !== undefined) {
+        try {
+          const checked = validateMemoryChunks(rawParams.initialChunks);
+          validatedChunks = checked.map((chunk) => ({
+            offset: chunk.offset,
+            dataB64: chunk.dataB64,
+          }));
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : 'Invalid initialChunks.';
+          return validationFailure(`mem_rw_64k #${compId} invalid initialChunks: ${reason}`, {
+            kind: 'InvalidParam',
+            message: reason,
+            componentId: compId,
+          });
+        }
+      }
+      const memParams: MemRw64kParams = {
+        ...(validatedReadOnly !== undefined ? { readOnly: validatedReadOnly } : {}),
+        ...(validatedChunks !== undefined ? { initialChunks: validatedChunks } : {}),
+      };
       validatedComponents.push({
         id: compId,
-        typeId,
+        typeId: 'mem_rw_64k',
         inputs: inRes.pins,
         outputs: outRes.pins,
-        params: {},
+        params: memParams,
       });
+    } else {
+      switch (typeId) {
+        case 'gate_not':
+        case 'gate_and':
+        case 'gate_nand':
+        case 'gate_or':
+        case 'gate_nor':
+        case 'gate_xor':
+        case 'gate_and_4':
+        case 'gate_and_8':
+        case 'gate_nor_4':
+        case 'gate_nor_8':
+        case 'gate_xnor':
+        case 'mux_2to1_1':
+        case 'mux_2to1_4':
+        case 'mux_2to1_8':
+        case 'mux_4to1_1':
+        case 'mux_4to1_4':
+          validatedComponents.push({
+            id: compId,
+            typeId,
+            inputs: inRes.pins,
+            outputs: outRes.pins,
+            params: {},
+          });
+          break;
+        case 'ff_d':
+        case 'ff_sr':
+        case 'ff_jk':
+        case 'ff_t':
+        case 'seq_latch_8':
+        case 'seq_counter_8':
+        case 'seq_roll_latch_8':
+        case 'arith_adder_8':
+        case 'arith_alu_8':
+        case 'io_button':
+        case 'io_led':
+        case 'io_7seg':
+        case 'io_color_led':
+        case 'io_scope_8':
+        case 'io_ascii_display':
+        case 'io_dot_matrix_16':
+          validatedComponents.push({
+            id: compId,
+            typeId,
+            inputs: inRes.pins,
+            outputs: outRes.pins,
+            params: {},
+          });
+          break;
+        default: {
+          const _exhaustive: never = typeId;
+          throw new Error(`Unhandled built-in component type: ${String(_exhaustive)}`);
+        }
+      }
     }
   }
 
@@ -377,7 +491,31 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
   };
 }
 
-type GateTypeId = 'gate_not' | 'gate_and' | 'gate_nand' | 'gate_or' | 'gate_nor' | 'gate_xor';
+export interface MockVramRegionInfo {
+  readonly componentId: ComponentId;
+  readonly width: number;
+  readonly height: number;
+  readonly pixelFormat: VramPixelFormat;
+  readonly strideBytes: number;
+  readonly byteLength: number;
+}
+
+export type MemorySliceResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly code: 'INVALID_COMMAND_ARGS'; readonly message: string };
+
+type GateTypeId =
+  | 'gate_not'
+  | 'gate_and'
+  | 'gate_nand'
+  | 'gate_or'
+  | 'gate_nor'
+  | 'gate_xor'
+  | 'gate_and_4'
+  | 'gate_and_8'
+  | 'gate_nor_4'
+  | 'gate_nor_8'
+  | 'gate_xnor';
 type FlipFlopTypeId = 'ff_d' | 'ff_sr' | 'ff_jk' | 'ff_t';
 type ObserverTypeId = 'io_led' | 'io_7seg' | 'io_color_led' | 'io_scope_8';
 
@@ -388,6 +526,57 @@ type EvalUnitState =
       readonly inNodes: readonly NodeId[];
       readonly outNode: NodeId;
       currentOutput: LogicLevel;
+    }
+  | {
+      readonly kind: 'mux2to1_1';
+      readonly typeId: 'mux_2to1_1';
+      readonly aNode: NodeId;
+      readonly bNode: NodeId;
+      readonly selNode: NodeId;
+      readonly outNode: NodeId;
+      currentOutput: LogicLevel;
+    }
+  | {
+      readonly kind: 'mux2to1_4';
+      readonly typeId: 'mux_2to1_4';
+      readonly aNodes: readonly NodeId[];
+      readonly bNodes: readonly NodeId[];
+      readonly selNode: NodeId;
+      readonly outNodes: readonly NodeId[];
+      currentOutput: number;
+    }
+  | {
+      readonly kind: 'mux2to1_8';
+      readonly typeId: 'mux_2to1_8';
+      readonly aNodes: readonly NodeId[];
+      readonly bNodes: readonly NodeId[];
+      readonly selNode: NodeId;
+      readonly outNodes: readonly NodeId[];
+      currentOutput: number;
+    }
+  | {
+      readonly kind: 'mux4to1_1';
+      readonly typeId: 'mux_4to1_1';
+      readonly aNode: NodeId;
+      readonly bNode: NodeId;
+      readonly cNode: NodeId;
+      readonly dNode: NodeId;
+      readonly sel0Node: NodeId;
+      readonly sel1Node: NodeId;
+      readonly outNode: NodeId;
+      currentOutput: LogicLevel;
+    }
+  | {
+      readonly kind: 'mux4to1_4';
+      readonly typeId: 'mux_4to1_4';
+      readonly aNodes: readonly NodeId[];
+      readonly bNodes: readonly NodeId[];
+      readonly cNodes: readonly NodeId[];
+      readonly dNodes: readonly NodeId[];
+      readonly sel0Node: NodeId;
+      readonly sel1Node: NodeId;
+      readonly outNodes: readonly NodeId[];
+      currentOutput: number;
     }
   | {
       readonly kind: 'flipflop';
@@ -421,6 +610,24 @@ type EvalUnitState =
       outCurrent: number;
     }
   | {
+      readonly kind: 'rollLatch8';
+      readonly typeId: 'seq_roll_latch_8';
+      readonly dNodes: readonly NodeId[];
+      readonly loadNode: NodeId;
+      readonly dirNode: NodeId;
+      readonly cinNode: NodeId;
+      readonly thruCNode: NodeId;
+      readonly clkNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly qNodes: readonly NodeId[];
+      readonly coutNode: NodeId;
+      storedValue: number;
+      storedCout: LogicLevel;
+      prevClk: LogicLevel;
+      outCurrent: number;
+      outCoutCurrent: LogicLevel;
+    }
+  | {
       readonly kind: 'adder8';
       readonly typeId: 'arith_adder_8';
       readonly aNodes: readonly NodeId[];
@@ -430,7 +637,65 @@ type EvalUnitState =
       readonly coutNode: NodeId;
       currentSum: number;
       currentCout: LogicLevel;
+    }
+  | {
+      readonly kind: 'alu8';
+      readonly typeId: 'arith_alu_8';
+      readonly aNodes: readonly NodeId[];
+      readonly bNodes: readonly NodeId[];
+      readonly opNodes: readonly NodeId[];
+      readonly outNodes: readonly NodeId[];
+      readonly zeroNode: NodeId;
+      readonly carryNode: NodeId;
+      readonly negNode: NodeId;
+      readonly ovfNode: NodeId;
+      currentOut: number;
+      currentZero: LogicLevel;
+      currentCarry: LogicLevel;
+      currentNeg: LogicLevel;
+      currentOvf: LogicLevel;
+    }
+  | {
+      readonly kind: 'memRw64k';
+      readonly typeId: 'mem_rw_64k';
+      readonly addrNodes: readonly NodeId[];
+      readonly dinNodes: readonly NodeId[];
+      readonly rwNode: NodeId;
+      readonly clkNode: NodeId;
+      readonly doutNodes: readonly NodeId[];
+      readonly readOnly: boolean;
+      readonly mem: Uint8Array;
+      prevClk: LogicLevel;
+      doutCurrent: number;
+    }
+  | {
+      readonly kind: 'asciiDisplay';
+      readonly typeId: 'io_ascii_display';
+      readonly componentId: ComponentId;
+      readonly dNodes: readonly NodeId[];
+      readonly clkNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly buf: Uint8Array;
+      prevClk: LogicLevel;
+      dirty: boolean;
+    }
+  | {
+      readonly kind: 'dotMatrix16';
+      readonly typeId: 'io_dot_matrix_16';
+      readonly componentId: ComponentId;
+      readonly aNodes: readonly NodeId[];
+      readonly valNode: NodeId;
+      readonly clkNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly pixels: Uint8Array;
+      prevClk: LogicLevel;
+      dirty: boolean;
     };
+
+type MockVramRegionState = Extract<
+  EvalUnitState,
+  { readonly kind: 'asciiDisplay' | 'dotMatrix16' }
+>;
 
 type MockComponentState =
   | EvalUnitState
@@ -476,6 +741,19 @@ type PendingEvalUpdate =
       readonly nextOutput: LogicLevel;
     }
   | {
+      readonly kind: 'muxBit';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'mux2to1_1' | 'mux4to1_1' }>;
+      readonly nextOutput: LogicLevel;
+    }
+  | {
+      readonly kind: 'muxBus';
+      readonly unit: Extract<
+        EvalUnitState,
+        { readonly kind: 'mux2to1_4' | 'mux2to1_8' | 'mux4to1_4' }
+      >;
+      readonly nextOutput: number;
+    }
+  | {
       readonly kind: 'flipflop';
       readonly unit: Extract<EvalUnitState, { readonly kind: 'flipflop' }>;
       readonly nextQ: LogicLevel;
@@ -494,10 +772,48 @@ type PendingEvalUpdate =
       readonly nextPrevClk: LogicLevel;
     }
   | {
+      readonly kind: 'rollLatch8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'rollLatch8' }>;
+      readonly nextVal: number;
+      readonly nextCout: LogicLevel;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
       readonly kind: 'adder8';
       readonly unit: Extract<EvalUnitState, { readonly kind: 'adder8' }>;
       readonly nextSum: number;
       readonly nextCout: LogicLevel;
+    }
+  | {
+      readonly kind: 'alu8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'alu8' }>;
+      readonly nextOut: number;
+      readonly nextZero: LogicLevel;
+      readonly nextCarry: LogicLevel;
+      readonly nextNeg: LogicLevel;
+      readonly nextOvf: LogicLevel;
+    }
+  | {
+      readonly kind: 'memRw64k';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'memRw64k' }>;
+      readonly nextDout: number;
+      readonly nextPrevClk: LogicLevel;
+      readonly write: readonly [number, number] | null;
+    }
+  | {
+      readonly kind: 'asciiDisplay';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'asciiDisplay' }>;
+      readonly action: 'none' | 'clear' | 'push';
+      readonly pushByte: number;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'dotMatrix16';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'dotMatrix16' }>;
+      readonly action: 'none' | 'clear' | 'setPixel';
+      readonly addr: number;
+      readonly val: number;
+      readonly nextPrevClk: LogicLevel;
     };
 
 interface PhysicalButtonRecord {
@@ -535,6 +851,22 @@ function evalGate(
   nodeStates: Uint8Array,
   inNodes: readonly NodeId[],
 ): LogicLevel {
+  if (typeId === 'gate_and_4' || typeId === 'gate_and_8') {
+    for (const node of inNodes) {
+      if (readBit(nodeStates, node) === 0) {
+        return 0;
+      }
+    }
+    return 1;
+  }
+  if (typeId === 'gate_nor_4' || typeId === 'gate_nor_8') {
+    for (const node of inNodes) {
+      if (readBit(nodeStates, node) === 1) {
+        return 0;
+      }
+    }
+    return 1;
+  }
   const a = readBit(nodeStates, inNodes[0] ?? asNodeId(0));
   if (typeId === 'gate_not') {
     return a === 0 ? 1 : 0;
@@ -551,6 +883,8 @@ function evalGate(
       return a === 0 && b === 0 ? 1 : 0;
     case 'gate_xor':
       return a !== b ? 1 : 0;
+    case 'gate_xnor':
+      return a === b ? 1 : 0;
   }
 }
 
@@ -560,6 +894,47 @@ function evaluateUnit(unit: EvalUnitState, nodeStates: Uint8Array): PendingEvalU
       const nextOutput = evalGate(unit.typeId, nodeStates, unit.inNodes);
       if (nextOutput !== unit.currentOutput) {
         return { kind: 'gate', unit, nextOutput };
+      }
+      return null;
+    }
+    case 'mux2to1_1': {
+      const nextOutput =
+        readBit(nodeStates, unit.selNode) === 0
+          ? readBit(nodeStates, unit.aNode)
+          : readBit(nodeStates, unit.bNode);
+      if (nextOutput !== unit.currentOutput) {
+        return { kind: 'muxBit', unit, nextOutput };
+      }
+      return null;
+    }
+    case 'mux2to1_4':
+    case 'mux2to1_8': {
+      const nextOutput =
+        readBit(nodeStates, unit.selNode) === 0
+          ? readByte(nodeStates, unit.aNodes)
+          : readByte(nodeStates, unit.bNodes);
+      if (nextOutput !== unit.currentOutput) {
+        return { kind: 'muxBus', unit, nextOutput };
+      }
+      return null;
+    }
+    case 'mux4to1_1': {
+      const s = (readBit(nodeStates, unit.sel1Node) << 1) | readBit(nodeStates, unit.sel0Node);
+      const selected =
+        s === 0 ? unit.aNode : s === 1 ? unit.bNode : s === 2 ? unit.cNode : unit.dNode;
+      const nextOutput = readBit(nodeStates, selected);
+      if (nextOutput !== unit.currentOutput) {
+        return { kind: 'muxBit', unit, nextOutput };
+      }
+      return null;
+    }
+    case 'mux4to1_4': {
+      const s = (readBit(nodeStates, unit.sel1Node) << 1) | readBit(nodeStates, unit.sel0Node);
+      const selected =
+        s === 0 ? unit.aNodes : s === 1 ? unit.bNodes : s === 2 ? unit.cNodes : unit.dNodes;
+      const nextOutput = readByte(nodeStates, selected);
+      if (nextOutput !== unit.currentOutput) {
+        return { kind: 'muxBus', unit, nextOutput };
       }
       return null;
     }
@@ -637,6 +1012,45 @@ function evaluateUnit(unit: EvalUnitState, nodeStates: Uint8Array): PendingEvalU
       }
       return null;
     }
+    case 'rollLatch8': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      let nextVal = unit.storedValue;
+      let nextCout: LogicLevel = unit.storedCout;
+      if (rst === 1) {
+        nextVal = 0;
+        nextCout = 0;
+      } else if (unit.prevClk === 0 && currClk === 1) {
+        if (readBit(nodeStates, unit.loadNode) === 1) {
+          nextVal = readByte(nodeStates, unit.dNodes);
+          nextCout = 0;
+        } else {
+          const thruC = readBit(nodeStates, unit.thruCNode) === 1;
+          const cin = readBit(nodeStates, unit.cinNode);
+          if (readBit(nodeStates, unit.dirNode) === 0) {
+            const msb = (unit.storedValue >>> 7) & 1;
+            const bitIn = thruC ? cin : msb;
+            nextVal = ((unit.storedValue << 1) | bitIn) & 0xff;
+            nextCout = msb === 1 ? 1 : 0;
+          } else {
+            const lsb = unit.storedValue & 1;
+            const bitIn = thruC ? cin : lsb;
+            nextVal = (unit.storedValue >>> 1) | ((bitIn & 1) << 7);
+            nextCout = lsb === 1 ? 1 : 0;
+          }
+        }
+      }
+      if (
+        nextVal !== unit.outCurrent ||
+        nextCout !== unit.outCoutCurrent ||
+        nextVal !== unit.storedValue ||
+        nextCout !== unit.storedCout ||
+        currClk !== unit.prevClk
+      ) {
+        return { kind: 'rollLatch8', unit, nextVal, nextCout, nextPrevClk: currClk };
+      }
+      return null;
+    }
     case 'adder8': {
       const aVal = readByte(nodeStates, unit.aNodes);
       const bVal = readByte(nodeStates, unit.bNodes);
@@ -649,6 +1063,194 @@ function evaluateUnit(unit: EvalUnitState, nodeStates: Uint8Array): PendingEvalU
       }
       return null;
     }
+    case 'alu8': {
+      const a = readByte(nodeStates, unit.aNodes);
+      const b = readByte(nodeStates, unit.bNodes);
+      const op =
+        readBit(nodeStates, unit.opNodes[0] ?? asNodeId(0)) |
+        (readBit(nodeStates, unit.opNodes[1] ?? asNodeId(0)) << 1) |
+        (readBit(nodeStates, unit.opNodes[2] ?? asNodeId(0)) << 2);
+
+      let nextOut = 0;
+      let carryFlag = false;
+      let ovfFlag = false;
+
+      switch (op) {
+        case 0: {
+          const sum = a + b;
+          nextOut = sum & 0xff;
+          carryFlag = sum > 0xff;
+          ovfFlag = (~(a ^ b) & (a ^ nextOut) & 0x80) !== 0;
+          break;
+        }
+        case 1: {
+          nextOut = (a - b) & 0xff;
+          carryFlag = a < b;
+          ovfFlag = ((a ^ b) & (a ^ nextOut) & 0x80) !== 0;
+          break;
+        }
+        case 2:
+          nextOut = ((a << 1) | (a >>> 7)) & 0xff;
+          carryFlag = (a & 0x80) !== 0;
+          break;
+        case 3:
+          nextOut = ((a >>> 1) | ((a & 1) << 7)) & 0xff;
+          carryFlag = (a & 1) !== 0;
+          break;
+        case 4:
+          nextOut = a & b;
+          break;
+        case 5:
+          nextOut = a | b;
+          break;
+        case 6:
+          nextOut = a ^ b;
+          break;
+        default:
+          nextOut = (~a + 1) & 0xff;
+          carryFlag = a !== 0;
+          ovfFlag = a === 0x80;
+          break;
+      }
+
+      const nextZero: LogicLevel = nextOut === 0 ? 1 : 0;
+      const nextCarry: LogicLevel = carryFlag ? 1 : 0;
+      const nextNeg: LogicLevel = (nextOut & 0x80) !== 0 ? 1 : 0;
+      const nextOvf: LogicLevel = ovfFlag ? 1 : 0;
+
+      if (
+        nextOut !== unit.currentOut ||
+        nextZero !== unit.currentZero ||
+        nextCarry !== unit.currentCarry ||
+        nextNeg !== unit.currentNeg ||
+        nextOvf !== unit.currentOvf
+      ) {
+        return {
+          kind: 'alu8',
+          unit,
+          nextOut,
+          nextZero,
+          nextCarry,
+          nextNeg,
+          nextOvf,
+        };
+      }
+      return null;
+    }
+    case 'memRw64k': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      if (unit.prevClk === 0 && currClk === 1) {
+        const addr = readByte(nodeStates, unit.addrNodes);
+        if (readBit(nodeStates, unit.rwNode) === 0) {
+          const byte = unit.mem[addr] ?? 0;
+          return {
+            kind: 'memRw64k',
+            unit,
+            nextDout: byte,
+            nextPrevClk: currClk,
+            write: null,
+          };
+        }
+        const write = unit.readOnly ? null : ([addr, readByte(nodeStates, unit.dinNodes)] as const);
+        return {
+          kind: 'memRw64k',
+          unit,
+          nextDout: unit.doutCurrent,
+          nextPrevClk: currClk,
+          write,
+        };
+      }
+      if (currClk !== unit.prevClk) {
+        return {
+          kind: 'memRw64k',
+          unit,
+          nextDout: unit.doutCurrent,
+          nextPrevClk: currClk,
+          write: null,
+        };
+      }
+      return null;
+    }
+    case 'asciiDisplay': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      if (rst === 1) {
+        const needsClear = unit.buf.some((b) => b !== 0x20);
+        if (needsClear || currClk !== unit.prevClk) {
+          return {
+            kind: 'asciiDisplay',
+            unit,
+            action: needsClear ? 'clear' : 'none',
+            pushByte: 0,
+            nextPrevClk: currClk,
+          };
+        }
+        return null;
+      }
+      if (unit.prevClk === 0 && currClk === 1) {
+        const byte = readByte(nodeStates, unit.dNodes);
+        if (byte === 0x00) {
+          return { kind: 'asciiDisplay', unit, action: 'none', pushByte: 0, nextPrevClk: currClk };
+        }
+        if (byte === 0xff) {
+          const needsClear = unit.buf.some((b) => b !== 0x20);
+          return {
+            kind: 'asciiDisplay',
+            unit,
+            action: needsClear ? 'clear' : 'none',
+            pushByte: 0,
+            nextPrevClk: currClk,
+          };
+        }
+        const ch = byte >= 0x20 && byte <= 0x7e ? byte : 0x3f;
+        return { kind: 'asciiDisplay', unit, action: 'push', pushByte: ch, nextPrevClk: currClk };
+      }
+      if (currClk !== unit.prevClk) {
+        return { kind: 'asciiDisplay', unit, action: 'none', pushByte: 0, nextPrevClk: currClk };
+      }
+      return null;
+    }
+    case 'dotMatrix16': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      if (rst === 1) {
+        const needsClear = unit.pixels.some((p) => p !== 0);
+        if (needsClear || currClk !== unit.prevClk) {
+          return {
+            kind: 'dotMatrix16',
+            unit,
+            action: needsClear ? 'clear' : 'none',
+            addr: 0,
+            val: 0,
+            nextPrevClk: currClk,
+          };
+        }
+        return null;
+      }
+      if (unit.prevClk === 0 && currClk === 1) {
+        const addr = readByte(nodeStates, unit.aNodes);
+        const val = readBit(nodeStates, unit.valNode) === 1 ? 0xff : 0x00;
+        return {
+          kind: 'dotMatrix16',
+          unit,
+          action: 'setPixel',
+          addr,
+          val,
+          nextPrevClk: currClk,
+        };
+      }
+      if (currClk !== unit.prevClk) {
+        return {
+          kind: 'dotMatrix16',
+          unit,
+          action: 'none',
+          addr: 0,
+          val: 0,
+          nextPrevClk: currClk,
+        };
+      }
+      return null;
+    }
   }
 }
 
@@ -658,6 +1260,7 @@ export class MockSimEngine {
   private componentStates = new Map<ComponentId, MockComponentState>();
   private evalUnits: EvalUnitState[] = [];
   private clocks: Extract<MockComponentState, { readonly kind: 'io_clock' }>[] = [];
+  private vramRegions: MockVramRegionState[] = [];
   private readonly physicalButtonState = new Map<ComponentId, PhysicalButtonRecord>();
   private currentTick = 0n;
 
@@ -688,6 +1291,184 @@ export class MockSimEngine {
     if (count < dst.length) {
       dst.fill(0, count);
     }
+  }
+
+  getVramRegionCount(): number {
+    return this.vramRegions.length;
+  }
+
+  getVramRegionInfo(slot: number): MockVramRegionInfo | null {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= this.vramRegions.length) {
+      return null;
+    }
+    const region = this.vramRegions[slot];
+    if (region === undefined) {
+      return null;
+    }
+    if (region.kind === 'asciiDisplay') {
+      return {
+        componentId: region.componentId,
+        width: 25,
+        height: 1,
+        pixelFormat: VRAM_PIXEL_FORMAT_R8_UNORM,
+        strideBytes: 25,
+        byteLength: 25,
+      };
+    }
+    return {
+      componentId: region.componentId,
+      width: 16,
+      height: 16,
+      pixelFormat: VRAM_PIXEL_FORMAT_R8_UNORM,
+      strideBytes: 16,
+      byteLength: 256,
+    };
+  }
+
+  getVramDescriptors(): readonly MockVramRegionInfo[] {
+    const out: MockVramRegionInfo[] = [];
+    for (let slot = 0; slot < this.vramRegions.length; slot++) {
+      const info = this.getVramRegionInfo(slot);
+      if (info !== null) {
+        out.push(info);
+      }
+    }
+    return out;
+  }
+
+  takeVramDirtyFlag(slot: number): boolean {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= this.vramRegions.length) {
+      return false;
+    }
+    const region = this.vramRegions[slot];
+    if (region === undefined) {
+      return false;
+    }
+    const prev = region.dirty;
+    region.dirty = false;
+    return prev;
+  }
+
+  copyVramSliceTo(slot: number, dst: Uint8Array): number {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= this.vramRegions.length) {
+      return 0;
+    }
+    const region = this.vramRegions[slot];
+    if (region === undefined) {
+      return 0;
+    }
+    const src = region.kind === 'asciiDisplay' ? region.buf : region.pixels;
+    const count = Math.min(src.byteLength, dst.byteLength);
+    if (count > 0) {
+      dst.set(src.subarray(0, count), 0);
+    }
+    return count;
+  }
+
+  copyMemorySlice(componentId: ComponentId, offset: number, out: Uint8Array): MemorySliceResult {
+    if (
+      !Number.isSafeInteger(componentId) ||
+      componentId < 1 ||
+      componentId > MAX_SAFE_COMPONENT_ID
+    ) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Invalid memory ComponentId: ${String(componentId)}.`,
+      };
+    }
+    const state = this.componentStates.get(componentId);
+    if (state === undefined) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Component #${componentId} not found.`,
+      };
+    }
+    if (state.kind !== 'memRw64k') {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Component #${componentId} is not a mem_rw_64k memory.`,
+      };
+    }
+    if (!(out instanceof Uint8Array) || out.byteLength === 0) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: 'Memory read length must be >= 1.',
+      };
+    }
+    if (!Number.isInteger(offset) || offset < 0 || offset > 65_535) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Memory offset ${String(offset)} out of bounds 0..=65535.`,
+      };
+    }
+    const end = offset + out.byteLength;
+    if (end > 65_536) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Memory slice [${offset}..${end}) exceeds 65536 bytes.`,
+      };
+    }
+    out.set(state.mem.subarray(offset, end), 0);
+    return { ok: true };
+  }
+
+  writeMemorySlice(componentId: ComponentId, offset: number, data: Uint8Array): MemorySliceResult {
+    if (
+      !Number.isSafeInteger(componentId) ||
+      componentId < 1 ||
+      componentId > MAX_SAFE_COMPONENT_ID
+    ) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Invalid memory ComponentId: ${String(componentId)}.`,
+      };
+    }
+    const state = this.componentStates.get(componentId);
+    if (state === undefined) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Component #${componentId} not found.`,
+      };
+    }
+    if (state.kind !== 'memRw64k') {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Component #${componentId} is not a mem_rw_64k memory.`,
+      };
+    }
+    if (!(data instanceof Uint8Array) || data.byteLength === 0) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: 'Memory write payload must be a non-empty Uint8Array.',
+      };
+    }
+    if (!Number.isInteger(offset) || offset < 0 || offset > 65_535) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Memory offset ${String(offset)} out of bounds 0..=65535.`,
+      };
+    }
+    const end = offset + data.byteLength;
+    if (end > 65_536) {
+      return {
+        ok: false,
+        code: 'INVALID_COMMAND_ARGS',
+        message: `Memory slice [${offset}..${end}) exceeds 65536 bytes.`,
+      };
+    }
+    state.mem.set(data, offset);
+    return { ok: true };
   }
 
   loadNetlist(
@@ -742,6 +1523,7 @@ export class MockSimEngine {
     const nextComponentStates = new Map<ComponentId, MockComponentState>();
     const nextEvalUnits: EvalUnitState[] = [];
     const nextClocks: Extract<MockComponentState, { readonly kind: 'io_clock' }>[] = [];
+    const nextVramRegions: MockVramRegionState[] = [];
     const heldSet = new Set(heldButtons);
 
     for (const comp of netlist.components) {
@@ -970,6 +1752,310 @@ export class MockSimEngine {
         };
         nextComponentStates.set(comp.id, adderState);
         nextEvalUnits.push(adderState);
+      } else if (comp.typeId === 'seq_roll_latch_8') {
+        const dNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const loadNode = comp.inputs[8]?.nodes[0] ?? asNodeId(0);
+        const dirNode = comp.inputs[9]?.nodes[0] ?? asNodeId(0);
+        const cinNode = comp.inputs[10]?.nodes[0] ?? asNodeId(0);
+        const thruCNode = comp.inputs[11]?.nodes[0] ?? asNodeId(0);
+        const clkNode = comp.inputs[12]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[13]?.nodes[0] ?? asNodeId(0);
+        const qNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const coutNode = comp.outputs[8]?.nodes[0] ?? asNodeId(0);
+
+        let storedValue = 0;
+        let storedCout: LogicLevel = 0;
+        let prevClk: LogicLevel = 0;
+        let outCurrent = 0;
+        let outCoutCurrent: LogicLevel = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'rollLatch8') {
+          storedValue = prev.storedValue;
+          storedCout = prev.storedCout;
+          prevClk = prev.prevClk;
+          outCurrent = prev.outCurrent;
+          outCoutCurrent = prev.outCoutCurrent;
+        }
+        writeByte(nextNodeStates, qNodes, outCurrent);
+        nextNodeStates[coutNode] = outCoutCurrent;
+
+        const rlState: Extract<EvalUnitState, { readonly kind: 'rollLatch8' }> = {
+          kind: 'rollLatch8',
+          typeId: 'seq_roll_latch_8',
+          dNodes,
+          loadNode,
+          dirNode,
+          cinNode,
+          thruCNode,
+          clkNode,
+          rstNode,
+          qNodes,
+          coutNode,
+          storedValue,
+          storedCout,
+          prevClk,
+          outCurrent,
+          outCoutCurrent,
+        };
+        nextComponentStates.set(comp.id, rlState);
+        nextEvalUnits.push(rlState);
+      } else if (comp.typeId === 'mux_2to1_1') {
+        const aNode = comp.inputs[0]?.nodes[0] ?? asNodeId(0);
+        const bNode = comp.inputs[1]?.nodes[0] ?? asNodeId(0);
+        const selNode = comp.inputs[2]?.nodes[0] ?? asNodeId(0);
+        const outNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
+        const currentOutput: LogicLevel =
+          mode === 'preserveState' && sameType && prev.kind === 'mux2to1_1'
+            ? prev.currentOutput
+            : 0;
+        nextNodeStates[outNode] = currentOutput;
+        const muxState: Extract<EvalUnitState, { readonly kind: 'mux2to1_1' }> = {
+          kind: 'mux2to1_1',
+          typeId: 'mux_2to1_1',
+          aNode,
+          bNode,
+          selNode,
+          outNode,
+          currentOutput,
+        };
+        nextComponentStates.set(comp.id, muxState);
+        nextEvalUnits.push(muxState);
+      } else if (comp.typeId === 'mux_2to1_4') {
+        const aNodes = comp.inputs.slice(0, 4).map((p) => p.nodes[0] ?? asNodeId(0));
+        const bNodes = comp.inputs.slice(4, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const selNode = comp.inputs[8]?.nodes[0] ?? asNodeId(0);
+        const outNodes = comp.outputs.slice(0, 4).map((p) => p.nodes[0] ?? asNodeId(0));
+        const currentOutput =
+          mode === 'preserveState' && sameType && prev.kind === 'mux2to1_4'
+            ? prev.currentOutput
+            : 0;
+        writeByte(nextNodeStates, outNodes, currentOutput);
+        const muxState: Extract<EvalUnitState, { readonly kind: 'mux2to1_4' }> = {
+          kind: 'mux2to1_4',
+          typeId: 'mux_2to1_4',
+          aNodes,
+          bNodes,
+          selNode,
+          outNodes,
+          currentOutput,
+        };
+        nextComponentStates.set(comp.id, muxState);
+        nextEvalUnits.push(muxState);
+      } else if (comp.typeId === 'mux_2to1_8') {
+        const aNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const bNodes = comp.inputs.slice(8, 16).map((p) => p.nodes[0] ?? asNodeId(0));
+        const selNode = comp.inputs[16]?.nodes[0] ?? asNodeId(0);
+        const outNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const currentOutput =
+          mode === 'preserveState' && sameType && prev.kind === 'mux2to1_8'
+            ? prev.currentOutput
+            : 0;
+        writeByte(nextNodeStates, outNodes, currentOutput);
+        const muxState: Extract<EvalUnitState, { readonly kind: 'mux2to1_8' }> = {
+          kind: 'mux2to1_8',
+          typeId: 'mux_2to1_8',
+          aNodes,
+          bNodes,
+          selNode,
+          outNodes,
+          currentOutput,
+        };
+        nextComponentStates.set(comp.id, muxState);
+        nextEvalUnits.push(muxState);
+      } else if (comp.typeId === 'mux_4to1_1') {
+        const aNode = comp.inputs[0]?.nodes[0] ?? asNodeId(0);
+        const bNode = comp.inputs[1]?.nodes[0] ?? asNodeId(0);
+        const cNode = comp.inputs[2]?.nodes[0] ?? asNodeId(0);
+        const dNode = comp.inputs[3]?.nodes[0] ?? asNodeId(0);
+        const sel0Node = comp.inputs[4]?.nodes[0] ?? asNodeId(0);
+        const sel1Node = comp.inputs[5]?.nodes[0] ?? asNodeId(0);
+        const outNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
+        const currentOutput: LogicLevel =
+          mode === 'preserveState' && sameType && prev.kind === 'mux4to1_1'
+            ? prev.currentOutput
+            : 0;
+        nextNodeStates[outNode] = currentOutput;
+        const muxState: Extract<EvalUnitState, { readonly kind: 'mux4to1_1' }> = {
+          kind: 'mux4to1_1',
+          typeId: 'mux_4to1_1',
+          aNode,
+          bNode,
+          cNode,
+          dNode,
+          sel0Node,
+          sel1Node,
+          outNode,
+          currentOutput,
+        };
+        nextComponentStates.set(comp.id, muxState);
+        nextEvalUnits.push(muxState);
+      } else if (comp.typeId === 'mux_4to1_4') {
+        const aNodes = comp.inputs.slice(0, 4).map((p) => p.nodes[0] ?? asNodeId(0));
+        const bNodes = comp.inputs.slice(4, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const cNodes = comp.inputs.slice(8, 12).map((p) => p.nodes[0] ?? asNodeId(0));
+        const dNodes = comp.inputs.slice(12, 16).map((p) => p.nodes[0] ?? asNodeId(0));
+        const sel0Node = comp.inputs[16]?.nodes[0] ?? asNodeId(0);
+        const sel1Node = comp.inputs[17]?.nodes[0] ?? asNodeId(0);
+        const outNodes = comp.outputs.slice(0, 4).map((p) => p.nodes[0] ?? asNodeId(0));
+        const currentOutput =
+          mode === 'preserveState' && sameType && prev.kind === 'mux4to1_4'
+            ? prev.currentOutput
+            : 0;
+        writeByte(nextNodeStates, outNodes, currentOutput);
+        const muxState: Extract<EvalUnitState, { readonly kind: 'mux4to1_4' }> = {
+          kind: 'mux4to1_4',
+          typeId: 'mux_4to1_4',
+          aNodes,
+          bNodes,
+          cNodes,
+          dNodes,
+          sel0Node,
+          sel1Node,
+          outNodes,
+          currentOutput,
+        };
+        nextComponentStates.set(comp.id, muxState);
+        nextEvalUnits.push(muxState);
+      } else if (comp.typeId === 'arith_alu_8') {
+        const aNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const bNodes = comp.inputs.slice(8, 16).map((p) => p.nodes[0] ?? asNodeId(0));
+        const opNodes = comp.inputs.slice(16, 19).map((p) => p.nodes[0] ?? asNodeId(0));
+        const outNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const zeroNode = comp.outputs[8]?.nodes[0] ?? asNodeId(0);
+        const carryNode = comp.outputs[9]?.nodes[0] ?? asNodeId(0);
+        const negNode = comp.outputs[10]?.nodes[0] ?? asNodeId(0);
+        const ovfNode = comp.outputs[11]?.nodes[0] ?? asNodeId(0);
+
+        let currentOut = 0;
+        let currentZero: LogicLevel = 0;
+        let currentCarry: LogicLevel = 0;
+        let currentNeg: LogicLevel = 0;
+        let currentOvf: LogicLevel = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'alu8') {
+          currentOut = prev.currentOut;
+          currentZero = prev.currentZero;
+          currentCarry = prev.currentCarry;
+          currentNeg = prev.currentNeg;
+          currentOvf = prev.currentOvf;
+        }
+        writeByte(nextNodeStates, outNodes, currentOut);
+        nextNodeStates[zeroNode] = currentZero;
+        nextNodeStates[carryNode] = currentCarry;
+        nextNodeStates[negNode] = currentNeg;
+        nextNodeStates[ovfNode] = currentOvf;
+
+        const aluState: Extract<EvalUnitState, { readonly kind: 'alu8' }> = {
+          kind: 'alu8',
+          typeId: 'arith_alu_8',
+          aNodes,
+          bNodes,
+          opNodes,
+          outNodes,
+          zeroNode,
+          carryNode,
+          negNode,
+          ovfNode,
+          currentOut,
+          currentZero,
+          currentCarry,
+          currentNeg,
+          currentOvf,
+        };
+        nextComponentStates.set(comp.id, aluState);
+        nextEvalUnits.push(aluState);
+      } else if (comp.typeId === 'mem_rw_64k') {
+        const addrNodes = comp.inputs.slice(0, 16).map((p) => p.nodes[0] ?? asNodeId(0));
+        const dinNodes = comp.inputs.slice(16, 24).map((p) => p.nodes[0] ?? asNodeId(0));
+        const rwNode = comp.inputs[24]?.nodes[0] ?? asNodeId(0);
+        const clkNode = comp.inputs[25]?.nodes[0] ?? asNodeId(0);
+        const doutNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const readOnly = comp.params.readOnly ?? false;
+
+        let mem: Uint8Array;
+        let prevClk: LogicLevel = 0;
+        let doutCurrent = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'memRw64k') {
+          mem = prev.mem;
+          prevClk = prev.prevClk;
+          doutCurrent = prev.doutCurrent;
+        } else {
+          mem = decodeMemoryChunks(comp.params.initialChunks);
+        }
+        writeByte(nextNodeStates, doutNodes, doutCurrent);
+
+        const memState: Extract<EvalUnitState, { readonly kind: 'memRw64k' }> = {
+          kind: 'memRw64k',
+          typeId: 'mem_rw_64k',
+          addrNodes,
+          dinNodes,
+          rwNode,
+          clkNode,
+          doutNodes,
+          readOnly,
+          mem,
+          prevClk,
+          doutCurrent,
+        };
+        nextComponentStates.set(comp.id, memState);
+        nextEvalUnits.push(memState);
+      } else if (comp.typeId === 'io_ascii_display') {
+        const dNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const clkNode = comp.inputs[8]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[9]?.nodes[0] ?? asNodeId(0);
+
+        let buf: Uint8Array;
+        let prevClk: LogicLevel = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'asciiDisplay') {
+          buf = new Uint8Array(prev.buf);
+          prevClk = prev.prevClk;
+        } else {
+          buf = new Uint8Array(25);
+          buf.fill(0x20);
+        }
+
+        const asciiState: Extract<EvalUnitState, { readonly kind: 'asciiDisplay' }> = {
+          kind: 'asciiDisplay',
+          typeId: 'io_ascii_display',
+          componentId: comp.id,
+          dNodes,
+          clkNode,
+          rstNode,
+          buf,
+          prevClk,
+          dirty: true,
+        };
+        nextComponentStates.set(comp.id, asciiState);
+        nextEvalUnits.push(asciiState);
+        nextVramRegions.push(asciiState);
+      } else if (comp.typeId === 'io_dot_matrix_16') {
+        const aNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const valNode = comp.inputs[8]?.nodes[0] ?? asNodeId(0);
+        const clkNode = comp.inputs[9]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[10]?.nodes[0] ?? asNodeId(0);
+
+        let pixels: Uint8Array;
+        let prevClk: LogicLevel = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'dotMatrix16') {
+          pixels = new Uint8Array(prev.pixels);
+          prevClk = prev.prevClk;
+        } else {
+          pixels = new Uint8Array(256);
+        }
+
+        const dmState: Extract<EvalUnitState, { readonly kind: 'dotMatrix16' }> = {
+          kind: 'dotMatrix16',
+          typeId: 'io_dot_matrix_16',
+          componentId: comp.id,
+          aNodes,
+          valNode,
+          clkNode,
+          rstNode,
+          pixels,
+          prevClk,
+          dirty: true,
+        };
+        nextComponentStates.set(comp.id, dmState);
+        nextEvalUnits.push(dmState);
+        nextVramRegions.push(dmState);
       } else {
         const inNodes = comp.inputs.map((p) => p.nodes[0] ?? asNodeId(0));
         const outNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
@@ -993,6 +2079,7 @@ export class MockSimEngine {
     this.componentStates = nextComponentStates;
     this.evalUnits = nextEvalUnits;
     this.clocks = nextClocks;
+    this.vramRegions = nextVramRegions;
   }
 
   reset(heldButtons: readonly ComponentId[] = [], ringFenceWriteIdx = 0, fenceArenaGen = 0): void {
@@ -1103,6 +2190,14 @@ export class MockSimEngine {
           update.unit.currentOutput = update.nextOutput;
           this.nodeStates[update.unit.outNode] = update.nextOutput;
           break;
+        case 'muxBit':
+          update.unit.currentOutput = update.nextOutput;
+          this.nodeStates[update.unit.outNode] = update.nextOutput;
+          break;
+        case 'muxBus':
+          update.unit.currentOutput = update.nextOutput;
+          writeByte(this.nodeStates, update.unit.outNodes, update.nextOutput);
+          break;
         case 'flipflop':
           update.unit.storedQ = update.nextQ;
           update.unit.prevClk = update.nextPrevClk;
@@ -1122,11 +2217,80 @@ export class MockSimEngine {
           update.unit.outCurrent = update.nextCount;
           writeByte(this.nodeStates, update.unit.qNodes, update.nextCount);
           break;
+        case 'rollLatch8':
+          update.unit.storedValue = update.nextVal;
+          update.unit.storedCout = update.nextCout;
+          update.unit.prevClk = update.nextPrevClk;
+          update.unit.outCurrent = update.nextVal;
+          update.unit.outCoutCurrent = update.nextCout;
+          writeByte(this.nodeStates, update.unit.qNodes, update.nextVal);
+          this.nodeStates[update.unit.coutNode] = update.nextCout;
+          break;
         case 'adder8':
           update.unit.currentSum = update.nextSum;
           update.unit.currentCout = update.nextCout;
           writeByte(this.nodeStates, update.unit.sumNodes, update.nextSum);
           this.nodeStates[update.unit.coutNode] = update.nextCout;
+          break;
+        case 'alu8':
+          update.unit.currentOut = update.nextOut;
+          update.unit.currentZero = update.nextZero;
+          update.unit.currentCarry = update.nextCarry;
+          update.unit.currentNeg = update.nextNeg;
+          update.unit.currentOvf = update.nextOvf;
+          writeByte(this.nodeStates, update.unit.outNodes, update.nextOut);
+          this.nodeStates[update.unit.zeroNode] = update.nextZero;
+          this.nodeStates[update.unit.carryNode] = update.nextCarry;
+          this.nodeStates[update.unit.negNode] = update.nextNeg;
+          this.nodeStates[update.unit.ovfNode] = update.nextOvf;
+          break;
+        case 'memRw64k':
+          update.unit.prevClk = update.nextPrevClk;
+          if (update.write !== null) {
+            update.unit.mem[update.write[0]] = update.write[1];
+          }
+          update.unit.doutCurrent = update.nextDout;
+          writeByte(this.nodeStates, update.unit.doutNodes, update.nextDout);
+          break;
+        case 'asciiDisplay':
+          update.unit.prevClk = update.nextPrevClk;
+          if (update.action === 'clear') {
+            if (update.unit.buf.some((b) => b !== 0x20)) {
+              update.unit.buf.fill(0x20);
+              update.unit.dirty = true;
+            }
+          } else if (update.action === 'push') {
+            const ch = update.pushByte;
+            let changed = false;
+            for (let i = 0; i < 24; i++) {
+              if ((update.unit.buf[i] ?? 0) !== (update.unit.buf[i + 1] ?? 0)) {
+                changed = true;
+                break;
+              }
+            }
+            if (!changed && (update.unit.buf[24] ?? 0) !== ch) {
+              changed = true;
+            }
+            update.unit.buf.copyWithin(0, 1, 25);
+            update.unit.buf[24] = ch;
+            if (changed) {
+              update.unit.dirty = true;
+            }
+          }
+          break;
+        case 'dotMatrix16':
+          update.unit.prevClk = update.nextPrevClk;
+          if (update.action === 'clear') {
+            if (update.unit.pixels.some((p) => p !== 0)) {
+              update.unit.pixels.fill(0);
+              update.unit.dirty = true;
+            }
+          } else if (update.action === 'setPixel') {
+            if ((update.unit.pixels[update.addr] ?? 0) !== update.val) {
+              update.unit.pixels[update.addr] = update.val;
+              update.unit.dirty = true;
+            }
+          }
           break;
       }
     }

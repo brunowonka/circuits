@@ -24,6 +24,7 @@ import {
   SAMPLE_MANIFEST_RAW,
   SEVEN_SEG_BLANK_VECTOR,
   SEVEN_SEG_DIGIT_TRUTH_TABLE,
+  type SampleSlug,
   createSampleFetchFn,
   findComponentByLabel,
   findComponentInBox,
@@ -51,14 +52,7 @@ function pt(x: number, y: number): { readonly x: GridX; readonly y: GridY } {
   return { x: asGridX(x), y: asGridY(y) };
 }
 
-async function loadSampleSlug(
-  h: E2EWorkspaceHarness,
-  slug:
-    | '8-bit-adder-with-gates'
-    | '8-bit-counter-with-gates'
-    | 'flip-flops-with-gates'
-    | '7-segment-encoder',
-): Promise<void> {
+async function loadSampleSlug(h: E2EWorkspaceHarness, slug: SampleSlug): Promise<void> {
   await h.workspace.openProjectManagerModal();
   h.workspace.setProjectManagerTab('samples');
   await vi.waitFor(() => {
@@ -557,11 +551,11 @@ describe('Phase 7 Tier 2: Sample Project Picker & Curated Samples Boundary & Neg
 
       await hRace.workspace.retryLoadSamplesManifest();
       expect(hRace.workspace.samplesManifestStatus).toBe('ready');
-      expect(hRace.workspace.samplesList).toHaveLength(4);
+      expect(hRace.workspace.samplesList).toHaveLength(6);
 
       releaseFirst();
       await Promise.resolve();
-      expect(hRace.workspace.samplesList).toHaveLength(4);
+      expect(hRace.workspace.samplesList).toHaveLength(6);
       expect(hRace.workspace.samplesList.some((s) => s.id === 'stale-sample')).toBe(false);
     });
   });

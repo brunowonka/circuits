@@ -1723,3 +1723,237 @@ fn t5_wasm_01_invalid_apply_input_poke_args_and_neg_zero_input8_param() -> Resul
     )?;
     Ok(())
 }
+
+#[test]
+fn comp_022_to_036_ffi_loading_vram_descriptors_and_memory_rpcs() -> Result<(), String> {
+    let pin_objs = |start: u32, count: u32| -> Vec<Value> {
+        (start..start + count)
+            .map(|n| json!({ "bitWidth": 1, "nodes": [n] }))
+            .collect()
+    };
+
+    let mut engine = WasmSimEngine::new();
+
+    // Load all 15 new components including MAX_SAFE_COMPONENT_ID on dot matrix
+    let net_all = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 1,
+        "nodeCount": 128,
+        "components": [
+            { "id": 22, "typeId": "seq_roll_latch_8", "inputs": pin_objs(0, 14), "outputs": pin_objs(0, 9), "params": {} },
+            { "id": 23, "typeId": "mux_2to1_1", "inputs": pin_objs(0, 3), "outputs": pin_objs(9, 1), "params": {} },
+            { "id": 24, "typeId": "mux_2to1_4", "inputs": pin_objs(0, 9), "outputs": pin_objs(10, 4), "params": {} },
+            { "id": 25, "typeId": "mux_2to1_8", "inputs": pin_objs(0, 17), "outputs": pin_objs(14, 8), "params": {} },
+            { "id": 26, "typeId": "mux_4to1_1", "inputs": pin_objs(0, 6), "outputs": pin_objs(22, 1), "params": {} },
+            { "id": 27, "typeId": "mux_4to1_4", "inputs": pin_objs(0, 18), "outputs": pin_objs(23, 4), "params": {} },
+            { "id": 28, "typeId": "gate_and_4", "inputs": pin_objs(0, 4), "outputs": pin_objs(27, 1), "params": {} },
+            { "id": 29, "typeId": "gate_and_8", "inputs": pin_objs(0, 8), "outputs": pin_objs(28, 1), "params": {} },
+            { "id": 30, "typeId": "gate_nor_4", "inputs": pin_objs(0, 4), "outputs": pin_objs(29, 1), "params": {} },
+            { "id": 31, "typeId": "gate_nor_8", "inputs": pin_objs(0, 8), "outputs": pin_objs(30, 1), "params": {} },
+            { "id": 32, "typeId": "gate_xnor", "inputs": pin_objs(0, 2), "outputs": pin_objs(31, 1), "params": {} },
+            { "id": 33, "typeId": "arith_alu_8", "inputs": pin_objs(0, 19), "outputs": pin_objs(32, 12), "params": {} },
+            { "id": 34, "typeId": "io_ascii_display", "inputs": pin_objs(0, 10), "outputs": [], "params": {} },
+            {
+                "id": 35,
+                "typeId": "mem_rw_64k",
+                "inputs": pin_objs(0, 26),
+                "outputs": pin_objs(44, 8),
+                "params": {
+                    "readOnly": true,
+                    "initialChunks": [{ "offset": 0, "dataB64": "SGVsbG8gV29ybGQgICAgIP8=" }]
+                }
+            },
+            { "id": MAX_SAFE_COMPONENT_ID, "typeId": "io_dot_matrix_16", "inputs": pin_objs(0, 11), "outputs": [], "params": {} }
+        ]
+    })
+    .to_string();
+    assert_ok_load(&mut engine, &net_all, false, "[]", 128)?;
+
+    // VRAM descriptor getters (all 9 methods)
+    assert_eq_val(&engine.vram_region_count(), &2, "vram_region_count")?;
+    assert_eq_val(&engine.vram_component_id(0), &34.0, "slot 0 component_id")?;
+    assert_eq_val(&engine.vram_width(0), &25, "slot 0 width")?;
+    assert_eq_val(&engine.vram_height(0), &1, "slot 0 height")?;
+    assert_eq_val(&engine.vram_pixel_format(0), &1, "slot 0 pixel_format")?;
+    assert_eq_val(&engine.vram_stride_bytes(0), &25, "slot 0 stride")?;
+    assert_eq_val(&engine.vram_slice_len(0), &25, "slot 0 len")?;
+    assert_eq_val(&engine.take_vram_dirty_flag(0), &true, "slot 0 dirty")?;
+    assert_eq_val(&engine.take_vram_dirty_flag(0), &false, "slot 0 clean")?;
+    if engine.sync_vram_slice_ptr(0).is_null() {
+        return Err("slot 0 ptr must not be null".to_string());
+    }
+
+    assert_eq_val(
+        &engine.vram_component_id(1),
+        &(MAX_SAFE_COMPONENT_ID as f64),
+        "slot 1 MAX_SAFE_COMPONENT_ID",
+    )?;
+    assert_eq_val(&engine.vram_width(1), &16, "slot 1 width")?;
+    assert_eq_val(&engine.vram_height(1), &16, "slot 1 height")?;
+    assert_eq_val(&engine.vram_pixel_format(1), &1, "slot 1 pixel_format")?;
+    assert_eq_val(&engine.vram_stride_bytes(1), &16, "slot 1 stride")?;
+    assert_eq_val(&engine.vram_slice_len(1), &256, "slot 1 len")?;
+    assert_eq_val(&engine.take_vram_dirty_flag(1), &true, "slot 1 dirty")?;
+    if engine.sync_vram_slice_ptr(1).is_null() {
+        return Err("slot 1 ptr must not be null".to_string());
+    }
+
+    // Out-of-range VRAM slot getters return 0 / false / non-null dangling ptr
+    for bad_slot in [2_u32, u32::MAX] {
+        assert_eq_val(&engine.vram_component_id(bad_slot), &0.0, "oob id")?;
+        assert_eq_val(&engine.vram_width(bad_slot), &0, "oob width")?;
+        assert_eq_val(&engine.vram_height(bad_slot), &0, "oob height")?;
+        assert_eq_val(&engine.vram_pixel_format(bad_slot), &0, "oob fmt")?;
+        assert_eq_val(&engine.vram_stride_bytes(bad_slot), &0, "oob stride")?;
+        assert_eq_val(&engine.vram_slice_len(bad_slot), &0, "oob len")?;
+        assert_eq_val(&engine.take_vram_dirty_flag(bad_slot), &false, "oob dirty")?;
+        if engine.sync_vram_slice_ptr(bad_slot).is_null() {
+            return Err("oob ptr must not be null".to_string());
+        }
+    }
+
+    // Memory RPCs: copy_memory_slice & write_memory_slice (including ROM write-through + Reset restore)
+    let mut buf17 = [0_u8; 17];
+    let err_read = engine.copy_memory_slice(35, 0, &mut buf17);
+    if !err_read.is_empty() {
+        return Err(format!("copy_memory_slice failed: {err_read}"));
+    }
+    assert_eq_val(
+        &&buf17[..],
+        &b"Hello World     \xFF".as_slice(),
+        "initial ROM bytes",
+    )?;
+
+    let err_write = engine.write_memory_slice(35, 65_535, &[0xAB]);
+    if !err_write.is_empty() {
+        return Err(format!("write_memory_slice at 65535 failed: {err_write}"));
+    }
+    let mut last_byte = [0_u8; 1];
+    assert_eq_val(
+        &engine.copy_memory_slice(35, 65_535, &mut last_byte),
+        &String::new(),
+        "read 65535",
+    )?;
+    assert_eq_val(&last_byte, &[0xAB], "wrote 0xAB to ROM 65535")?;
+
+    // Full 64 KiB read/write
+    let full_pattern = vec![0x5A_u8; 65_536];
+    assert_eq_val(
+        &engine.write_memory_slice(35, 0, &full_pattern),
+        &String::new(),
+        "write full 64KiB",
+    )?;
+    let mut full_read = vec![0_u8; 65_536];
+    assert_eq_val(
+        &engine.copy_memory_slice(35, 0, &mut full_read),
+        &String::new(),
+        "read full 64KiB",
+    )?;
+    assert_eq_val(&full_read, &full_pattern, "64KiB roundtrip")?;
+
+    // Reset restores initialChunks
+    assert_eq_val(&engine.reset("[]"), &String::new(), "reset")?;
+    assert_eq_val(
+        &engine.copy_memory_slice(35, 0, &mut buf17),
+        &String::new(),
+        "read after reset",
+    )?;
+    assert_eq_val(
+        &&buf17[..],
+        &b"Hello World     \xFF".as_slice(),
+        "reset restored ROM",
+    )?;
+
+    // Invalid memory RPC args -> INVALID_COMMAND_ARGS
+    for bad_res in [
+        engine.copy_memory_slice(0, 0, &mut last_byte),
+        engine.copy_memory_slice(999, 0, &mut last_byte),
+        engine.copy_memory_slice(33, 0, &mut last_byte),
+        engine.copy_memory_slice(35, 65_536, &mut last_byte),
+        engine.copy_memory_slice(35, 0, &mut []),
+        engine.copy_memory_slice(35, 65_535, &mut [0_u8; 2]),
+        engine.write_memory_slice(0, 0, &[1]),
+        engine.write_memory_slice(999, 0, &[1]),
+        engine.write_memory_slice(33, 0, &[1]),
+        engine.write_memory_slice(35, 65_536, &[1]),
+        engine.write_memory_slice(35, 0, &[]),
+        engine.write_memory_slice(35, 65_535, &[1, 2]),
+    ] {
+        let _ = assert_error_code(&bad_res, "INVALID_COMMAND_ARGS", "memory RPC invalid args")?;
+    }
+
+    // Invalid mem_rw_64k JSON params & base64 cases
+    for bad_params in [
+        json!("not-obj"),
+        json!({ "readOnly": "true" }),
+        json!({ "initialChunks": "not-array" }),
+        json!({ "initialChunks": ["not-obj"] }),
+        json!({ "initialChunks": [{ "offset": -1, "dataB64": "QQ==" }] }),
+        json!({ "initialChunks": [{ "offset": 65_536, "dataB64": "QQ==" }] }),
+        json!({ "initialChunks": [{ "offset": 0, "dataB64": 123 }] }),
+        json!({ "initialChunks": [{ "offset": 0, "dataB64": "" }] }),
+        json!({ "initialChunks": [{ "offset": 0, "dataB64": "QR==" }] }),
+        json!({ "initialChunks": [{ "offset": 65_535, "dataB64": "QUI=" }] }),
+        json!({ "initialChunks": [{ "offset": 0, "dataB64": "QQ==" }, { "offset": 0, "dataB64": "Qg==" }] }),
+    ] {
+        let bad_net = json!({
+            "schemaVersion": 1,
+            "netlistGeneration": 2,
+            "nodeCount": 34,
+            "components": [{
+                "id": 1,
+                "typeId": "mem_rw_64k",
+                "inputs": pin_objs(0, 26),
+                "outputs": pin_objs(26, 8),
+                "params": bad_params
+            }]
+        })
+        .to_string();
+        assert_diagnostic(
+            &engine.load_netlist(&bad_net, false, "[]", 64),
+            "InvalidParam",
+            Some(1),
+            None,
+            None,
+            &format!("mem_rw_64k bad params {bad_params}"),
+        )?;
+    }
+
+    // MultiDriverNode self-contention on arith_alu_8 & InvalidPinArity on new component
+    let alu_self = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 3,
+        "nodeCount": 32,
+        "components": [{
+            "id": 33,
+            "typeId": "arith_alu_8",
+            "inputs": pin_objs(0, 19),
+            "outputs": [
+                { "bitWidth": 1, "nodes": [19] },
+                { "bitWidth": 1, "nodes": [20] },
+                { "bitWidth": 1, "nodes": [21] },
+                { "bitWidth": 1, "nodes": [22] },
+                { "bitWidth": 1, "nodes": [23] },
+                { "bitWidth": 1, "nodes": [24] },
+                { "bitWidth": 1, "nodes": [25] },
+                { "bitWidth": 1, "nodes": [26] },
+                { "bitWidth": 1, "nodes": [27] },
+                { "bitWidth": 1, "nodes": [28] },
+                { "bitWidth": 1, "nodes": [29] },
+                { "bitWidth": 1, "nodes": [19] }
+            ],
+            "params": {}
+        }]
+    })
+    .to_string();
+    assert_diagnostic(
+        &engine.load_netlist(&alu_self, false, "[]", 64),
+        "MultiDriverNode",
+        Some(33),
+        Some(33),
+        Some(19),
+        "arith_alu_8 self-contention",
+    )?;
+
+    Ok(())
+}

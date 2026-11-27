@@ -1260,12 +1260,12 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
   // F11: Searchable Parts Palette
   // ---------------------------------------------------------------------------
   describe('F11: Searchable Parts Palette', () => {
-    it('T1-F11-01: default palette contains all 21 built-in COMP-* parts, 2 port markers, and 2 annotations', async () => {
+    it('T1-F11-01: default palette contains all 36 built-in COMP-* parts, 2 port markers, and 2 annotations', async () => {
       const h = await makeHarness();
       const all = getAllCatalogDescriptors(h.workspace.customIcRegistry);
-      expect(h.workspace.filteredCatalog).toHaveLength(25);
-      expect(all).toHaveLength(25);
-      expect(BUILTIN_CATALOG).toHaveLength(21);
+      expect(h.workspace.filteredCatalog).toHaveLength(40);
+      expect(all).toHaveLength(40);
+      expect(BUILTIN_CATALOG).toHaveLength(36);
       expect(PORT_MARKER_CATALOG).toHaveLength(2);
     });
 
@@ -1275,7 +1275,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       expect(h.workspace.filteredCatalog.map((d) => d.typeId)).toEqual(['io_button']);
 
       h.workspace.setPaletteSearchQuery('logic');
-      expect(h.workspace.filteredCatalog).toHaveLength(6);
+      expect(h.workspace.filteredCatalog).toHaveLength(11);
 
       h.workspace.setPaletteSearchQuery('GATE_NAND');
       expect(h.workspace.filteredCatalog.map((d) => d.typeId)).toEqual(['gate_nand']);
@@ -1288,7 +1288,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
 
       h.dispatchKeydown({ key: 'Escape', targetTagName: 'INPUT' });
       expect(h.workspace.paletteSearchQuery).toBe('');
-      expect(h.workspace.filteredCatalog).toHaveLength(25);
+      expect(h.workspace.filteredCatalog).toHaveLength(40);
     });
 
     it('T1-F11-04: toggleArmPlacement arms and disarms armedComponentTypeId cleanly', async () => {
@@ -1836,6 +1836,12 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
         './phase7_t3_pairwise.test.ts',
         './phase7_t4_scenarios.test.ts',
         './phase7_t5_adversarial.test.ts',
+        './phase8_t1_features.test.ts',
+        './phase8_t2_boundaries.test.ts',
+        './phase8_t3_pairwise.test.ts',
+        './phase8_t4_scenarios.test.ts',
+        './phase8_t5_adversarial.test.ts',
+        './phase9_samples.test.ts',
       ]);
       const actualE2eSources = Object.keys(allE2eSources).sort();
       for (const file of actualE2eSources) {
@@ -1858,7 +1864,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       const allE2eSources = { ...e2eSources, ...e2eTestSources };
       const fileCount = Object.keys(allE2eSources).length;
       expect(fileCount).toBeGreaterThanOrEqual(16);
-      expect(fileCount).toBeLessThanOrEqual(33);
+      expect(fileCount).toBeLessThanOrEqual(39);
       for (const [path, src] of Object.entries(allE2eSources)) {
         const importLines = src.match(/from\s+['"]\.\.\/[^'"]+['"]/g) ?? [];
         for (const imp of importLines) {

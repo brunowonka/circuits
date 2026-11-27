@@ -1,5 +1,5 @@
 import type { ComponentId, GridX, GridY, LogicLevel, SubcircuitId, WireId } from './ids';
-import type { BuiltinComponentTypeId } from './netlist';
+import type { BuiltinComponentTypeId, MemoryChunkDto } from './netlist';
 
 export type PortMarkerTypeId = 'port_input' | 'port_output';
 
@@ -33,6 +33,8 @@ export interface ComponentParams {
   readonly radix?: DisplayRadix;
   readonly signed?: boolean;
   readonly activeLow?: boolean;
+  readonly readOnly?: boolean;
+  readonly initialChunks?: readonly MemoryChunkDto[];
   readonly width?: number;
   readonly height?: number;
   readonly lineStyle?: AnnotationLineStyle;
@@ -100,13 +102,26 @@ const BUILTIN_TYPE_MAP: Readonly<Record<BuiltinComponentTypeId, true>> = {
   gate_or: true,
   gate_nor: true,
   gate_xor: true,
+  gate_and_4: true,
+  gate_and_8: true,
+  gate_nor_4: true,
+  gate_nor_8: true,
+  gate_xnor: true,
+  mux_2to1_1: true,
+  mux_2to1_4: true,
+  mux_2to1_8: true,
+  mux_4to1_1: true,
+  mux_4to1_4: true,
   ff_d: true,
   ff_sr: true,
   ff_jk: true,
   ff_t: true,
   seq_latch_8: true,
   seq_counter_8: true,
+  seq_roll_latch_8: true,
   arith_adder_8: true,
+  arith_alu_8: true,
+  mem_rw_64k: true,
   io_button: true,
   io_switch: true,
   io_clock: true,
@@ -115,6 +130,8 @@ const BUILTIN_TYPE_MAP: Readonly<Record<BuiltinComponentTypeId, true>> = {
   io_7seg: true,
   io_color_led: true,
   io_scope_8: true,
+  io_ascii_display: true,
+  io_dot_matrix_16: true,
 };
 
 const BUILTIN_TYPE_SET: ReadonlySet<string> = new Set<BuiltinComponentTypeId>(

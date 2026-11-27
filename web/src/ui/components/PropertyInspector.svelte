@@ -1,5 +1,6 @@
 <script lang="ts">
 import {
+  ALU_OPCODE_TABLE,
   type AnnotationFontSize,
   type AnnotationLineStyle,
   type ComponentId,
@@ -17,16 +18,36 @@ import {
   ADDER_A_PIN_NAMES,
   ADDER_B_PIN_NAMES,
   ADDER_SUM_PIN_NAMES,
+  ALU_OP_PIN_NAMES,
+  ALU_OUT_PIN_NAMES,
   COLOR_LED_PIN_NAMES,
+  DOT_MATRIX_ADDR_PIN_NAMES,
+  GATE_IN4_PIN_NAMES,
   INPUT8_PIN_NAMES,
   LATCH_D_PIN_NAMES,
+  MEM_ADDR_PIN_NAMES,
+  MEM_DIN_PIN_NAMES,
+  MEM_DOUT_PIN_NAMES,
+  MUX_A4_PIN_NAMES,
+  MUX_B4_PIN_NAMES,
+  MUX_C4_PIN_NAMES,
+  MUX_D4_PIN_NAMES,
+  MUX_OUT4_PIN_NAMES,
+  MUX_SEL2_PIN_NAMES,
   Q_BYTE_PIN_NAMES,
   SCOPE8_PIN_NAMES,
+  countLitMatrixPixels,
+  decodeAsciiVramString,
+  decodeDotMatrixCoords,
+  formatAsciiByteHint,
+  formatHex16,
+  formatHexNibble,
   formatInput8EditValue,
   formatRgbHex,
   parseAnnotationDimension,
   parseInput8Value,
   readBitGroup,
+  summarizeMemoryChunks,
 } from '../state/inspectorHelpers';
 import type { WorkspaceStore } from '../state/workspace.svelte';
 import { formatFrequencyHz } from '../state/workspaceLogic';
@@ -100,7 +121,20 @@ const GATE_EQUATIONS: Readonly<Record<string, string>> = {
   gate_or: 'Y = A ∨ B',
   gate_nor: 'Y = ¬(A ∨ B)',
   gate_xor: 'Y = A ⊕ B',
+  gate_xnor: 'Y = ¬(A ⊕ B)',
+  gate_and_4: 'Y = in0 ∧ in1 ∧ in2 ∧ in3',
+  gate_and_8: 'Y = ∧(in0..in7) (1 iff 0xFF)',
+  gate_nor_4: 'Y = ¬(in0 ∨ in1 ∨ in2 ∨ in3)',
+  gate_nor_8: 'Y = ¬∨(in0..in7) (1 iff 0x00)',
 };
+
+const MUX_TYPES: ReadonlySet<string> = new Set([
+  'mux_2to1_1',
+  'mux_2to1_4',
+  'mux_2to1_8',
+  'mux_4to1_1',
+  'mux_4to1_4',
+]);
 
 let clockValidationErrorState = $state<{
   compId: ComponentId;
@@ -191,6 +225,10 @@ const multiSelectionBreakdown = $derived.by(() => {
 
 function isGateType(typeId: string): boolean {
   return typeId in GATE_EQUATIONS;
+}
+
+function isMuxType(typeId: string): boolean {
+  return MUX_TYPES.has(typeId);
 }
 
 function handleProjectTitleCommit(event: Event): void {
@@ -427,8 +465,10 @@ function handleInputEnter(event: KeyboardEvent): void {
       </section>
     </div>
   {:else if workspace.inspectorMode === 'single' && selectedComp !== null}
-    {@const pinNodes = workspace.getComponentPinNodes(selectedComp.id)}
-    {@const pinStates = workspace.getComponentPinStates(selectedComp.id)}
+    {@const pinNodes =
+      workspace.activePeekIc !== null ? undefined : workspace.getComponentPinNodes(selectedComp.id)}
+    {@const pinStates =
+      workspace.activePeekIc !== null ? {} : workspace.getComponentPinStates(selectedComp.id)}
     {@const displayWidth =
       selectedComp.typeId === 'anno_box'
         ? (selectedComp.params.width ?? selectedDesc?.gridWidth ?? 8)
@@ -501,7 +541,74 @@ function handleInputEnter(event: KeyboardEvent): void {
         {#if isGateType(selectedComp.typeId)}
           <div class="info-box">
             <div class="mono-val">{GATE_EQUATIONS[selectedComp.typeId]}</div>
+            {#if selectedComp.typeId === 'gate_and_4' || selectedComp.typeId === 'gate_nor_4'}
+              {@const in4 = readBitGroup(pinStates, GATE_IN4_PIN_NAMES)}
+              <div class="mono-val">IN[3:0]: {formatHexNibble(in4)} | OUT={pinStates.out ?? 0}</div>
+            {:else if selectedComp.typeId === 'gate_and_8' || selectedComp.typeId === 'gate_nor_8'}
+              {@const in8 = readBitGroup(pinStates, SCOPE8_PIN_NAMES)}
+              <div class="mono-val">
+                IN[7:0]: {formatByteValue(in8, 'hex', false)} ({formatByteValue(in8, 'bin', false)}) |
+                OUT={pinStates.out ?? 0}
+              </div>
+            {:else if selectedComp.typeId === 'gate_xnor'}
+              <div class="mono-val">
+                A={pinStates.a ?? 0}, B={pinStates.b ?? 0} &rarr; OUT={pinStates.out ?? 0}
+              </div>
+              <div class="muted-note">Settles 0&rarr;1 on Tick 0&rarr;1 when A == B.</div>
+            {/if}
             <div class="muted-note">Unit propagation delay: 1 simulation tick</div>
+          </div>
+        {:else if isMuxType(selectedComp.typeId)}
+          <div class="info-box">
+            <div>Multiplexer ({selectedDesc?.reqId ?? 'MUX'})</div>
+            {#if selectedComp.typeId === 'mux_2to1_1'}
+              {@const sel = pinStates.sel ?? 0}
+              <div class="mono-val">
+                SEL={sel} &rarr; Channel {sel === 1 ? 'B' : 'A'} (OUT={pinStates.out ?? 0})
+              </div>
+            {:else if selectedComp.typeId === 'mux_2to1_4'}
+              {@const sel = pinStates.sel ?? 0}
+              {@const a4 = readBitGroup(pinStates, MUX_A4_PIN_NAMES)}
+              {@const b4 = readBitGroup(pinStates, MUX_B4_PIN_NAMES)}
+              {@const out4 = readBitGroup(pinStates, MUX_OUT4_PIN_NAMES)}
+              <div class="mono-val">
+                SEL={sel} &rarr; {sel === 1 ? 'B' : 'A'} | A={formatHexNibble(a4)} B=
+                {formatHexNibble(b4)} &rarr; OUT={formatHexNibble(out4)}
+              </div>
+            {:else if selectedComp.typeId === 'mux_2to1_8'}
+              {@const sel = pinStates.sel ?? 0}
+              {@const a8 = readBitGroup(pinStates, ADDER_A_PIN_NAMES)}
+              {@const b8 = readBitGroup(pinStates, ADDER_B_PIN_NAMES)}
+              {@const out8 = readBitGroup(pinStates, ALU_OUT_PIN_NAMES)}
+              <div class="mono-val">
+                SEL={sel} &rarr; {sel === 1 ? 'B' : 'A'} | A={formatByteValue(a8, 'hex', false)} B=
+                {formatByteValue(b8, 'hex', false)} &rarr; OUT={formatByteValue(out8, 'hex', false)}
+              </div>
+            {:else if selectedComp.typeId === 'mux_4to1_1'}
+              {@const sel2 = readBitGroup(pinStates, MUX_SEL2_PIN_NAMES)}
+              {@const channelName = ['A', 'B', 'C', 'D'][sel2] ?? 'A'}
+              <div class="mono-val">
+                SEL={sel2} ({pinStates.sel1 ?? 0}
+                {pinStates.sel0 ?? 0}) &rarr; Channel {channelName} (OUT={pinStates.out ?? 0})
+              </div>
+            {:else if selectedComp.typeId === 'mux_4to1_4'}
+              {@const sel2 = readBitGroup(pinStates, MUX_SEL2_PIN_NAMES)}
+              {@const channelName = ['A', 'B', 'C', 'D'][sel2] ?? 'A'}
+              {@const a4 = readBitGroup(pinStates, MUX_A4_PIN_NAMES)}
+              {@const b4 = readBitGroup(pinStates, MUX_B4_PIN_NAMES)}
+              {@const c4 = readBitGroup(pinStates, MUX_C4_PIN_NAMES)}
+              {@const d4 = readBitGroup(pinStates, MUX_D4_PIN_NAMES)}
+              {@const out4 = readBitGroup(pinStates, MUX_OUT4_PIN_NAMES)}
+              <div class="mono-val">
+                SEL={sel2} ({pinStates.sel1 ?? 0}
+                {pinStates.sel0 ?? 0}) &rarr; {channelName} | OUT={formatHexNibble(out4)}
+              </div>
+              <div class="mono-val">
+                A={formatHexNibble(a4)} B={formatHexNibble(b4)} C={formatHexNibble(c4)} D=
+                {formatHexNibble(d4)}
+              </div>
+            {/if}
+            <div class="muted-note">Combinational (1 tick). Unwired sel defaults to 0 (Channel A).</div>
           </div>
         {:else if selectedComp.typeId === 'io_button'}
           <div class="info-box">
@@ -814,6 +921,74 @@ function handleInputEnter(event: KeyboardEvent): void {
               R[7:5]=r2..r0 | G[4:2]=g2..g0 | B[1:0]=b1..b0 (0x00 unlit)
             </div>
           </div>
+        {:else if selectedComp.typeId === 'io_ascii_display'}
+          {@const vram =
+            workspace.activePeekIc !== null ? null : workspace.readVramRegion(selectedComp.id)}
+          {@const previewText = decodeAsciiVramString(vram?.data, 25)}
+          {@const dByte = readBitGroup(pinStates, LATCH_D_PIN_NAMES)}
+          {@const clkVal = pinStates.clk ?? 0}
+          {@const rstVal = pinStates.rst ?? 0}
+          <span class="field-label">Live 25-Char Buffer Preview (VRAM)</span>
+          <div class="ascii-preview-well" aria-label="ASCII display buffer preview">{previewText}</div>
+          <div class="info-box">
+            <div class="section-title">LIVE INPUT PINS (SAB)</div>
+            <div class="mono-val">
+              D0..7: {formatByteValue(dByte, 'hex', false)} ({formatAsciiByteHint(dByte)}) | CLK=
+              {clkVal}
+            </div>
+            <div class="mono-val">RST={rstVal} (Active-high clear)</div>
+          </div>
+          <div class="info-box">
+            <div class="section-title">BYTE &amp; CONTROL RULES (COMP-034)</div>
+            <div class="muted-note">
+              <code>0x00</code>: No-op &bull; <code>0xFF</code>: Clear all 25 chars to space &bull;
+              <code>0x20..0x7E</code>: Scroll left &amp; append &bull; Other: Scroll left &amp;
+              <code>?</code>. Async <code>RST=1</code> clears immediately.
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'io_dot_matrix_16'}
+          {@const activeColor = selectedComp.params.color ?? 'red'}
+          {@const vram =
+            workspace.activePeekIc !== null ? null : workspace.readVramRegion(selectedComp.id)}
+          {@const litCount = countLitMatrixPixels(vram?.data)}
+          {@const addrByte = readBitGroup(pinStates, DOT_MATRIX_ADDR_PIN_NAMES)}
+          {@const coords = decodeDotMatrixCoords(addrByte)}
+          {@const valPin = pinStates.val ?? 0}
+          {@const clkPin = pinStates.clk ?? 0}
+          {@const rstPin = pinStates.rst ?? 0}
+          <span class="field-label">LED Pixel Color (COMP-036)</span>
+          <div class="swatch-grid">
+            {#each LED_COLORS as color (color)}
+              <button
+                type="button"
+                class="swatch-btn"
+                class:active={activeColor === color}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() =>
+                  workspace.updateComponentProps(selectedComp.id, { params: { color } })}
+              >
+                <span class="swatch-dot" style:background-color={LED_COLOR_TOKENS[color].lit}></span>
+                <span class="swatch-name">{color}</span>
+              </button>
+            {/each}
+          </div>
+          <div class="info-box">
+            <div class="section-title">LIVE VRAM MATRIX STATUS</div>
+            <div class="mono-val">Lit Pixels: {litCount} / 256</div>
+            <div class="mono-val">
+              Target Addr: {formatByteValue(addrByte, 'hex', false)} (Row {coords.row}, Col{' '}
+              {coords.col})
+            </div>
+            <div class="mono-val">VAL={valPin} | CLK={clkPin} | RST={rstPin}</div>
+          </div>
+          <div class="info-box">
+            <div class="section-title">RASTER MAPPING &amp; SCALING</div>
+            <div class="muted-note">
+              <code>addr = (row &lt;&lt; 4) | col</code> (row = <code>a[7:4]</code>, col =
+              <code>a[3:0]</code>). 16&times;16 <code>R8_UNORM</code> texture with
+              <code>scaleMode = 'nearest'</code> (<code>REQ-REND-004</code>).
+            </div>
+          </div>
         {:else if isFlipFlopType(selectedComp.typeId)}
           {@const ffRule = FF_RULES[selectedComp.typeId]}
           <div class="info-box">
@@ -847,6 +1022,94 @@ function handleInputEnter(event: KeyboardEvent): void {
               Count: {formatByteValue(qByte, 'hex', false)} ({qByte}) | RST={pinStates.rst ?? 0}
             </div>
           </div>
+        {:else if selectedComp.typeId === 'seq_roll_latch_8'}
+          {@const qByte = readBitGroup(pinStates, Q_BYTE_PIN_NAMES)}
+          {@const dByte = readBitGroup(pinStates, LATCH_D_PIN_NAMES)}
+          {@const cout = pinStates.cout ?? 0}
+          {@const load = pinStates.load ?? 0}
+          {@const dir = pinStates.dir ?? 0}
+          {@const cin = pinStates.cin ?? 0}
+          {@const thruC = pinStates.thru_c ?? 0}
+          {@const rst = pinStates.rst ?? 0}
+          <div class="info-box">
+            <div>Rolling 8-Bit Latch (<code>COMP-022</code>)</div>
+            <div class="mono-val">
+              Mode: {rst === 1
+                ? 'ASYNC RESET'
+                : load === 1
+                  ? 'PARALLEL LOAD'
+                  : `${dir === 0 ? 'ROL (Left)' : 'ROR (Right)'} • ${thruC === 1 ? '9b via CIN' : '8b Circular'}`}
+            </div>
+            <div class="mono-val">
+              Q: {formatByteValue(qByte, 'hex', false)} ({qByte}) | COUT={cout} | D=
+              {formatByteValue(dByte, 'hex', false)}
+            </div>
+            <div class="mono-val">
+              LOAD={load} DIR={dir} CIN={cin} THRU_C={thruC} RST={rst}
+            </div>
+            <div class="muted-note">
+              Async RST=1 clears Q=0x00, COUT=0; rising CLK captures/rolls (1 tick).
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'mem_rw_64k'}
+          {@const isReadOnly = selectedComp.params.readOnly === true}
+          {@const chunkSummary = summarizeMemoryChunks(selectedComp.params.initialChunks)}
+          {@const addrVal = readBitGroup(pinStates, MEM_ADDR_PIN_NAMES)}
+          {@const dinVal = readBitGroup(pinStates, MEM_DIN_PIN_NAMES)}
+          {@const doutVal = readBitGroup(pinStates, MEM_DOUT_PIN_NAMES)}
+          {@const rwVal = pinStates.rw ?? 0}
+          <span class="field-label">Memory Mode (COMP-035)</span>
+          <div class="segmented">
+            <button
+              type="button"
+              class="seg-btn"
+              class:active={!isReadOnly}
+              disabled={workspace.activePeekIc !== null}
+              onclick={() =>
+                workspace.updateComponentProps(selectedComp.id, { params: { readOnly: false } })}
+            >
+              RAM (R/W)
+            </button>
+            <button
+              type="button"
+              class="seg-btn"
+              class:active={isReadOnly}
+              disabled={workspace.activePeekIc !== null}
+              onclick={() =>
+                workspace.updateComponentProps(selectedComp.id, { params: { readOnly: true } })}
+            >
+              ROM (RO)
+            </button>
+          </div>
+          <button
+            type="button"
+            class="action-btn primary full-width"
+            onclick={() => workspace.openMemoryDetail(selectedComp.id)}
+          >
+            Inspect / Edit Memory...
+          </button>
+          <div class="info-box">
+            <div class="section-title">PERSISTED INITIAL IMAGE</div>
+            <div class="mono-val">65,536 B (16,384 &times; 32b words)</div>
+            <div class="mono-val">
+              Chunks: {chunkSummary.chunkCount === 0
+                ? 'None (all 0x00)'
+                : `${chunkSummary.chunkCount} sparse (${chunkSummary.totalBytes} B)`}
+            </div>
+            <div class="muted-note">Reset restores initialChunks.</div>
+          </div>
+          <div class="info-box">
+            <div class="section-title">LIVE BUS PINS (SAB)</div>
+            <div class="mono-val">ADDR: {formatHex16(addrVal)} ({addrVal})</div>
+            <div class="mono-val">
+              DIN: {formatByteValue(dinVal, 'hex', false)} ({dinVal}) | RW={rwVal} (
+              {rwVal === 1 ? 'Write' : 'Read'})
+            </div>
+            <div class="mono-val">
+              DOUT: {formatByteValue(doutVal, 'hex', false)} ({doutVal})
+            </div>
+            <div class="muted-note">Double-click part on canvas to open Modal D.</div>
+          </div>
         {:else if selectedComp.typeId === 'arith_adder_8'}
           {@const aByte = readBitGroup(pinStates, ADDER_A_PIN_NAMES)}
           {@const bByte = readBitGroup(pinStates, ADDER_B_PIN_NAMES)}
@@ -859,6 +1122,50 @@ function handleInputEnter(event: KeyboardEvent): void {
             <div class="mono-val">
               A={aByte} + B={bByte} + Cin={cin} &rarr; Sum={sumByte} (
               {formatByteValue(sumByte, 'hex', false)}), Cout={cout}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'arith_alu_8'}
+          {@const opCode = readBitGroup(pinStates, ALU_OP_PIN_NAMES)}
+          {@const activeSpec = ALU_OPCODE_TABLE[opCode] ?? ALU_OPCODE_TABLE[0]}
+          {@const aByte = readBitGroup(pinStates, ADDER_A_PIN_NAMES)}
+          {@const bByte = readBitGroup(pinStates, ADDER_B_PIN_NAMES)}
+          {@const outByte = readBitGroup(pinStates, ALU_OUT_PIN_NAMES)}
+          {@const zFlag = pinStates.zero ?? 0}
+          {@const cFlag = pinStates.carry ?? 0}
+          {@const nFlag = pinStates.neg ?? 0}
+          {@const vFlag = pinStates.ovf ?? 0}
+          <div class="info-box alu-live-box">
+            <div class="section-title">
+              LIVE OP: {activeSpec?.bits ?? '000'} ({activeSpec?.mnemonic ?? 'ADD'})
+            </div>
+            <div class="mono-val">
+              A={formatByteValue(aByte, 'hex', false)} ({aByte}) &nbsp;B=
+              {formatByteValue(bByte, 'hex', false)} ({bByte})
+            </div>
+            <div class="mono-val">
+              OUT = {formatByteValue(outByte, 'hex', false)} ({outByte})
+            </div>
+            <div class="flag-pills-row">
+              <span class="flag-pill" class:active={zFlag === 1}>Z={zFlag}</span>
+              <span class="flag-pill" class:active={cFlag === 1}>C={cFlag}</span>
+              <span class="flag-pill" class:active={nFlag === 1}>N={nFlag}</span>
+              <span class="flag-pill" class:active={vFlag === 1}>V={vFlag}</span>
+            </div>
+          </div>
+          <span class="field-label">OPCODE TRUTH TABLE (op2..op0)</span>
+          <div class="opcode-table">
+            {#each ALU_OPCODE_TABLE as row (row.op)}
+              <div class="opcode-row" class:active={row.op === opCode}>
+                <span class="opcode-bits">{row.bits}</span>
+                <span class="opcode-mnem">{row.mnemonic}</span>
+                <span class="opcode-expr">{row.operation}</span>
+              </div>
+            {/each}
+          </div>
+          <div class="info-box">
+            <div class="muted-note">
+              Z: out==0x00 &bull; C: add/sub/roll/NEG &bull; N: out[7] &bull; V: signed ovf &bull;
+              Combinational: 1 tick delay.
             </div>
           </div>
         {:else if selectedComp.typeId === 'port_input' || selectedComp.typeId === 'port_output'}
@@ -1528,6 +1835,18 @@ function handleInputEnter(event: KeyboardEvent): void {
     cursor: not-allowed;
   }
 
+  .action-btn.primary {
+    border-color: var(--accent-border);
+    background: var(--accent-primary);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .action-btn.primary:hover:not(:disabled) {
+    background: var(--accent-bright);
+    border-color: var(--accent-bright);
+  }
+
   .action-btn.danger {
     border-color: var(--danger-border);
     background: var(--danger-tint);
@@ -1536,5 +1855,86 @@ function handleInputEnter(event: KeyboardEvent): void {
 
   .action-btn.full-width {
     width: 100%;
+  }
+
+  .alu-live-box {
+    border-color: var(--accent-border);
+  }
+
+  .flag-pills-row {
+    display: flex;
+    gap: 4px;
+    margin-top: 2px;
+  }
+
+  .flag-pill {
+    flex: 1;
+    text-align: center;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    background: var(--signal-low-bg);
+    border: 1px solid var(--border-default);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-muted);
+  }
+
+  .flag-pill.active {
+    background: var(--accent-tint);
+    border-color: var(--accent-border);
+    color: var(--accent-text);
+  }
+
+  .opcode-table {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .opcode-row {
+    display: grid;
+    grid-template-columns: 28px 34px 1fr;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-panel-subtle);
+    border: 1px solid var(--border-subtle);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: var(--text-secondary);
+  }
+
+  .opcode-row.active {
+    background: var(--accent-tint);
+    border-color: var(--accent-border);
+    color: var(--accent-text);
+  }
+
+  .opcode-bits {
+    color: var(--text-muted);
+  }
+
+  .opcode-mnem {
+    font-weight: 700;
+  }
+
+  .opcode-expr {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ascii-preview-well {
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-default);
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    white-space: pre;
+    overflow-x: auto;
   }
 </style>

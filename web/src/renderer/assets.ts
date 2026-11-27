@@ -1,6 +1,7 @@
 import { BufferImageSource, GraphicsContext, TextStyle, Texture } from 'pixi.js';
 import type { AnnotationFontSize } from '../core';
 import {
+  RENDERER_ALPHAS,
   RENDERER_COLORS,
   RENDERER_METRICS,
   RENDERER_STROKES,
@@ -42,6 +43,16 @@ export interface RendererAssets {
   readonly stubPortInputOut: GraphicsContext;
   readonly stubPortOutputIn: GraphicsContext;
   readonly stubIcPin: GraphicsContext;
+  readonly stubWideIn12: GraphicsContext;
+  readonly stubWideIn14: GraphicsContext;
+  readonly stubWideIn15: GraphicsContext;
+  readonly stubWideIn16: GraphicsContext;
+  readonly stubWideIn18: GraphicsContext;
+  readonly stubWideIn19: GraphicsContext;
+  readonly stubAnd4Out: GraphicsContext;
+  readonly stubAnd8Out: GraphicsContext;
+  readonly stubNor4Out: GraphicsContext;
+  readonly stubNor8Out: GraphicsContext;
 
   // Component body & actuator contexts
   readonly gateNotBody: GraphicsContext;
@@ -50,6 +61,26 @@ export interface RendererAssets {
   readonly gateOrBody: GraphicsContext;
   readonly gateNorBody: GraphicsContext;
   readonly gateXorBody: GraphicsContext;
+  readonly gateXnorBody: GraphicsContext;
+  readonly gateAnd4Body: GraphicsContext;
+  readonly gateAnd8Body: GraphicsContext;
+  readonly gateNor4Body: GraphicsContext;
+  readonly gateNor8Body: GraphicsContext;
+
+  readonly mux2to1_1Body: GraphicsContext;
+  readonly mux2to1_4Body: GraphicsContext;
+  readonly mux2to1_8Body: GraphicsContext;
+  readonly mux4to1_1Body: GraphicsContext;
+  readonly mux4to1_4Body: GraphicsContext;
+
+  readonly rollLatch8Body: GraphicsContext;
+  readonly alu8Body: GraphicsContext;
+  readonly mem64kBody: GraphicsContext;
+  readonly memModeBadgeFill: GraphicsContext;
+  readonly memModeBadgeBorder: GraphicsContext;
+  readonly asciiDisplayHousing: GraphicsContext;
+  readonly dotMatrixHousing: GraphicsContext;
+  readonly dotMatrixGridOverlay: GraphicsContext;
 
   readonly buttonHousing: GraphicsContext;
   readonly buttonPlungerZone: GraphicsContext;
@@ -112,6 +143,7 @@ export interface RendererAssets {
   readonly icTitleStyle: TextStyle;
   readonly byteReadoutStyle: TextStyle;
   readonly badgeMicroStyle: TextStyle;
+  readonly asciiDisplayStyle: TextStyle;
   readonly annoBoxHeaderStyle: TextStyle;
   readonly annoLabelStyles: Readonly<Record<AnnotationFontSize, TextStyle>>;
 }
@@ -285,6 +317,63 @@ function makeCustomIcBodyContext(gridHeight: number): GraphicsContext {
     .stroke({ width: 1.5, color: RENDERER_COLORS.ledBezel });
 }
 
+function makeMuxTrapezoidBody(
+  bw: number,
+  bh: number,
+  eastTopY: number,
+  eastBotY: number,
+  dividerYs: readonly number[],
+): GraphicsContext {
+  const inset = RENDERER_METRICS.muxTrapezoidInsetPx;
+  const vMargin = RENDERER_METRICS.muxTrapezoidVerticalMarginPx;
+  const xWest = inset;
+  const xEast = bw - inset;
+  const yWestTop = vMargin;
+  const yWestBot = bh - vMargin;
+
+  const ctx = new GraphicsContext()
+    .poly([xWest, yWestTop, xEast, eastTopY, xEast, eastBotY, xWest, yWestBot])
+    .fill(RENDERER_COLORS.bodyFill)
+    .stroke({
+      width: RENDERER_METRICS.primaryStrokePx,
+      color: RENDERER_COLORS.symbolStroke,
+      join: 'round',
+    });
+
+  for (const y of dividerYs) {
+    let xEdge = xEast;
+    if (y < eastTopY && eastTopY > yWestTop) {
+      const t = (y - yWestTop) / (eastTopY - yWestTop);
+      xEdge = xWest + t * (xEast - xWest);
+    } else if (y > eastBotY && yWestBot > eastBotY) {
+      const t = (y - eastBotY) / (yWestBot - eastBotY);
+      xEdge = xEast - t * (xEast - xWest);
+    }
+    ctx.moveTo(xWest + 3, y).lineTo(Math.max(xWest + 6, xEdge - 3), y);
+  }
+  if (dividerYs.length > 0) {
+    ctx.stroke({ width: 1, color: RENDERER_COLORS.dividerStroke });
+  }
+  return ctx;
+}
+
+function makeDotMatrixGridOverlayContext(): GraphicsContext {
+  const size = RENDERER_METRICS.dotMatrixViewportPx; // 224
+  const step = RENDERER_METRICS.dotMatrixCellPx; // 14
+  const ctx = new GraphicsContext();
+  for (let i = 1; i < 16; i++) {
+    const pos = i * step;
+    ctx.moveTo(pos, 0).lineTo(pos, size);
+    ctx.moveTo(0, pos).lineTo(size, pos);
+  }
+  ctx.stroke({
+    width: 1,
+    color: RENDERER_COLORS.dotMatrixGridOverlay,
+    alpha: RENDERER_ALPHAS.dotMatrixGridOverlay,
+  });
+  return ctx;
+}
+
 export function getOrCreateCustomIcBodyContext(
   assets: RendererAssets,
   gridHeight: number,
@@ -359,6 +448,16 @@ export function createRendererAssets(): RendererAssets {
     stubPortInputOut: makeStubLine(40, 24, 48, 24),
     stubPortOutputIn: makeStubLine(0, 24, 14, 24),
     stubIcPin: makeStubLine(0, 0, 8, 0),
+    stubWideIn12: makeStubLine(0, 0, 12, 0),
+    stubWideIn14: makeStubLine(0, 0, 14, 0),
+    stubWideIn15: makeStubLine(0, 0, 15, 0),
+    stubWideIn16: makeStubLine(0, 0, 16.5, 0),
+    stubWideIn18: makeStubLine(0, 0, 18, 0),
+    stubWideIn19: makeStubLine(0, 0, 19, 0),
+    stubAnd4Out: makeStubLine(62, 48, 72, 48),
+    stubAnd8Out: makeStubLine(62, 96, 72, 96),
+    stubNor4Out: makeStubLine(65, 48, 72, 48),
+    stubNor8Out: makeStubLine(65, 96, 72, 96),
 
     gateNotBody: new GraphicsContext()
       .poly([10, 8, 31, 24, 10, 40])
@@ -425,6 +524,145 @@ export function createRendererAssets(): RendererAssets {
         color: symbolStroke,
         cap: 'round',
       }),
+
+    gateXnorBody: new GraphicsContext()
+      .moveTo(18, 4)
+      .quadraticCurveTo(43, 4, 56, 24)
+      .quadraticCurveTo(43, 44, 18, 44)
+      .quadraticCurveTo(26, 24, 18, 4)
+      .closePath()
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(12, 4)
+      .quadraticCurveTo(20, 24, 12, 44)
+      .stroke({
+        width: RENDERER_METRICS.primaryStrokePx,
+        color: symbolStroke,
+        cap: 'round',
+      })
+      .circle(60.5, 24, RENDERER_METRICS.inversionBubbleRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts),
+
+    gateAnd4Body: new GraphicsContext()
+      .moveTo(12, 10)
+      .lineTo(36, 10)
+      .bezierCurveTo(56, 10, 62, 26, 62, 48)
+      .bezierCurveTo(62, 82, 56, 110, 36, 110)
+      .lineTo(12, 110)
+      .closePath()
+      .fill(bodyFill)
+      .stroke(strokeOpts),
+
+    gateAnd8Body: new GraphicsContext()
+      .moveTo(12, 10)
+      .lineTo(36, 10)
+      .bezierCurveTo(58, 10, 62, 48, 62, 96)
+      .bezierCurveTo(62, 156, 58, 206, 36, 206)
+      .lineTo(12, 206)
+      .closePath()
+      .fill(bodyFill)
+      .stroke(strokeOpts),
+
+    gateNor4Body: new GraphicsContext()
+      .moveTo(12, 10)
+      .quadraticCurveTo(43, 10, 56, 48)
+      .quadraticCurveTo(43, 110, 12, 110)
+      .quadraticCurveTo(24, 60, 12, 10)
+      .closePath()
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .circle(60.5, 48, RENDERER_METRICS.inversionBubbleRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts),
+
+    gateNor8Body: new GraphicsContext()
+      .moveTo(12, 10)
+      .quadraticCurveTo(43, 10, 56, 96)
+      .quadraticCurveTo(43, 206, 12, 206)
+      .quadraticCurveTo(26, 108, 12, 10)
+      .closePath()
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .circle(60.5, 96, RENDERER_METRICS.inversionBubbleRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts),
+
+    mux2to1_1Body: makeMuxTrapezoidBody(72, 120, 22, 74, [72]),
+    mux2to1_4Body: makeMuxTrapezoidBody(96, 288, 72, 192, [120, 240]),
+    mux2to1_8Body: makeMuxTrapezoidBody(96, 480, 120, 336, [216, 432]),
+    mux4to1_1Body: makeMuxTrapezoidBody(72, 192, 56, 136, [120]),
+    mux4to1_4Body: makeMuxTrapezoidBody(96, 552, 192, 312, [120, 240, 360, 480]),
+
+    rollLatch8Body: new GraphicsContext()
+      .roundRect(8, 4, 104, 376, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 216)
+      .lineTo(109, 216)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    alu8Body: new GraphicsContext()
+      .roundRect(8, 4, 128, 520, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 216)
+      .lineTo(62, 216)
+      .moveTo(11, 432)
+      .lineTo(62, 432)
+      .moveTo(78, 312)
+      .lineTo(133, 312)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke })
+      .roundRect(74, 42, 56, 22, 4)
+      .fill({ color: RENDERER_COLORS.aluPillFill, alpha: RENDERER_ALPHAS.aluPillFill })
+      .stroke({ width: 1.25, color: RENDERER_COLORS.aluPillBorder }),
+
+    mem64kBody: new GraphicsContext()
+      .roundRect(8, 4, 152, 712, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 408)
+      .lineTo(78, 408)
+      .moveTo(11, 624)
+      .lineTo(96, 624)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    memModeBadgeFill: new GraphicsContext()
+      .roundRect(76, 48, 72, 22, 4)
+      .fill(RENDERER_COLORS.white),
+    memModeBadgeBorder: new GraphicsContext()
+      .roundRect(76, 48, 72, 22, 4)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.white }),
+
+    asciiDisplayHousing: new GraphicsContext()
+      .roundRect(8, 4, 344, 280, 5)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .roundRect(54, 16, 290, 256, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.panelSubtle)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
+      .roundRect(64, 112, 270, 54, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.asciiWellBorder })
+      .roundRect(284, 24, 48, 16, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+
+    dotMatrixHousing: new GraphicsContext()
+      .roundRect(8, 4, 320, 328, 6)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .roundRect(54, 16, 266, 304, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.dotMatrixBezelFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
+      .roundRect(256, 22, 56, 16, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel })
+      .rect(75, 50, RENDERER_METRICS.dotMatrixViewportPx, RENDERER_METRICS.dotMatrixViewportPx)
+      .fill(RENDERER_COLORS.dotMatrixUnlitCell)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+
+    dotMatrixGridOverlay: makeDotMatrixGridOverlayContext(),
 
     buttonHousing: new GraphicsContext()
       .roundRect(3, 5, 38, 38, 5)
@@ -701,6 +939,12 @@ export function createRendererAssets(): RendererAssets {
       fontWeight: RENDERER_TYPOGRAPHY.badgeMicroWeight,
       fill: RENDERER_COLORS.white,
     }),
+    asciiDisplayStyle: new TextStyle({
+      fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+      fontSize: RENDERER_TYPOGRAPHY.asciiDisplaySizePx,
+      fontWeight: RENDERER_TYPOGRAPHY.asciiDisplayWeight,
+      fill: RENDERER_COLORS.white,
+    }),
     annoBoxHeaderStyle: new TextStyle({
       fontFamily: RENDERER_TYPOGRAPHY.fontMono,
       fontSize: RENDERER_TYPOGRAPHY.annoBoxHeaderSizePx,
@@ -730,6 +974,146 @@ export function createRendererAssets(): RendererAssets {
   };
 }
 
+function getAssetContextsAndStyles(assets: RendererAssets): {
+  readonly contexts: readonly GraphicsContext[];
+  readonly styles: readonly TextStyle[];
+} {
+  return {
+    contexts: [
+      assets.unitWireContext,
+      assets.junctionDotContext,
+      assets.contentionJunctionContext,
+      assets.pinDotFillContext,
+      assets.pinDotRingContext,
+      assets.selectionCornerContext,
+      assets.stubNotIn,
+      assets.stubNotOut,
+      assets.stubAndA,
+      assets.stubAndB,
+      assets.stubAndOut,
+      assets.stubNandOut,
+      assets.stubOrA,
+      assets.stubOrB,
+      assets.stubOrOut,
+      assets.stubNorA,
+      assets.stubNorB,
+      assets.stubNorOut,
+      assets.stubXorA,
+      assets.stubXorB,
+      assets.stubXorOut,
+      assets.stubIoOut,
+      assets.stubLedIn,
+      assets.stubPortInputOut,
+      assets.stubPortOutputIn,
+      assets.stubIcPin,
+      assets.stubWideIn12,
+      assets.stubWideIn14,
+      assets.stubWideIn15,
+      assets.stubWideIn16,
+      assets.stubWideIn18,
+      assets.stubWideIn19,
+      assets.stubAnd4Out,
+      assets.stubAnd8Out,
+      assets.stubNor4Out,
+      assets.stubNor8Out,
+      assets.gateNotBody,
+      assets.gateAndBody,
+      assets.gateNandBody,
+      assets.gateOrBody,
+      assets.gateNorBody,
+      assets.gateXorBody,
+      assets.gateXnorBody,
+      assets.gateAnd4Body,
+      assets.gateAnd8Body,
+      assets.gateNor4Body,
+      assets.gateNor8Body,
+      assets.mux2to1_1Body,
+      assets.mux2to1_4Body,
+      assets.mux2to1_8Body,
+      assets.mux4to1_1Body,
+      assets.mux4to1_4Body,
+      assets.rollLatch8Body,
+      assets.alu8Body,
+      assets.mem64kBody,
+      assets.memModeBadgeFill,
+      assets.memModeBadgeBorder,
+      assets.asciiDisplayHousing,
+      assets.dotMatrixHousing,
+      assets.dotMatrixGridOverlay,
+      assets.buttonHousing,
+      assets.buttonPlungerZone,
+      assets.buttonCap,
+      assets.switchHousing,
+      assets.switchRockerBorder,
+      assets.switchThumb,
+      assets.clockHousing,
+      assets.clockWaveGlyph,
+      assets.ledBezel,
+      assets.ledLens,
+      assets.ledSpecular,
+      assets.portInputFill,
+      assets.portInputOutline,
+      assets.portOutputFill,
+      assets.portOutputOutline,
+      assets.ffBody3x3,
+      assets.ffBody3x4,
+      assets.latch8Body,
+      assets.counter8Body,
+      assets.adder8Body,
+      assets.clkChevron,
+      assets.qBarOverbar,
+      assets.input8Housing,
+      assets.input8ZoneBorder,
+      assets.input8ZoneFill,
+      assets.input8ArrowUp,
+      assets.input8ArrowDown,
+      assets.sevenSegHousing,
+      assets.seg7Horiz,
+      assets.seg7Vert,
+      assets.seg7Dp,
+      assets.seg7HorizHalo,
+      assets.seg7VertHalo,
+      assets.seg7DpHalo,
+      assets.colorLedHousing,
+      assets.colorLedLens,
+      assets.colorLedSpecular,
+      assets.scope8Housing,
+      assets.scopeBitPip,
+      assets.unknownFallback,
+      ...assets.customIcBodies.values(),
+    ],
+    styles: [
+      assets.labelStyle,
+      assets.microLabelStyle,
+      assets.warningBadgeStyle,
+      assets.contentionBadgeStyle,
+      assets.icTitleStyle,
+      assets.byteReadoutStyle,
+      assets.badgeMicroStyle,
+      assets.asciiDisplayStyle,
+      assets.annoBoxHeaderStyle,
+      assets.annoLabelStyles.sm,
+      assets.annoLabelStyles.md,
+      assets.annoLabelStyles.lg,
+    ],
+  };
+}
+
+export function clearRendererAssetListeners(assets: RendererAssets): void {
+  if (assets.destroyed) {
+    return;
+  }
+  const { contexts, styles } = getAssetContextsAndStyles(assets);
+  for (const ctx of contexts) {
+    if (!ctx.destroyed) {
+      ctx.removeAllListeners();
+    }
+  }
+  for (const style of styles) {
+    style.removeAllListeners();
+  }
+}
+
 export function destroyRendererAssets(assets: RendererAssets): void {
   if (assets.destroyed) {
     return;
@@ -739,82 +1123,7 @@ export function destroyRendererAssets(assets: RendererAssets): void {
   assets.ledHaloTexture.destroy(true);
   assets.gridDotTexture.destroy(true);
 
-  const contexts: GraphicsContext[] = [
-    assets.unitWireContext,
-    assets.junctionDotContext,
-    assets.contentionJunctionContext,
-    assets.pinDotFillContext,
-    assets.pinDotRingContext,
-    assets.selectionCornerContext,
-    assets.stubNotIn,
-    assets.stubNotOut,
-    assets.stubAndA,
-    assets.stubAndB,
-    assets.stubAndOut,
-    assets.stubNandOut,
-    assets.stubOrA,
-    assets.stubOrB,
-    assets.stubOrOut,
-    assets.stubNorA,
-    assets.stubNorB,
-    assets.stubNorOut,
-    assets.stubXorA,
-    assets.stubXorB,
-    assets.stubXorOut,
-    assets.stubIoOut,
-    assets.stubLedIn,
-    assets.stubPortInputOut,
-    assets.stubPortOutputIn,
-    assets.stubIcPin,
-    assets.gateNotBody,
-    assets.gateAndBody,
-    assets.gateNandBody,
-    assets.gateOrBody,
-    assets.gateNorBody,
-    assets.gateXorBody,
-    assets.buttonHousing,
-    assets.buttonPlungerZone,
-    assets.buttonCap,
-    assets.switchHousing,
-    assets.switchRockerBorder,
-    assets.switchThumb,
-    assets.clockHousing,
-    assets.clockWaveGlyph,
-    assets.ledBezel,
-    assets.ledLens,
-    assets.ledSpecular,
-    assets.portInputFill,
-    assets.portInputOutline,
-    assets.portOutputFill,
-    assets.portOutputOutline,
-    assets.ffBody3x3,
-    assets.ffBody3x4,
-    assets.latch8Body,
-    assets.counter8Body,
-    assets.adder8Body,
-    assets.clkChevron,
-    assets.qBarOverbar,
-    assets.input8Housing,
-    assets.input8ZoneBorder,
-    assets.input8ZoneFill,
-    assets.input8ArrowUp,
-    assets.input8ArrowDown,
-    assets.sevenSegHousing,
-    assets.seg7Horiz,
-    assets.seg7Vert,
-    assets.seg7Dp,
-    assets.seg7HorizHalo,
-    assets.seg7VertHalo,
-    assets.seg7DpHalo,
-    assets.colorLedHousing,
-    assets.colorLedLens,
-    assets.colorLedSpecular,
-    assets.scope8Housing,
-    assets.scopeBitPip,
-    assets.unknownFallback,
-    ...assets.customIcBodies.values(),
-  ];
-
+  const { contexts, styles } = getAssetContextsAndStyles(assets);
   for (const ctx of contexts) {
     if (!ctx.destroyed) {
       ctx.destroy(true);
@@ -822,15 +1131,7 @@ export function destroyRendererAssets(assets: RendererAssets): void {
   }
   assets.customIcBodies.clear();
 
-  assets.labelStyle.destroy();
-  assets.microLabelStyle.destroy();
-  assets.warningBadgeStyle.destroy();
-  assets.contentionBadgeStyle.destroy();
-  assets.icTitleStyle.destroy();
-  assets.byteReadoutStyle.destroy();
-  assets.badgeMicroStyle.destroy();
-  assets.annoBoxHeaderStyle.destroy();
-  assets.annoLabelStyles.sm.destroy();
-  assets.annoLabelStyles.md.destroy();
-  assets.annoLabelStyles.lg.destroy();
+  for (const style of styles) {
+    style.destroy();
+  }
 }

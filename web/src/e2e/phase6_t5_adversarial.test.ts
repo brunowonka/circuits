@@ -296,7 +296,7 @@ describe('Phase 6 Tier-5: Clock Sync & Visual Annotations Adversarial Hardening'
     expect((scene.labelLayer.children[1] as Container).children).toHaveLength(0);
   });
 
-  it('T5-P6-05: PartsPalette CATEGORIES ordering puts Annotations at index 6 before Custom ICs, and parseAnnotationDimension validates 2..100', () => {
+  it('T5-P6-05: PartsPalette CATEGORIES ordering puts Annotations at index 8 before Custom ICs, and parseAnnotationDimension validates 2..100', () => {
     const match = partsPaletteRaw.match(
       /const CATEGORIES:\s*readonly PaletteCategory\[\]\s*=\s*\[([\s\S]*?)\];/,
     );
@@ -307,7 +307,9 @@ describe('Phase 6 Tier-5: Clock Sync & Visual Annotations Adversarial Hardening'
     const categories = Array.from(block.matchAll(/'([^']+)'/g)).map((m) => m[1]);
     expect(categories).toEqual([
       'Logic Gates',
+      'Multiplexers',
       'Sequential',
+      'Memory',
       'Arithmetic',
       'Inputs & Sources',
       'Indicators & Displays',
@@ -315,8 +317,8 @@ describe('Phase 6 Tier-5: Clock Sync & Visual Annotations Adversarial Hardening'
       'Annotations',
       'Custom ICs',
     ]);
-    expect(categories.indexOf('Annotations')).toBe(6);
-    expect(categories.indexOf('Custom ICs')).toBe(7);
+    expect(categories.indexOf('Annotations')).toBe(8);
+    expect(categories.indexOf('Custom ICs')).toBe(9);
 
     expect(parseAnnotationDimension('2')).toBe(2);
     expect(parseAnnotationDimension(' 100 ')).toBe(100);

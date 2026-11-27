@@ -548,4 +548,43 @@ describe('hitTest.ts', () => {
       marqueeSelect({ minX: 0, minY: 0, maxX: 400, maxY: 400 }, schematic).componentIds,
     ).toContain(box.id);
   });
+
+  it('pre-filters non-actuators and outer bounds without missing rotated io_button, io_switch, or io_input_8 zones', () => {
+    const rotations: readonly RotationDeg[] = [0, 90, 180, 270];
+    for (const rot of rotations) {
+      const btn = makeComp(1, 'io_button', 2, 2, rot);
+      const sw = makeComp(2, 'io_switch', 10, 2, rot);
+      const in8 = makeComp(3, 'io_input_8', 20, 2, rot);
+      const gate = makeComp(4, 'gate_and', 2, 10, rot);
+      const schematic: SchematicDocument = {
+        components: [btn, sw, in8, gate],
+        wires: [],
+      };
+
+      for (const comp of [btn, sw, in8]) {
+        const zones = getInnerActuatorZones(comp);
+        expect(zones.length).toBeGreaterThanOrEqual(1);
+        for (const z of zones) {
+          const cx = (z.zone.bounds.minX + z.zone.bounds.maxX) / 2;
+          const cy = (z.zone.bounds.minY + z.zone.bounds.maxY) / 2;
+          const hit = hitTestCanvasPoint(cx, cy, schematic, 1.0);
+          expect(hit?.kind).toBe('inner-actuator');
+          if (hit?.kind === 'inner-actuator') {
+            expect(hit.component.id).toBe(comp.id);
+            expect(hit.actuatorId).toBe(z.id);
+          }
+        }
+      }
+
+      // Clicking non-actuator gate center hits component body (not inner-actuator)
+      const gateBounds = getComponentWorldBounds(gate);
+      const gateHit = hitTestCanvasPoint(
+        (gateBounds.minX + gateBounds.maxX) / 2,
+        (gateBounds.minY + gateBounds.maxY) / 2,
+        schematic,
+        1.0,
+      );
+      expect(gateHit?.kind).toBe('component');
+    }
+  });
 });

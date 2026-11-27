@@ -646,7 +646,9 @@ export function computeJunctionPoints(
   wires: readonly WireSegment[],
   wireNodes?: ReadonlyMap<WireId, NodeId>,
 ): readonly JunctionPoint[] {
-  const validSegments: JunctionCandidateSegment[] = [];
+  const horizByY = new Map<number, JunctionCandidateSegment[]>();
+  const vertByX = new Map<number, JunctionCandidateSegment[]>();
+  const nonOrthogonalFallback: JunctionCandidateSegment[] = [];
   const candidatePoints = new Map<string, GridPoint>();
 
   for (const w of wires) {
@@ -660,14 +662,31 @@ export function computeJunctionPoints(
     if (x1 !== x2 && y1 !== y2) {
       continue;
     }
-    validSegments.push({
+    const seg: JunctionCandidateSegment = {
       id: w.id,
       minX: Math.min(x1, x2),
       maxX: Math.max(x1, x2),
       minY: Math.min(y1, y2),
       maxY: Math.max(y1, y2),
       horizontal: y1 === y2,
-    });
+    };
+    if (seg.horizontal) {
+      let bucket = horizByY.get(seg.minY);
+      if (bucket === undefined) {
+        bucket = [];
+        horizByY.set(seg.minY, bucket);
+      }
+      bucket.push(seg);
+    } else if (x1 === x2) {
+      let bucket = vertByX.get(seg.minX);
+      if (bucket === undefined) {
+        bucket = [];
+        vertByX.set(seg.minX, bucket);
+      }
+      bucket.push(seg);
+    } else {
+      nonOrthogonalFallback.push(seg);
+    }
     candidatePoints.set(`${x1},${y1}`, { x: x1, y: y1 });
     candidatePoints.set(`${x2},${y2}`, { x: x2, y: y2 });
   }
@@ -678,19 +697,49 @@ export function computeJunctionPoints(
     let rayMask = 0; // bit 0: W, bit 1: E, bit 2: N, bit 3: S
     let resolvedNodeId: NodeId | undefined;
 
-    for (const seg of validSegments) {
-      if (pt.x < seg.minX || pt.x > seg.maxX || pt.y < seg.minY || pt.y > seg.maxY) {
-        continue;
-      }
-      if (resolvedNodeId === undefined && wireNodes !== undefined) {
-        resolvedNodeId = wireNodes.get(seg.id);
-      }
-      if (seg.horizontal) {
+    const hSegs = horizByY.get(pt.y);
+    if (hSegs !== undefined) {
+      for (const seg of hSegs) {
+        if (pt.x < seg.minX || pt.x > seg.maxX) {
+          continue;
+        }
+        if (resolvedNodeId === undefined && wireNodes !== undefined) {
+          resolvedNodeId = wireNodes.get(seg.id);
+        }
         if (seg.minX < pt.x) rayMask |= 1;
         if (pt.x < seg.maxX) rayMask |= 2;
-      } else {
+      }
+    }
+
+    const vSegs = vertByX.get(pt.x);
+    if (vSegs !== undefined) {
+      for (const seg of vSegs) {
+        if (pt.y < seg.minY || pt.y > seg.maxY) {
+          continue;
+        }
+        if (resolvedNodeId === undefined && wireNodes !== undefined) {
+          resolvedNodeId = wireNodes.get(seg.id);
+        }
         if (seg.minY < pt.y) rayMask |= 4;
         if (pt.y < seg.maxY) rayMask |= 8;
+      }
+    }
+
+    if (nonOrthogonalFallback.length > 0) {
+      for (const seg of nonOrthogonalFallback) {
+        if (pt.x < seg.minX || pt.x > seg.maxX || pt.y < seg.minY || pt.y > seg.maxY) {
+          continue;
+        }
+        if (resolvedNodeId === undefined && wireNodes !== undefined) {
+          resolvedNodeId = wireNodes.get(seg.id);
+        }
+        if (seg.horizontal) {
+          if (seg.minX < pt.x) rayMask |= 1;
+          if (pt.x < seg.maxX) rayMask |= 2;
+        } else {
+          if (seg.minY < pt.y) rayMask |= 4;
+          if (pt.y < seg.maxY) rayMask |= 8;
+        }
       }
     }
 

@@ -1,4 +1,5 @@
 import { type GridX, type GridY, asGridX, asGridY } from './ids';
+import { cloneMemoryChunks } from './memory';
 import type { BuiltinComponentTypeId } from './netlist';
 import {
   type AnnotationTypeId,
@@ -16,13 +17,28 @@ import {
 
 export type PaletteCategory =
   | 'Logic Gates'
+  | 'Multiplexers'
   | 'Sequential'
+  | 'Memory'
   | 'Arithmetic'
   | 'Inputs & Sources'
   | 'Indicators & Displays'
   | 'Subcircuit Ports'
   | 'Annotations'
   | 'Custom ICs';
+
+export const PALETTE_CATEGORY_ORDER: readonly PaletteCategory[] = [
+  'Logic Gates',
+  'Multiplexers',
+  'Sequential',
+  'Memory',
+  'Arithmetic',
+  'Inputs & Sources',
+  'Indicators & Displays',
+  'Subcircuit Ports',
+  'Annotations',
+  'Custom ICs',
+];
 
 export interface PinDescriptor {
   readonly name: string;
@@ -48,6 +64,7 @@ export interface ComponentDescriptor {
   readonly reqId?: string;
   readonly name: string;
   readonly category: PaletteCategory;
+  readonly description?: string;
   readonly gridWidth: number;
   readonly gridHeight: number;
   readonly inputs: readonly PinDescriptor[];
@@ -59,6 +76,92 @@ export interface ComponentDescriptor {
   readonly defaultLabel?: string;
   readonly defaultParams: ComponentParams;
 }
+
+export interface AluOpcodeSpec {
+  readonly op: number;
+  readonly bits: string;
+  readonly mnemonic: string;
+  readonly operation: string;
+  readonly carryRule: string;
+  readonly overflowRule: string;
+}
+
+export const ALU_OPCODE_TABLE: readonly AluOpcodeSpec[] = [
+  {
+    op: 0,
+    bits: '000',
+    mnemonic: 'ADD',
+    operation: '(A + B) & 0xFF',
+    carryRule: '1 if A + B > 255 else 0',
+    overflowRule: '((!(A ^ B)) & (A ^ out) & 0x80) != 0',
+  },
+  {
+    op: 1,
+    bits: '001',
+    mnemonic: 'SUB',
+    operation: '(A - B) & 0xFF',
+    carryRule: '1 if A < B (unsigned borrow) else 0',
+    overflowRule: '((A ^ B) & (A ^ out) & 0x80) != 0',
+  },
+  {
+    op: 2,
+    bits: '010',
+    mnemonic: 'ROL',
+    operation: '((A << 1) | (A >> 7)) & 0xFF (B ignored)',
+    carryRule: '(A >> 7) & 1',
+    overflowRule: '0',
+  },
+  {
+    op: 3,
+    bits: '011',
+    mnemonic: 'ROR',
+    operation: '((A >> 1) | (A << 7)) & 0xFF (B ignored)',
+    carryRule: 'A & 1',
+    overflowRule: '0',
+  },
+  {
+    op: 4,
+    bits: '100',
+    mnemonic: 'AND',
+    operation: 'A & B',
+    carryRule: '0',
+    overflowRule: '0',
+  },
+  {
+    op: 5,
+    bits: '101',
+    mnemonic: 'OR',
+    operation: 'A | B',
+    carryRule: '0',
+    overflowRule: '0',
+  },
+  {
+    op: 6,
+    bits: '110',
+    mnemonic: 'XOR',
+    operation: 'A ^ B (~A via B = 0xFF)',
+    carryRule: '0',
+    overflowRule: '0',
+  },
+  {
+    op: 7,
+    bits: '111',
+    mnemonic: 'NEG',
+    operation: '(!A + 1) & 0xFF (2s complement of A, B ignored)',
+    carryRule: '1 if A != 0 else 0',
+    overflowRule: '1 if A == 0x80 else 0',
+  },
+];
+
+const ALU_DESCRIPTION = [
+  'Purely combinatorial 8-bit ALU (1 simulation tick propagation delay; zero clocks, zero latches).',
+  'Opcodes op = (op2 << 2) | (op1 << 1) | op0:',
+  ...ALU_OPCODE_TABLE.map(
+    (row) =>
+      `${row.bits} (${row.op}) ${row.mnemonic}: out = ${row.operation}; C = ${row.carryRule}; V = ${row.overflowRule}`,
+  ),
+  'Universal flags: zero (Z) = 1 iff out == 0x00; neg (N) = (out >> 7) & 1.',
+].join('\n');
 
 export interface LedColorTokenPair {
   readonly lit: string;
@@ -134,14 +237,15 @@ function makeNamedPins(
   direction: 'input' | 'output',
   localX: number,
   startY: number,
+  indexOffset = 0,
 ): readonly PinDescriptor[] {
-  return names.map((name, index) => ({
+  return names.map((name, idx) => ({
     name,
     direction,
-    index,
+    index: indexOffset + idx,
     bitWidth: 1,
     localX,
-    localY: startY + index,
+    localY: startY + idx,
   }));
 }
 
@@ -246,6 +350,161 @@ export const BUILTIN_CATALOG: readonly ComponentDescriptor[] = [
     defaultParams: {},
   },
   {
+    typeId: 'gate_and_4',
+    reqId: 'COMP-028',
+    name: '4-Input AND Gate',
+    category: 'Logic Gates',
+    description: '4-input wide AND reduction gate (out = in0 & in1 & in2 & in3, 1 tick delay).',
+    gridWidth: 3,
+    gridHeight: 5,
+    inputs: makeBitPins('in', 'input', 0, 1, 0, 4),
+    outputs: [{ name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 2 }],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'gate_and_8',
+    reqId: 'COMP-029',
+    name: '8-Input AND Gate',
+    category: 'Logic Gates',
+    description: '8-input wide AND reduction gate (out = 1 iff all 8 inputs are 1, i.e., 0xFF).',
+    gridWidth: 3,
+    gridHeight: 9,
+    inputs: makeBitPins('in', 'input', 0, 1, 0, 8),
+    outputs: [{ name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 4 }],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'gate_nor_4',
+    reqId: 'COMP-030',
+    name: '4-Input NOR Gate',
+    category: 'Logic Gates',
+    description: '4-input wide NOR reduction gate (out = 1 iff all 4 inputs are 0, 1 tick delay).',
+    gridWidth: 3,
+    gridHeight: 5,
+    inputs: makeBitPins('in', 'input', 0, 1, 0, 4),
+    outputs: [{ name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 2 }],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'gate_nor_8',
+    reqId: 'COMP-031',
+    name: '8-Input NOR Gate',
+    category: 'Logic Gates',
+    description: '8-input wide NOR reduction gate (out = 1 iff all 8 inputs are 0, i.e., 0x00).',
+    gridWidth: 3,
+    gridHeight: 9,
+    inputs: makeBitPins('in', 'input', 0, 1, 0, 8),
+    outputs: [{ name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 4 }],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'gate_xnor',
+    reqId: 'COMP-032',
+    name: 'XNOR Gate',
+    category: 'Logic Gates',
+    description: '2-input XNOR equivalence gate (out = !(a ^ b), 1 tick delay).',
+    gridWidth: 3,
+    gridHeight: 2,
+    inputs: TWO_INPUT_GATE_PINS,
+    outputs: SINGLE_OUTPUT_3X2,
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'mux_2to1_1',
+    reqId: 'COMP-023',
+    name: '2:1 MUX (1-Bit)',
+    category: 'Multiplexers',
+    description: 'Combinational 2:1 1-bit multiplexer (sel = 0 -> a, sel = 1 -> b, 1 tick delay).',
+    gridWidth: 3,
+    gridHeight: 5,
+    inputs: [
+      { name: 'a', direction: 'input', index: 0, bitWidth: 1, localX: 0, localY: 1 },
+      { name: 'b', direction: 'input', index: 1, bitWidth: 1, localX: 0, localY: 2 },
+      { name: 'sel', direction: 'input', index: 2, bitWidth: 1, localX: 0, localY: 4 },
+    ],
+    outputs: [{ name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 2 }],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'mux_2to1_4',
+    reqId: 'COMP-024',
+    name: '2:1 MUX (4-Bit)',
+    category: 'Multiplexers',
+    description:
+      'Combinational 2:1 4-bit multiplexer (sel = 0 -> a0..a3, sel = 1 -> b0..b3, 1 tick delay).',
+    gridWidth: 4,
+    gridHeight: 12,
+    inputs: [
+      ...makeBitPins('a', 'input', 0, 1, 0, 4),
+      ...makeBitPins('b', 'input', 0, 6, 4, 4),
+      { name: 'sel', direction: 'input', index: 8, bitWidth: 1, localX: 0, localY: 11 },
+    ],
+    outputs: makeBitPins('out', 'output', 4, 4, 0, 4),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'mux_2to1_8',
+    reqId: 'COMP-025',
+    name: '2:1 MUX (8-Bit)',
+    category: 'Multiplexers',
+    description:
+      'Combinational 2:1 8-bit multiplexer (sel = 0 -> a0..a7, sel = 1 -> b0..b7, 1 tick delay).',
+    gridWidth: 4,
+    gridHeight: 20,
+    inputs: [
+      ...makeBitPins('a', 'input', 0, 1, 0, 8),
+      ...makeBitPins('b', 'input', 0, 10, 8, 8),
+      { name: 'sel', direction: 'input', index: 16, bitWidth: 1, localX: 0, localY: 19 },
+    ],
+    outputs: makeBitPins('out', 'output', 4, 6, 0, 8),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'mux_4to1_1',
+    reqId: 'COMP-026',
+    name: '4:1 MUX (1-Bit)',
+    category: 'Multiplexers',
+    description:
+      'Combinational 4:1 1-bit multiplexer (s = (sel1 << 1) | sel0 selects a/b/c/d, 1 tick delay).',
+    gridWidth: 3,
+    gridHeight: 8,
+    inputs: [
+      ...makeNamedPins(['a', 'b', 'c', 'd'], 'input', 0, 1, 0),
+      ...makeNamedPins(['sel0', 'sel1'], 'input', 0, 6, 4),
+    ],
+    outputs: [{ name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 3, localY: 4 }],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'mux_4to1_4',
+    reqId: 'COMP-027',
+    name: '4:1 MUX (4-Bit)',
+    category: 'Multiplexers',
+    description:
+      'Combinational 4:1 4-bit multiplexer (s = (sel1 << 1) | sel0 selects a/b/c/d 4-bit channel, 1 tick delay).',
+    gridWidth: 4,
+    gridHeight: 23,
+    inputs: [
+      ...makeBitPins('a', 'input', 0, 1, 0, 4),
+      ...makeBitPins('b', 'input', 0, 6, 4, 4),
+      ...makeBitPins('c', 'input', 0, 11, 8, 4),
+      ...makeBitPins('d', 'input', 0, 16, 12, 4),
+      ...makeNamedPins(['sel0', 'sel1'], 'input', 0, 21, 16),
+    ],
+    outputs: makeBitPins('out', 'output', 4, 9, 0, 4),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
     typeId: 'ff_d',
     reqId: 'COMP-011',
     name: 'D Flip-Flop',
@@ -338,6 +597,44 @@ export const BUILTIN_CATALOG: readonly ComponentDescriptor[] = [
     defaultParams: {},
   },
   {
+    typeId: 'seq_roll_latch_8',
+    reqId: 'COMP-022',
+    name: 'Rolling 8-Bit Latch',
+    category: 'Sequential',
+    description:
+      'Rising-edge 8-bit rolling latch with async rst, parallel load, dir (0=left, 1=right), and thru_c (0=circular, 1=9-bit via cin/cout).',
+    gridWidth: 5,
+    gridHeight: 16,
+    inputs: [
+      ...makeBitPins('d', 'input', 0, 1, 0, 8),
+      ...makeNamedPins(['load', 'dir', 'cin', 'thru_c', 'clk', 'rst'], 'input', 0, 10, 8),
+    ],
+    outputs: [
+      ...makeBitPins('q', 'output', 5, 1, 0, 8),
+      { name: 'cout', direction: 'output', index: 8, bitWidth: 1, localX: 5, localY: 10 },
+    ],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'mem_rw_64k',
+    reqId: 'COMP-035',
+    name: '64 KiB R/W Memory',
+    category: 'Memory',
+    description:
+      '64 KiB synchronous RAM/ROM (rising clk: rw = 0 reads mem[a0..15] onto dout0..7; rw = 1 writes din0..7 unless readOnly).',
+    gridWidth: 7,
+    gridHeight: 30,
+    inputs: [
+      ...makeBitPins('a', 'input', 0, 1, 0, 16),
+      ...makeBitPins('din', 'input', 0, 18, 16, 8),
+      ...makeNamedPins(['rw', 'clk'], 'input', 0, 27, 24),
+    ],
+    outputs: makeBitPins('dout', 'output', 7, 10, 0, 8),
+    hasInnerActuator: false,
+    defaultParams: { readOnly: false },
+  },
+  {
     typeId: 'arith_adder_8',
     reqId: 'COMP-017',
     name: '8-Bit Adder',
@@ -352,6 +649,26 @@ export const BUILTIN_CATALOG: readonly ComponentDescriptor[] = [
     outputs: [
       ...makeBitPins('sum', 'output', 5, 6, 0, 8),
       { name: 'cout', direction: 'output', index: 8, bitWidth: 1, localX: 5, localY: 15 },
+    ],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'arith_alu_8',
+    reqId: 'COMP-033',
+    name: '8-Bit ALU',
+    category: 'Arithmetic',
+    description: ALU_DESCRIPTION,
+    gridWidth: 6,
+    gridHeight: 22,
+    inputs: [
+      ...makeBitPins('a', 'input', 0, 1, 0, 8),
+      ...makeBitPins('b', 'input', 0, 10, 8, 8),
+      ...makeBitPins('op', 'input', 0, 19, 16, 3),
+    ],
+    outputs: [
+      ...makeBitPins('out', 'output', 6, 5, 0, 8),
+      ...makeNamedPins(['zero', 'carry', 'neg', 'ovf'], 'output', 6, 14, 8),
     ],
     hasInnerActuator: false,
     defaultParams: {},
@@ -451,6 +768,40 @@ export const BUILTIN_CATALOG: readonly ComponentDescriptor[] = [
     outputs: [],
     hasInnerActuator: false,
     defaultParams: { radix: 'dec', signed: false },
+  },
+  {
+    typeId: 'io_ascii_display',
+    reqId: 'COMP-034',
+    name: 'ASCII Rolling Display',
+    category: 'Indicators & Displays',
+    description:
+      '25-character rolling ASCII marquee (rising clk reads d0..d7: 0x00 = no-op, 0xFF = clear, printable 0x20..0x7E scrolls left; async rst clears).',
+    gridWidth: 15,
+    gridHeight: 12,
+    inputs: [
+      ...makeBitPins('d', 'input', 0, 1, 0, 8),
+      ...makeNamedPins(['clk', 'rst'], 'input', 0, 10, 8),
+    ],
+    outputs: [],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'io_dot_matrix_16',
+    reqId: 'COMP-036',
+    name: '16×16 Dot Matrix',
+    category: 'Indicators & Displays',
+    description:
+      '256-pixel 16x16 raster LED display (rising clk writes val to row = a7:4, col = a3:0; async rst clears all pixels).',
+    gridWidth: 14,
+    gridHeight: 14,
+    inputs: [
+      ...makeBitPins('a', 'input', 0, 1, 0, 8),
+      ...makeNamedPins(['val', 'clk', 'rst'], 'input', 0, 10, 8),
+    ],
+    outputs: [],
+    hasInnerActuator: false,
+    defaultParams: { color: 'red' },
   },
 ];
 
@@ -577,6 +928,12 @@ export function getDefaultParams(typeId: ComponentTypeId): ComponentParams {
   const desc = STATIC_CATALOG_BY_TYPE.get(typeId);
   if (desc === undefined) {
     return {};
+  }
+  if (desc.defaultParams.initialChunks !== undefined) {
+    return {
+      ...desc.defaultParams,
+      initialChunks: cloneMemoryChunks(desc.defaultParams.initialChunks),
+    };
   }
   return { ...desc.defaultParams };
 }

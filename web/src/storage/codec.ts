@@ -9,6 +9,7 @@ import {
   type DisplayRadix,
   type LedColor,
   type LogicLevel,
+  type MemoryChunkDto,
   type PlacedComponent,
   type PortDescriptor,
   type ProjectDocument,
@@ -30,6 +31,7 @@ import {
   isCustomComponentTypeId,
   isLogicLevel,
   isPortMarkerTypeId,
+  validateMemoryChunks,
 } from '../core';
 import {
   type ProjectInput,
@@ -92,6 +94,8 @@ function parseComponentParams(raw: unknown, context: string): ComponentParams {
     radix?: DisplayRadix;
     signed?: boolean;
     activeLow?: boolean;
+    readOnly?: boolean;
+    initialChunks?: readonly MemoryChunkDto[];
     width?: number;
     height?: number;
     lineStyle?: AnnotationLineStyle;
@@ -154,6 +158,33 @@ function parseComponentParams(raw: unknown, context: string): ComponentParams {
       failInvalidData(`${context}: params.activeLow must be a boolean.`);
     }
     clean.activeLow = raw.activeLow;
+  }
+
+  if ('readOnly' in raw && raw.readOnly !== undefined) {
+    if (typeof raw.readOnly !== 'boolean') {
+      failInvalidData(`${context}: params.readOnly must be a boolean.`);
+    }
+    clean.readOnly = raw.readOnly;
+  }
+
+  if ('initialChunks' in raw && raw.initialChunks !== undefined) {
+    let validated: ReturnType<typeof validateMemoryChunks>;
+    try {
+      validated = validateMemoryChunks(raw.initialChunks, { requireOrdered: true });
+    } catch (err) {
+      failInvalidData(
+        `${context}: invalid params.initialChunks: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+        err,
+      );
+    }
+    if (validated.length > 0) {
+      clean.initialChunks = validated.map((chunk) => ({
+        offset: chunk.offset,
+        dataB64: chunk.dataB64,
+      }));
+    }
   }
 
   if ('width' in raw && raw.width !== undefined) {

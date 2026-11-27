@@ -1,7 +1,9 @@
 export {
+  ALU_OPCODE_TABLE,
   ANNOTATION_CATALOG,
   BUILTIN_CATALOG,
   LED_COLOR_TOKENS,
+  PALETTE_CATEGORY_ORDER,
   PORT_MARKER_CATALOG,
   buildCustomIcDescriptor,
   formatByteValue,
@@ -14,6 +16,7 @@ export {
   rgb332ToColor,
   rgb332ToRgb,
   searchCatalog,
+  type AluOpcodeSpec,
   type ComponentDescriptor,
   type LedColorTokenPair,
   type PaletteCategory,
@@ -79,6 +82,18 @@ export {
   type SubcircuitId,
   type WireId,
 } from './ids';
+export {
+  MEMORY_64K_BYTE_LENGTH,
+  MEMORY_CHUNK_ZERO_SPLIT_THRESHOLD,
+  cloneMemoryChunks,
+  decodeBase64Strict,
+  decodeMemoryChunks,
+  encodeBase64,
+  encodeMemoryChunks,
+  validateMemoryChunks,
+  type ValidateMemoryChunksOptions,
+  type ValidatedMemoryChunk,
+} from './memory';
 export type {
   BuiltinComponentTypeId,
   EmptyParams,
@@ -86,6 +101,9 @@ export type {
   IoClockParams,
   IoInput8Params,
   IoSwitchParams,
+  MemRw64kParams,
+  MemRw64kWireParams,
+  MemoryChunkDto,
   NetlistComponent,
   NetlistPinBinding,
   PinBitRef,
