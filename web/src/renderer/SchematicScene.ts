@@ -2096,18 +2096,10 @@ export class SchematicScene {
 
       addUprightText(
         '16x16 MATRIX',
-        110,
+        187,
         30,
         { x: 0.5, y: 0.5 },
         RENDERER_COLORS.labelSecondary,
-        this.assets.badgeMicroStyle,
-      );
-      addUprightText(
-        'NEAREST',
-        284,
-        30,
-        { x: 0.5, y: 0.5 },
-        RENDERER_COLORS.accentText,
         this.assets.badgeMicroStyle,
       );
       const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);

@@ -710,9 +710,6 @@ export function createRendererAssets(): RendererAssets {
       .roundRect(54, 16, 266, 304, RENDERER_METRICS.icCornerRadiusPx)
       .fill(RENDERER_COLORS.dotMatrixBezelFill)
       .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
-      .roundRect(256, 22, 56, 16, 3)
-      .fill(RENDERER_COLORS.badgeBg)
-      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel })
       .rect(75, 50, RENDERER_METRICS.dotMatrixViewportPx, RENDERER_METRICS.dotMatrixViewportPx)
       .fill(RENDERER_COLORS.dotMatrixUnlitCell)
       .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
