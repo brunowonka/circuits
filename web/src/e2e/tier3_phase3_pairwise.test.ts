@@ -539,7 +539,7 @@ describe('Phase 3 E2E Tier 3: Pairwise Feature Interactions', () => {
     }
   });
 
-  it('T3-P3-05: Duplicate Closure x Rubber-Banding — Ctrl/Cmd+D clones internal wires (+2,+2); dragging clone rubber-bands only cloned wires', async () => {
+  it('T3-P3-05: Duplicate x Rubber-Banding — Ctrl/Cmd+D clones components (+2,+2) with zero wires (R4); explicitly wiring clones then dragging rubber-bands only cloned wires', async () => {
     const h = await createE2EWorkspaceHarness();
     try {
       const swIn = h.workspace.placeComponent('io_switch', { x: 0, y: 0 }, { label: 'DUP_SW' });
@@ -568,10 +568,27 @@ describe('Phase 3 E2E Tier 3: Pairwise Feature Interactions', () => {
       expect(clonedIds).toHaveLength(2);
       expect(clonedIds).not.toContain(swIn.id);
       expect(clonedIds).not.toContain(notIn.id);
+      expect(h.workspace.selectedWireIds).toEqual([]);
+      expect(h.workspace.activeProject.schematic.wires).toHaveLength(wiresBefore);
+
+      const [clonedSwId, clonedNotId] = clonedIds;
+      expect(clonedSwId !== undefined && clonedNotId !== undefined).toBe(true);
+      if (clonedSwId !== undefined && clonedNotId !== undefined) {
+        expect(h.workspace.getComponentPinNodes(clonedSwId)?.out).not.toBe(
+          h.workspace.getComponentPinNodes(clonedNotId)?.in,
+        );
+      }
+
+      // Explicitly wire the cloned pair (+2,+2 -> sw out=(4,3), not in=(8,3)) and rubber-band move
+      h.workspace.commitWireRoute([pt(4, 3), pt(8, 3)]);
       expect(h.workspace.activeProject.schematic.wires).toHaveLength(wiresBefore + 1);
 
       h.workspace.moveComponentsWithRubberBand(clonedIds, 4, 3);
       assertAllWiresOrthogonal(h.workspace.activeProject.schematic.wires);
+      const movedClonedWire = h.workspace.activeProject.schematic.wires.find(
+        (w) => w.x1 === 8 && w.y1 === 6 && w.x2 === 12 && w.y2 === 6,
+      );
+      expect(movedClonedWire).toBeDefined();
 
       for (const origComp of [swIn, notIn, notExt, ledExt]) {
         const cur = h.workspace.activeProject.schematic.components.find(
@@ -588,15 +605,19 @@ describe('Phase 3 E2E Tier 3: Pairwise Feature Interactions', () => {
     }
   });
 
-  it('T3-P3-06: Camera/Zoom x Hit-Testing/Snap — zoomAtPoint anchors world point, pin snap enforces max(0.45u, 10/zoom), marqueeSelect accurate at 0.25 and 4.0', () => {
+  it('T3-P3-06: Camera/Zoom x Hit-Testing/Snap — zoomAtPoint anchors world point, pin snap enforces max(0.45u, 10/zoom), marqueeSelect accurate at 0.01, 0.25, and 4.0', () => {
     const cam0 = { panX: 120, panY: 80, zoom: 1.0 };
     const anchor = { x: 420, y: 310 };
     const worldBefore = screenToWorld(anchor.x, anchor.y, cam0);
 
+    const camFloor = zoomAtPoint(cam0, 0.01, anchor.x, anchor.y);
     const camMin = zoomAtPoint(cam0, 0.25, anchor.x, anchor.y);
     const camMax = zoomAtPoint(cam0, 4.0, anchor.x, anchor.y);
+    expect(camFloor.zoom).toBe(0.01);
     expect(camMin.zoom).toBe(0.25);
     expect(camMax.zoom).toBe(4.0);
+    expect(screenToWorld(anchor.x, anchor.y, camFloor).x).toBeCloseTo(worldBefore.x, 6);
+    expect(screenToWorld(anchor.x, anchor.y, camFloor).y).toBeCloseTo(worldBefore.y, 6);
     expect(screenToWorld(anchor.x, anchor.y, camMin).x).toBeCloseTo(worldBefore.x, 6);
     expect(screenToWorld(anchor.x, anchor.y, camMin).y).toBeCloseTo(worldBefore.y, 6);
     expect(screenToWorld(anchor.x, anchor.y, camMax).x).toBeCloseTo(worldBefore.x, 6);
@@ -607,6 +628,7 @@ describe('Phase 3 E2E Tier 3: Pairwise Feature Interactions', () => {
     const w1 = makeWire('w_hit', 6, 5, 10, 5);
     const doc: SchematicDocument = { components: [sw, andRot], wires: [w1] };
 
+    expect(getPinHitRadiusWorld(0.01)).toBe(1000);
     expect(getPinHitRadiusWorld(0.25)).toBe(40);
     expect(resolveWireSnapTarget(144 + 38, 120, doc, 0.25)).toMatchObject({
       kind: 'pin',
@@ -618,7 +640,7 @@ describe('Phase 3 E2E Tier 3: Pairwise Feature Interactions', () => {
     expect(resolveWireSnapTarget(144 + 10, 120, doc, 4.0).kind).toBe('pin');
     expect(resolveWireSnapTarget(144 + 12, 120, doc, 4.0).kind).toBe('wire');
 
-    for (const cam of [camMin, camMax]) {
+    for (const cam of [camFloor, camMin, camMax]) {
       const sTopLeft = worldToScreen(235, 115, cam);
       const sBotRight = worldToScreen(285, 165, cam);
       const wTopLeft = screenToWorld(sTopLeft.x, sTopLeft.y, cam);

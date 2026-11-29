@@ -230,7 +230,7 @@ describe('Tier 3: Pairwise Combinatorial Interaction Tests (T3-01 .. T3-18)', ()
       { id: asWireId('top1'), x1: swOut.x, y1: swOut.y, x2: icIn.x, y2: icIn.y, bitWidth: 1 },
       { id: asWireId('top2'), x1: icOut.x, y1: icOut.y, x2: ledIn.x, y2: ledIn.y, bitWidth: 1 },
     ]);
-    await h1.workspace.saveActiveProject('indexeddb');
+    await h1.workspace.saveActiveProject();
     const exported = await h1.workspace.exportProjectBundle();
     expect(exported).not.toBeNull();
     if (!exported) return;
@@ -241,7 +241,7 @@ describe('Tier 3: Pairwise Combinatorial Interaction Tests (T3-01 .. T3-18)', ()
     const freshIdb = new MemoryIDBFactory();
     const h2 = await makeHarness({ sharedStorage: freshStorage, sharedIdbFactory: freshIdb });
     await h2.workspace.openProjectManagerModal();
-    await h2.workspace.requestImportBundle(exported.jsonText, 'indexeddb');
+    await h2.workspace.requestImportBundle(exported.jsonText);
     await h2.workspace.waitForWorkerSync();
     expect(h2.workspace.hasCompileErrors).toBe(false);
 
@@ -254,29 +254,25 @@ describe('Tier 3: Pairwise Combinatorial Interaction Tests (T3-01 .. T3-18)', ()
     expect(h2.workspace.getLedVisualState(impLed).level).toBe(1);
   });
 
-  it('T3-04 (F6+F7+F15): localStorage Quota -> Modal 03C -> Switch & Save to IndexedDB', async () => {
-    const h = await makeHarness({
-      localStorageQuotaBytes: 4_096,
-      defaultBackend: 'localstorage',
-    });
+  it('T3-04 (F6+F7+F15): IndexedDB save error recovery via .json bundle export preserves prior stored project', async () => {
+    const h = await makeHarness();
     const safeProject = createEmptyProject('safe-a', 'Safe A');
-    await h.storageService.saveProject(safeProject, 'localstorage');
-    const safeSnap = h.storage.snapshot();
+    await h.storageService.saveProject(safeProject);
 
     const alloc = new ComponentIdAllocator();
     const big = buildOversizedProject(alloc, 8_192);
     for (const c of big.schematic.components) {
       h.workspace.placeComponent(c.typeId, { x: c.x, y: c.y }, { label: c.label });
     }
-    expect(await h.workspace.saveActiveProject('localstorage')).toBe(false);
-    expect(h.workspace.activeModal).toBe('quota-exceeded');
-    expect(h.storage.snapshot()).toEqual(safeSnap);
+    h.idbFactory.setAbortNextTransaction(new DOMException('Write aborted', 'AbortError'));
+    expect(await h.workspace.saveActiveProject()).toBe(false);
+    expect(h.workspace.modalError).toBeTruthy();
+    expect((await h.storageService.loadProject('safe-a'))?.title).toBe('Safe A');
 
-    expect(await h.workspace.switchAndSaveToIndexedDb()).toBe(true);
-    expect(h.workspace.preferences.defaultBackend).toBe('indexeddb');
-    expect(
-      await h.storageService.loadProject(h.workspace.activeProject.id, 'indexeddb'),
-    ).not.toBeNull();
+    const exported = await h.workspace.exportProjectBundle();
+    expect(exported?.jsonText).toContain('circuits-project-bundle');
+    expect(await h.workspace.saveActiveProject()).toBe(true);
+    expect(await h.storageService.loadProject(h.workspace.activeProject.id)).not.toBeNull();
   });
 
   it('T3-05 (F2+F9+F11+F12+F13): Palette search/arm -> drop -> Inspector A2 edit -> StatusStrip sync', async () => {
@@ -435,35 +431,31 @@ describe('Tier 3: Pairwise Combinatorial Interaction Tests (T3-01 .. T3-18)', ()
     expect(h2.workspace.preferences.zoomPercent).toBe(150);
   });
 
-  it('T3-10 (F6+F7): Cross-Backend listProjects integrity under localStorage Quota Fault', async () => {
-    const storage = new MemoryStorage({ maxBytes: 4_096 });
+  it('T3-10 (F6+F7): IndexedDB listProjects integrity under aborted saveProject transaction', async () => {
+    const storage = new MemoryStorage();
     const idb = new MemoryIDBFactory();
     const svc = createProjectStorageService({
       localStorage: storage,
       idbFactory: idb,
-      localStorageLimitBytes: 4_096,
     });
-    await svc.saveProject(createEmptyProject('idb-1', 'Project One'), 'indexeddb');
-    await svc.saveProject(createEmptyProject('ls-2', 'Project Two'), 'localstorage');
+    await svc.saveProject(createEmptyProject('idb-1', 'Project One'));
+    await svc.saveProject(createEmptyProject('idb-2', 'Project Two'));
 
     const alloc = new ComponentIdAllocator();
     const oversized = buildOversizedProject(alloc, 8_192);
-    const failed = await svc.saveProject(oversized, 'localstorage');
-    expect(failed.ok).toBe(false);
+    idb.setAbortNextTransaction(new DOMException('Write aborted', 'AbortError'));
+    await expect(svc.saveProject(oversized)).rejects.toThrow();
 
     const summaries = await svc.listProjects();
-    expect(summaries.map((s) => `${s.id}:${s.backend}`).sort()).toEqual([
-      'idb-1:indexeddb',
-      'ls-2:localstorage',
-    ]);
-    expect((await svc.loadProject('ls-2', 'localstorage'))?.title).toBe('Project Two');
+    expect(summaries.map((s) => s.id).sort()).toEqual(['idb-1', 'idb-2']);
+    expect((await svc.loadProject('idb-2'))?.title).toBe('Project Two');
     svc.close();
   });
 
   it('T3-11 (F8+F15): Modal 03A Export/Import conflict-safe naming & dirty guard', async () => {
     const h = await makeHarness();
     h.workspace.renameProject('Counter');
-    await h.workspace.saveActiveProject('indexeddb');
+    await h.workspace.saveActiveProject();
 
     h.workspace.placeComponent('gate_not', { x: 2, y: 2 });
     expect(h.workspace.isDirty).toBe(true);
@@ -474,7 +466,7 @@ describe('Tier 3: Pairwise Combinatorial Interaction Tests (T3-01 .. T3-18)', ()
     if (!exported) return;
 
     // Dirty guard triggers on import while dirty
-    await h.workspace.requestImportBundle(exported.jsonText, 'indexeddb');
+    await h.workspace.requestImportBundle(exported.jsonText);
     expect(h.workspace.pendingUnsavedAction?.type).toBe('import-bundle');
 
     await h.workspace.resolvePendingUnsavedAction('save');

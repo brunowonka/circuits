@@ -55,6 +55,7 @@ import {
   UNIT_PX,
   clampZoom,
   computeFitCamera,
+  computeGridLod,
   createCanvasInteractionController,
   createRendererAssets,
   destroyRendererAssets,
@@ -697,13 +698,15 @@ describe('Tier 2 — Phase 3 Boundaries, Edge Cases & Error Handling', () => {
   // Feature #7: Infinite Grid Camera, Pan, Zoom, Fit & Culling
   // =========================================================================
   describe('Feature #7: Camera, Fit & LOD Boundaries', () => {
-    it('T2-P3-F07-01: zoom clamps strictly to [0.25, 4.0] and [25, 400] without NaN/Infinity pan corruption', () => {
-      expect(clampZoom(0.01)).toBe(0.25);
-      expect(clampZoom(-1)).toBe(0.25);
+    it('T2-P3-F07-01: zoom clamps strictly to [0.01, 4.0] and [1, 400] without NaN/Infinity pan corruption', () => {
+      expect(clampZoom(0.005)).toBe(0.01);
+      expect(clampZoom(0.01)).toBe(0.01);
+      expect(clampZoom(-1)).toBe(0.01);
       expect(clampZoom(10)).toBe(4.0);
       expect(clampZoom(Number.NaN)).toBe(1.0);
       expect(clampZoom(Number.POSITIVE_INFINITY)).toBe(1.0);
-      expect(zoomToPercent(0.01)).toBe(25);
+      expect(zoomToPercent(0.001)).toBe(1);
+      expect(zoomToPercent(0.01)).toBe(1);
       expect(zoomToPercent(10)).toBe(400);
 
       const cam = zoomAtPoint({ panX: 48, panY: 72, zoom: 1.0 }, Number.NaN, 400, 300);
@@ -718,7 +721,7 @@ describe('Tier 2 — Phase 3 Boundaries, Edge Cases & Error Handling', () => {
       expect(fit).toEqual({ panX: 48, panY: 72, zoom: 1.0 });
     });
 
-    it('T2-P3-F07-03: single tiny component Fit clamps at FIT_MAX_ZOOM (1.50); huge wide schematic clamps at FIT_MIN_ZOOM (0.25)', () => {
+    it('T2-P3-F07-03: single tiny component Fit clamps at FIT_MAX_ZOOM (1.50); large circuits fit below 0.25 and huge schematics clamp at FIT_MIN_ZOOM (0.01)', () => {
       const tinyDoc: SchematicDocument = {
         components: [makeComp(1, 'gate_not', 2, 2)],
         wires: [],
@@ -726,12 +729,55 @@ describe('Tier 2 — Phase 3 Boundaries, Edge Cases & Error Handling', () => {
       const tinyFit = computeFitCamera(tinyDoc, { width: 1280, height: 800 });
       expect(tinyFit.zoom).toBe(FIT_MAX_ZOOM);
 
-      const hugeDoc: SchematicDocument = {
+      const largeDoc: SchematicDocument = {
         components: [makeComp(1, 'io_switch', 0, 0), makeComp(2, 'io_led', 400, 200)],
+        wires: [],
+      };
+      const largeFit = computeFitCamera(largeDoc, { width: 800, height: 600 });
+      expect(largeFit.zoom).toBeLessThan(0.25);
+      expect(largeFit.zoom).toBeGreaterThan(FIT_MIN_ZOOM);
+
+      const hugeDoc: SchematicDocument = {
+        components: [makeComp(1, 'io_switch', 0, 0), makeComp(2, 'io_led', 4500, 2500)],
         wires: [],
       };
       const hugeFit = computeFitCamera(hugeDoc, { width: 800, height: 600 });
       expect(hugeFit.zoom).toBe(FIT_MIN_ZOOM);
+    });
+
+    it('R2: computeGridLod transitions majorGridStepUnits (5u/25u/125u) and majorLineAlpha (0.85/0.55/0.40) at exact boundaries', () => {
+      expect(computeGridLod(0.25, true)).toMatchObject({
+        majorGridStepUnits: 5,
+        majorLineAlpha: RENDERER_ALPHAS.gridMajorLine,
+      });
+      expect(computeGridLod(0.249, true)).toMatchObject({
+        majorGridStepUnits: 5,
+        majorLineAlpha: RENDERER_ALPHAS.gridMajorLineMid,
+      });
+      expect(computeGridLod(0.2, true)).toMatchObject({
+        majorGridStepUnits: 5,
+        majorLineAlpha: RENDERER_ALPHAS.gridMajorLineMid,
+      });
+      expect(computeGridLod(0.199, true)).toMatchObject({
+        majorGridStepUnits: 25,
+        majorLineAlpha: RENDERER_ALPHAS.gridMajorLineMid,
+      });
+      expect(computeGridLod(0.04, true)).toMatchObject({
+        majorGridStepUnits: 25,
+        majorLineAlpha: RENDERER_ALPHAS.gridMajorLineMid,
+      });
+      expect(computeGridLod(0.039, true)).toMatchObject({
+        majorGridStepUnits: 125,
+        majorLineAlpha: RENDERER_ALPHAS.gridMajorLineFar,
+      });
+      expect(computeGridLod(0.01, true)).toMatchObject({
+        majorGridStepUnits: 125,
+        majorLineAlpha: RENDERER_ALPHAS.gridMajorLineFar,
+      });
+      expect(computeGridLod(0.01, false)).toMatchObject({
+        showMajorLines: false,
+        majorLineAlpha: 0,
+      });
     });
 
     it('T2-P3-F07-04: exact LOD boundary values match continuous inequality specification', () => {
@@ -1081,7 +1127,7 @@ describe('Tier 2 — Phase 3 Boundaries, Edge Cases & Error Handling', () => {
       });
     });
 
-    it('T2-P3-F09-05: contention pill hides at zoom 0.499 and shows at 0.50 while red lines & dots stay visible across [0.25, 4.0]', () => {
+    it('T2-P3-F09-05: contention pill hides at zoom 0.499 and shows at 0.50 while red lines & dots stay visible across [0.01, 4.0]', () => {
       const stage = new Container();
       const assets = createRendererAssets();
       const scene = new SchematicScene(stage, assets);
@@ -1117,6 +1163,11 @@ describe('Tier 2 — Phase 3 Boundaries, Edge Cases & Error Handling', () => {
         const linesGfx = contentionContainer.children[0] as Graphics;
         const dotsGfx = contentionContainer.children[1] as Graphics;
         const pillsContainer = contentionContainer.children[2] as Container;
+
+        scene.setCamera({ panX: 0, panY: 0, zoom: 0.01 }, { width: 800, height: 600 });
+        expect(pillsContainer.visible).toBe(false);
+        expect(linesGfx.visible).toBe(true);
+        expect(dotsGfx.visible).toBe(true);
 
         scene.setCamera({ panX: 0, panY: 0, zoom: 0.499 }, { width: 800, height: 600 });
         expect(pillsContainer.visible).toBe(false);
@@ -1203,10 +1254,16 @@ describe('Tier 2 — Phase 3 Boundaries, Edge Cases & Error Handling', () => {
       }
     });
 
-    it('T2-P3-F10-02: 0.45u pin snap and 3px wire hit-tolerance boundaries across zoom 0.25, 1.0, and 4.0', () => {
+    it('T2-P3-F10-02: 0.45u pin snap and 3px wire hit-tolerance boundaries across zoom 0.01, 0.25, 1.0, and 4.0', () => {
       const sw = makeComp(1, 'io_switch', 2, 2);
       const wire = makeWire('w_tol', 4, 3, 10, 3);
       const doc: SchematicDocument = { components: [sw], wires: [wire] };
+
+      expect(getPinHitRadiusWorld(0.01)).toBe(1000);
+      expect(resolveWireSnapTarget(96 + 900, 72, doc, 0.01)).toMatchObject({
+        kind: 'pin',
+        componentId: sw.id,
+      });
 
       expect(getPinHitRadiusWorld(0.25)).toBe(40);
       expect(resolveWireSnapTarget(96 + 38, 72, doc, 0.25)).toMatchObject({

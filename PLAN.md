@@ -1,21 +1,21 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`119` tracked items)
-- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8 follow-ups
+- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`120` tracked items)
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8/10 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
 ---
 
 ## Current Focus
 
-- **Active Phase**: **Project Complete — Phases 1–9 Complete** (`119/119` tracked requirements `[x]`, `0` `[~]`, `0` `[ ]`, plus all `6/6` curated samples `SAMPLE-01`–`SAMPLE-06` `[x]` in [STATUS.md](STATUS.md))
+- **Active Phase**: **Phase 10 Follow-Up — Corner Pinned HUD, Global `Pinned` Toggle, `SAMPLE-06` Display-Only Pinning & `SAMPLE-07` ALU LED Layout** *(COMPLETED — Milestones M1–M6 & PM Closure M6.5 Complete; Ready for Final M7 Audit Sign-Off; `120` tracked items: `120` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`)*
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
      - Headless catalog & compiler (`catalog.ts` `COMP-001`–`010` + `port_input`/`port_output`, `schematic.ts`, `commands.ts` bounded Undo/Redo preserving `ComponentId`, `compiler.ts` dense `NodeId` & recursive subcircuit flattener + `MULTI_DRIVER_CONTENTION` + 3-color DFS cycle rejection).
-     - Dual persistence (`indexedDbStore.ts`, `localStorageStore.ts` with atomic rollback & `QuotaExceededStorageError`, `preferences.ts`, `bundle.ts` transitive custom IC `.json` export/import, `manager.ts`).
-     - Full Svelte 5 dark hardware CAD shell (`tokens.css`, pure TS `workspaceLogic.ts` + thin `$state` `workspace.svelte.ts` adapter, `TopBar.svelte`, `PartsPalette.svelte`, `SchematicViewport.svelte` wrapping `<CanvasPlaceholderList>` at the Phase 3 swap boundary, `PropertyInspector.svelte`, `StatusStrip.svelte`, and wireframed modals `ProjectManagerModal`, `PackageIcModal`, `QuotaExceededModal`).
+     - Historical dual persistence (`indexedDbStore.ts`, `localStorageStore.ts` with atomic rollback & `QuotaExceededStorageError` *(retired in Phase 10; see decision-log/009)*, `preferences.ts`, `bundle.ts` transitive custom IC `.json` export/import, `manager.ts`).
+     - Full Svelte 5 dark hardware CAD shell (`tokens.css`, pure TS `workspaceLogic.ts` + thin `$state` `workspace.svelte.ts` adapter, `TopBar.svelte`, `PartsPalette.svelte`, `SchematicViewport.svelte` wrapping `<CanvasPlaceholderList>` at the Phase 3 swap boundary, `PropertyInspector.svelte`, `StatusStrip.svelte`, and wireframed modals `ProjectManagerModal`, `PackageIcModal`, `QuotaExceededModal` *(retired in Phase 10; see decision-log/009)*).
   3. **Verification & Documentation**: Recorded all resolved ambiguities and boundaries in [decision-log/001-svelte-ui-shell.md](decision-log/001-svelte-ui-shell.md) (indexed in [decision-log/README.md](decision-log/README.md)), updated [STATUS.md](STATUS.md) (`21 [x]`, `48 [~]`, `17 [ ]`), and verified `317/317` Vitest tests across `21` files (`98` unit + `219` E2E Tiers 1–5) + `2/2` Rust tests + `vite build` + `audit-codebase.sh` + `audit-status.sh` + `validate-wireframes.py`.
   4. **Phase 3 M0 Alignment Complete (`decision-log/002-rendering-engine.md`, `docs/wireframes/`)**: Installed `web/node_modules` (`npm ci`), authored the Designer Phase 3 visual/interaction addendum ([04-component-catalog-sheet.md](docs/wireframes/04-component-catalog-sheet.md), [05-renderer-theme-and-canvas-spec.md](docs/wireframes/05-renderer-theme-and-canvas-spec.md)), resolved all 12 technical/UX ambiguities in [decision-log/002-rendering-engine.md](decision-log/002-rendering-engine.md), and verified baseline gates (`./scripts/check.sh`, `audit-codebase.sh`, `audit-status.sh`, `validate-wireframes.py`).
   5. **Milestone 3A Complete (`web/src/core/`)**: Implemented `routing.ts` (Manhattan orthogonal router, wire splitting, collinear normalization, ray-degree T-junction detection), `rubberband.ts` (Z-dogleg stretching + rigid internal translation), `compiler.ts` (`wireNodes`, `junctionPoints`, `conflictedWireIds`), and `commands.ts` (`CommitWireRouteCommand`, `MoveWithRubberBandCommand`, `collectInternalWireIds`), verified with headless Vitest unit suites.
@@ -55,7 +55,22 @@
       - **M1 (Pre-Condition Gate & Per-Sample Specs)**: Confirmed `118/119 [x]` Phase 8 exit gate, authored [docs/samples/hello-world-memory-display.md](docs/samples/hello-world-memory-display.md) (`SAMPLE-05`) and [docs/samples/dot-matrix-switch-scanner.md](docs/samples/dot-matrix-switch-scanner.md) (`SAMPLE-06`), and updated [docs/samples/README.md](docs/samples/README.md) (`SAMPLE-01`–`SAMPLE-06`).
       - **M2 (Curated Sample Circuits & Manifest)**: Shipped `web/public/samples/hello-world-memory-display.json` (`13` components, `54` wires, `mem_rw_64k` ROM `"Hello World     \xFF"` -> `io_ascii_display` + `gate_and_8` reset), `web/public/samples/dot-matrix-switch-scanner.json` (`360` components incl. `256 × io_switch` `16×16` grid + `85 × mux_4to1_1` `256:1` tree -> `io_dot_matrix_16`, `1,780` wires), and updated `web/public/samples/manifest.json` (`6` entries).
       - **M3 (E2E Verification, Performance Optimization & Final Sign-Off)**: Added `web/src/e2e/phase9_samples.test.ts` (`6/6`: `T1-P9-01`, `T2-P9-02`, `T3-P9-03`, `T2-P9-04`, `T4-P9-05`, `T3-P9-06`) and updated `phase7_t1..t5`, `sampleCatalog.test.ts`, and `tier1`/`tier4` E2E checks; applied non-weakening `O(W log W)` compiler/routing (`compiler.ts`, `routing.ts`), `SchematicScene.ts` pooling/`syncState` short-circuit/`clearRendererAssetListeners`, `hitTest.ts` Step 1 AABB pre-filter, and `getCustomIcRegistry()` memoization; passed Tech Lead Final Sign-Off Audit (`77/77` Rust, `1,259/1,259` Vitest across `66` files, `125` Biome files, `0` `svelte-check`/`tsc` errors, `vite build` `928` modules, `audit-codebase.sh` `0` violations, `validate-wireframes.py` `48/48` PASS) and transitioned `REQ-STOR-008`, `SAMPLE-05`, and `SAMPLE-06` to `[x]` in [STATUS.md](STATUS.md) (`119/119 [x]`, `audit-status.sh` 100% parity).
-- **Next Actionable Step**: **None — Project Complete (Phases 1–9 Complete, `119/119 [x]` requirements & `6/6` curated samples verified).** Run `./scripts/check.sh` to re-verify or `./scripts/dev.sh --host localhost` to launch the app.
+  16. **Phase 10 Complete — Milestones M0–M6 & Tech Lead M6 Sign-Off (`decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md`)**:
+      - **M0 (Specs, Decision Log `009` & Wireframes)**: Authored [decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md](decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md) (indexed in [decision-log/README.md](decision-log/README.md)); updated [REQUIREMENTS.md](REQUIREMENTS.md) (permanently retiring ID `004`, updating `REQ-STOR-001..003/005`, `REQ-EDIT-001/003/005/006/007`, `REQ-REND-005`, `REQ-UI-003/004`, adding `REQ-REND-006` & `REQ-STOR-009`), [COMPONENTS.md](COMPONENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CODE_STYLE.md](CODE_STYLE.md), `docs/samples/`, and `docs/wireframes/` (`13-zoom-pinned-io-components.{md,svg}`, `validate-wireframes.py` `49/49` PASS).
+      - **M1 (`IndexedDB`-Only Persistence — R1)**: Deleted `localStorageStore.ts` (+ `.test.ts`), `QuotaExceededModal.svelte`, `StorageBackend`, `QuotaExceededStorageError`, and `defaultBackend` UI/storage switches; simplified `ProjectStorageService` (`manager.ts`) to `IndexedDB`-only and retained `PreferencesStore` (`circuits:ui-preferences:v1`) strictly for UI prefs.
+      - **M2 (Non-Connecting Drop & Duplicate — R4)**: Added `PlacedComponent.isolatedPins` (`core/schematic.ts`, `storage/codec.ts`) on `placeComponent` and `duplicateSelected` (`wireIds: []` when `selectedComponentIds.length > 0`), isolated overlapping pins in `compileSchematic()` & `computeRubberBandPlan()`, and preserved drag-over-wires auto-connect (`MoveWithRubberBandCommand` / `MoveComponentsCommand` + `CommitWireRouteCommand` endpoint clearing with Undo/Redo).
+      - **M3 (Extended Zoom `1%–400%` & Grid LOD — R2)**: Lowered `MIN_CAMERA_ZOOM`, `FIT_MIN_ZOOM`, `MIN_ZOOM_PERCENT`, and `MIN_CAMERA_ZOOM_PERCENT` to `1%` (`0.01`), added adaptive `ZOOM_STOPS` + `stepZoomPercent` (`preferences.ts`), and added $O(1)$-bounded `5u/25u/125u` `computeGridLod` scaling (`SchematicScene.ts`).
+      - **M4 (Zoom-Pinned Interactive IO & `SAMPLE-06` Pinning — R3)**: Added `PINNABLE_IO_TYPE_IDS` (`9` `io_*` primitives, `io_clock` excluded), `ComponentParams.pinned?: boolean` (stripped before `FlattenedNetlist`), Inspector toggle (disabled in `activePeekIc`), `overlayLayer.pinnedLayer` upright `100%`-scale floating cards (`0x1c2128` backdrop, `0x010409` skirt, `0x93c5fd`/`#3b82f6` border, omitted wires/stubs/pin-labels), expanded viewport culling (`bounds.ts`), reverse-painter `worldToPinnedLocal` hitboxes (`hitTest.ts`, `interaction.ts`), and `pinned: true` on `256 × io_switch` + `1 × io_dot_matrix_16` in `dot-matrix-switch-scanner.json`.
+      - **M5 (`SAMPLE-07` Simple 8-Bit ALU & E2E Coverage — R5)**: Shipped `web/public/samples/simple-8-bit-alu.json` + `manifest.json` (#7), updated `sampleFixtures.ts` and `6 -> 7` sample assertions (`sampleCatalog.test.ts`, `phase7_t1..t5_*.test.ts`, `phase9_samples.test.ts`), and added `web/src/e2e/phase10_r1_r5.test.ts` (E2E file cap `39 -> 40` in `tier1_features.test.ts` & `tier4_scenarios.test.ts`).
+      - **M6 (Tech Lead Audit & PM Closure)**: Passed `audit-codebase.sh` (`0` violations), `./scripts/check.sh` (`77/77` Rust tests, `1,292/1,292` Vitest across `66` files incl. `40` E2E files & `phase10_r1_r5.test.ts`, `123` Biome files, `0` `svelte-check`/`tsc` errors), `npm --prefix web run build` (`925` Vite modules), `validate-wireframes.py` (`49/49` PASS), and `audit-status.sh` (`120/120 [x]`, `0 [~]`, `0 [ ]`); Tech Lead M6 Audit verdict **`PASS WITH MINORS`** (`0` blockers, `0` majors, `3` benign minors) recorded in [STATUS.md](STATUS.md).
+  17. **Phase 10 Follow-Up Complete — Milestones M1–M6 & PM Closure M6.5 (`decision-log/010-pinned-hud-global-toggle-and-sample-layout.md`)**:
+      - **M1 / Track A1 (PM)**: Authored [decision-log/010](decision-log/010-pinned-hud-global-toggle-and-sample-layout.md) (superseding `009 §3.3/§3.4/§5.1`) and synced [decision-log/README.md](decision-log/README.md), [REQUIREMENTS.md](REQUIREMENTS.md), [COMPONENTS.md](COMPONENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and `docs/samples/{README,dot-matrix-switch-scanner,simple-8-bit-alu}.md`.
+      - **M2 / Track A2 (Designer)**: Updated `docs/wireframes/{README,01-workspace-shell,05-renderer-theme-and-canvas-spec,13-zoom-pinned-io-components}.{md,svg}` (`validate-wireframes.py`: `14` specs, `13` SVGs, `87` IDs, `49/49` core coverage — PASS).
+      - **M3 / Track B1 (Storage + UI/State)**: Added `UIPreferences.pinnedEnabled` (`default: true`, backward-compatible `parseUIPreferences()`), non-destructive `togglePinnedEnabled()` + `P` shortcut (`workspaceLogic.ts`, `workspace.svelte.ts`), adjacent `.pinned-pill` + dynamic `hudTopInset` (`SchematicViewport.svelte`, `PixiCanvas.svelte`), and `PINNED HUD DISPLAY` / `Pin to corner HUD` Inspector copy (`PropertyInspector.svelte`).
+      - **M4 / Track B2 (Renderer)**: Replaced `overlayLayer.pinnedLayer` with screen-space `pinnedHudLayer` (`stage.children[2]`), pure `computePinnedHudLayout` & `hitTestPinnedHudPoint` (`bounds.ts`, `hitTest.ts`), `16px` label reserve, shared `BufferImageSource` + `Texture` on `io_dot_matrix_16`, `updateLiveSignals()` off-screen culling exemption (`!worldVisible && !hudVisible`), and screen-first pointer routing (`interaction.ts`, `PixiSchematicRenderer.ts`).
+      - **M5 / Track B3 (Curated Samples)**: Restricted `dot-matrix-switch-scanner.json` pinning solely to `io_dot_matrix_16` (`id: 366`; `256 × io_switch` unpinned) and shifted `simple-8-bit-alu.json` status LEDs to `(32, 19/23/27/31)` with `anno_box id: 3` `height: 30` and descending zero-crossing channels `x = 30, 29, 28, 27`.
+      - **M6 & M6.5 (Integration, E2E & PM Closure)**: Updated `tier5_adversarial.test.ts` (`T5-P3-03`) & `phase10_r1_r5.test.ts` (`P10-R3-02..04`, `P10-R5-01`), verified `./scripts/check.sh` (`77/77` Rust, `66/66` Vitest / `1,294/1,294` tests, `123` Biome files, `0` `svelte-check`/`tsc` errors), `npm --prefix web run build` (`925` modules), `validate-wireframes.py` (`49/49` PASS), and `audit-status.sh` (`120/120 [x]`, `0 [~]`, `0 [ ]`, `7/7` samples `[x]`), and closed Phase 10 Follow-Up M1–M6 in [PLAN.md](PLAN.md).
+- **Next Actionable Step**: Execute **M7 Verification Wave** (parallel Reviewer + Challenger + Forensic Auditor + final repository gate sign-off).
 
 ---
 
@@ -72,6 +87,8 @@ We build **outside-in from a rock-solid boundary contract**:
 7. **Phase 7 — Sample Project Picker & Curated Sample Circuits** *(Completed — Milestones M1–M4 & E2E Track Complete)*
 8. **Phase 8 — Component Library Expansion II (`COMP-022`–`COMP-036`), VRAM Pipeline & Memory Detail Modal** *(Completed — Milestones M1–M5 & Tech Lead Sign-Off Complete)*
 9. **Phase 9 — Expanded Curated Sample Circuits (`SAMPLE-05` & `SAMPLE-06`)** *(Completed — Milestones M1–M3 & Final Tech Lead / PM Sign-Off Complete)*
+10. **Phase 10 — R1–R5 Fixes: IndexedDB-Only Storage, Extended Zoom, Pinned IO, Non-Connecting Placement & Simple ALU Sample** *(Completed — Milestones M0–M6 & Tech Lead M6 Sign-Off Complete)*
+11. **Phase 10 Follow-Up — Corner Pinned HUD, Global `Pinned` Toggle, `SAMPLE-06` Display-Only Pinning & `SAMPLE-07` ALU LED Layout** *(COMPLETED — Milestones M1–M6 & PM Closure M6.5 Complete; Ready for Final M7 Audit Sign-Off)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -121,14 +138,14 @@ We build **outside-in from a rock-solid boundary contract**:
    - **Top Transport & Telemetry Bar (`REQ-UI-002`, `TopBar.svelte`)**: Project switcher + `*` dirty indicator, Save, Undo/Redo, Run/Pause toggle, +1 Tick, Edge, Reset, 1 Hz–10 MHz log speed slider/presets, and 60fps reactive telemetry readout wired to the Phase 1 Worker bridge.
    - **Left Searchable Parts Palette (`REQ-UI-001`, `PartsPalette.svelte`)**: Collapsible 248px/36px sidebar grouped by *Logic Gates*, *Inputs & Sources*, *Indicators & Displays*, *Subcircuit Ports*, and *Custom ICs* with instant search (`Esc` clear), drag/click-to-arm/double-click placement, and `+ Package Current as IC...`.
    - **Central Viewport Swap Boundary (`SchematicViewport.svelte` + `CanvasPlaceholderList.svelte`)**: Temporary `<CanvasPlaceholderList>` inside `<SchematicViewport>` supporting drag/drop, click-to-place, multi-select, and live inner actuators (`io_button`, `io_switch`, `io_clock`, `io_led`), cleanly replaceable by `<PixiCanvas>` in Phase 3 (`SchematicViewport.svelte:187-190`).
-   - **Right Property Inspector (`REQ-UI-003`, `PropertyInspector.svelte`)**: 3 contextual modes (Empty summary + default backend, Single component transform/label/`defaultState`/`halfPeriodTicks`/`color`/live pins, Multi-select batch actions).
-   - **Status Strip & Wireframed Modals (`REQ-UI-004`, `REQ-NET-004`, `REQ-STOR-004`)**: `StatusStrip.svelte` and the 3 wireframed modals (`ProjectManagerModal.svelte`, `PackageIcModal.svelte`, `QuotaExceededModal.svelte`) with focus trapping (`modalFocus.ts`).
+   - **Right Property Inspector (`REQ-UI-003`, `PropertyInspector.svelte`)**: 3 contextual modes (Empty summary + historical default backend *(retired in Phase 10; see decision-log/009)*, Single component transform/label/`defaultState`/`halfPeriodTicks`/`color`/live pins, Multi-select batch actions).
+   - **Status Strip & Wireframed Modals (`REQ-UI-004`, `REQ-NET-004`, `ID 004` *(retired in Phase 10; see decision-log/009)*)**: `StatusStrip.svelte` and the historical 3 wireframed modals (`ProjectManagerModal.svelte`, `PackageIcModal.svelte`, `QuotaExceededModal.svelte` *(retired in Phase 10; see decision-log/009)*) with focus trapping (`modalFocus.ts`).
 3. **Browser Storage Layer (`web/src/storage/`)** *(Completed)*:
-   - Implemented dual storage providers (`indexedDbStore.ts` with `$state` proxy stripping, `localStorageStore.ts` with atomic snapshot/rollback and `QuotaExceededStorageError`), `UIPreferences` (`preferences.ts`), and transitive custom IC `.json` bundle export/import (`bundle.ts`), verified with Vitest (including simulated 5 MB quota exhaustion).
+   - Implemented historical dual storage providers (`indexedDbStore.ts` with `$state` proxy stripping, `localStorageStore.ts` with atomic snapshot/rollback and `QuotaExceededStorageError` *(retired in Phase 10; see decision-log/009)*), `UIPreferences` (`preferences.ts`), and transitive custom IC `.json` bundle export/import (`bundle.ts`), verified with Vitest (including historical simulated 5 MB quota exhaustion *(retired in Phase 10; see decision-log/009)*).
 
 #### Targeted Requirements
 - `REQ-UI-001` – `REQ-UI-004`
-- `REQ-STOR-001` – `REQ-STOR-004`
+- `REQ-STOR-001` – `REQ-STOR-003` *(historical `ID 004` retired in Phase 10; see decision-log/009)*
 - `REQ-COMP-001`, `REQ-COMP-004`
 - Catalog portion of `COMP-001` – `COMP-010`
 
@@ -283,7 +300,7 @@ We build **outside-in from a rock-solid boundary contract**:
 
 #### Targeted Requirements
 - `REQ-UI-005`, `REQ-STOR-005`, `REQ-STOR-006`, `SAMPLE-01`–`SAMPLE-04` *(Verified `[x]`)*
-- `REQ-UI-004`, `REQ-STOR-001`, `REQ-STOR-003`, `REQ-STOR-004`, `REQ-EDIT-009`, `REQ-COMP-001`, `ARCH-001`, `STYLE-*` *(Supporting invariants — Verified `[x]`)*
+- `REQ-UI-004`, `REQ-STOR-001`, `REQ-STOR-003`, `REQ-EDIT-009`, `REQ-COMP-001`, `ARCH-001`, `STYLE-*` *(Supporting invariants — Verified `[x]`; historical `ID 004` retired in Phase 10; see decision-log/009)*
 
 #### Exit Criteria *(Met)*
 - All four curated sample circuits (`SAMPLE-01`–`SAMPLE-04`) are documented in `docs/samples/`, shipped as valid `ProjectBundleV1` JSONs under `web/public/samples/` indexed by `manifest.json`, annotated with `anno_box`/`anno_label`, and verified end-to-end (`105/105` Phase 7 E2E tests across Tiers 1–5) against every documented truth table and timing requirement.
@@ -345,3 +362,77 @@ We build **outside-in from a rock-solid boundary contract**:
 
 #### Exit Criteria *(Met)*
 - `SAMPLE-05` and `SAMPLE-06` are documented in `docs/samples/`, registered in `web/public/samples/manifest.json`, pass `importProjectBundle()` and `compileSchematic()`, and pass E2E behavioral verification against `SimEngine` (`REQ-STOR-008` and `SAMPLE-05`–`SAMPLE-06` `[x]` in [STATUS.md](STATUS.md), `119/119` `[x]`, `audit-status.sh` 100% parity, `validate-wireframes.py` PASS, `audit-codebase.sh` PASS).
+
+---
+
+### Phase 10: R1–R5 Fixes — IndexedDB-Only Storage, Extended Zoom, Pinned IO, Non-Connecting Drop/Duplicate & Simple ALU Sample *(Completed — Milestones M0–M6 Complete)*
+**Objective**: Execute five cross-cutting improvements (**R1–R5**) cleanly per [decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md](decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md): remove `localStorage` project-save support while retaining UI-only `PreferencesStore` (R1), extend canvas zoom-out down to `1%` with adaptive stepping and $O(1)$-bounded grid LOD (R2), implement `100%`-scale zoom-pinned interactive IO presentation (`REQ-REND-006`) and pin `SAMPLE-06` (R3), disable wire cloning and coordinate auto-connection on canvas drop and component duplication while retaining drag-over-wires auto-connect (R4), and ship `SAMPLE-07` (`simple-8-bit-alu`, `REQ-STOR-009`) (R5).
+
+#### Milestones
+1. **Milestone M0 — Team Docs, Decision Log `009` & Wireframes** *(Completed)*:
+   - **PM** *(Completed)*: Authored [decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md](decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md) + [decision-log/README.md](decision-log/README.md); updated [REQUIREMENTS.md](REQUIREMENTS.md), [COMPONENTS.md](COMPONENTS.md), [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), [AGENTS.md](AGENTS.md), and `docs/samples/{README,dot-matrix-switch-scanner,simple-8-bit-alu}.md` (`audit-status.sh` `120` items 100% parity).
+   - **Designer & Tech Lead** *(Completed)*: Updated `docs/wireframes/` (`01`, `02`, `03`, `05`, `09`, `11`, `README.md`, new `13-zoom-pinned-io-components.{md,svg}`), `.agents/skills/designer/scripts/validate-wireframes.py` (`49/49` PASS), [ARCHITECTURE.md](ARCHITECTURE.md), and [CODE_STYLE.md](CODE_STYLE.md) (`STYLE-TEST-003`).
+2. **Milestone M1 — R1: IndexedDB-Only Project Persistence** *(Completed)*:
+   - Deleted `web/src/storage/localStorageStore.ts` (+ `.test.ts`), `QuotaExceededStorageError`, `StorageBackend`, `DEFAULT_STORAGE_BACKEND`, `UIPreferences.defaultBackend`, `QuotaExceededModal.svelte` (`03C`), and backend-switching/meter UI in `ProjectManagerModal.svelte`, `PropertyInspector.svelte` Mode A1, `StatusStrip.svelte`, `App.svelte`, and `workspaceLogic.ts`.
+   - Retained `PreferencesStore` (`circuits:ui-preferences:v1`) in `localStorage` for UI prefs only (ignoring legacy `defaultBackend` on read), and migrated storage/E2E tests and `e2e/harness.ts` to `IndexedDB`.
+3. **Milestone M2 — R4: No Auto-Connect on Drop & Duplicate** *(Completed)*:
+   - Added `PlacedComponent.isolatedPins?: readonly string[]` (`core/schematic.ts`, `storage/codec.ts`) computed via `findOverlappingPinNames` on canvas drop (`placeComponent`) and component duplicate (`createDuplicateComponentsCommand`), passed `wireIds: []` in `duplicateSelected()` when `selectedComponentIds.length > 0` (preserving pure-wire duplication), respected `isolatedPins` in `compileSchematic()` and `computeRubberBandPlan()`, and cleared `isolatedPins` on drag-move (`MoveWithRubberBandCommand`/`MoveComponentsCommand`) and explicit wire endpoint routing (`CommitWireRouteCommand`) with Undo/Redo snapshots.
+4. **Milestone M3 — R2: Extended Zoom-Out (`1%–400%`) & Grid LOD** *(Completed)*:
+   - Lowered `MIN_CAMERA_ZOOM`, `FIT_MIN_ZOOM`, `MIN_ZOOM_PERCENT`, and `MIN_CAMERA_ZOOM_PERCENT` to `1%` (`0.01`), removed all hardcoded `25` clamps (`camera.ts`, `PixiSchematicRenderer.ts`), implemented `ZOOM_STOPS` + `stepZoomPercent` (`[1, 2, 5, 10, 15, 20, 25, 50, ..., 400]`), and bounded `SchematicScene.updateGridLayer()` to `5u / 25u / 125u` major grid LOD via `computeGridLod`.
+5. **Milestone M4 — R3: Zoom-Pinned IO (`REQ-REND-006`) & `SAMPLE-06` Pinning** *(Completed)*:
+   - Implemented `PINNABLE_IO_TYPE_IDS` / `isPinnableIoType` (9 eligible `io_*` types, `io_clock` excluded), `ComponentParams.pinned?: boolean` (`schemaVersion: 1`, stripped before `FlattenedNetlist`), Property Inspector toggle (disabled in `activePeekIc`), `overlayLayer.pinnedLayer` `100%`-scale upright main-display cards (`0x1c2128` backdrop, `0x010409` skirt, `0x93c5fd`/`#3b82f6` border, omitted wires/stubs/pin-labels), expanded viewport culling (`getEffectiveComponentWorldBounds`), inverse-zoom reverse-painter `worldToPinnedLocal` hitboxes, and `pinned: true` on all `256 × io_switch` + `1 × io_dot_matrix_16` in `web/public/samples/dot-matrix-switch-scanner.json` (`T2-P9-04` `>= 35%` vs `Fit` tests).
+6. **Milestone M5 — R5: Simple 8-Bit ALU Sample (`SAMPLE-07`, `REQ-STOR-009`)** *(Completed)*:
+   - Shipped `web/public/samples/simple-8-bit-alu.json`, updated `web/public/samples/manifest.json` (`7` entries), updated `sampleFixtures.ts` and `6 -> 7` sample assertions (`sampleCatalog.test.ts`, `phase7_t1..t5_*.test.ts`, `phase9_samples.test.ts`), and added `web/src/e2e/phase10_r1_r5.test.ts` updating the E2E allowlist/cap (`39 -> 40`) in `tier1_features.test.ts` and `tier4_scenarios.test.ts`.
+7. **Milestone M6 — Final E2E, Tech Lead Audit & Closure** *(Completed)*:
+   - Passed `audit-codebase.sh` (`0` violations), `./scripts/check.sh` (`77/77` Rust tests, `1,292/1,292` Vitest across `66` files incl. `40` E2E files & `phase10_r1_r5.test.ts`, `123` Biome files, `0` `svelte-check`/`tsc` errors), `npm --prefix web run build` (`925` Vite modules, `7` samples in `web/dist/samples/`), `validate-wireframes.py` (`49/49` PASS), and `audit-status.sh` (`120/120 [x]`, `0 [~]`, `0 [ ]`).
+   - Recorded Tech Lead M6 Audit sign-off (**`PASS WITH MINORS`**, `0` blockers, `0` majors, `3` benign minors), transitioned all `25` pending Phase 10 items + `SAMPLE-06`/`SAMPLE-07` to `[x]` (`120/120 [x]`, `7/7` samples `[x]`) in [STATUS.md](STATUS.md), and closed Phase 10 in [PLAN.md](PLAN.md).
+
+#### Targeted Requirements
+- `REQ-STOR-001` – `003`, `005`, `009` *(Verified `[x]`; ID `004` permanently retired)*
+- `REQ-EDIT-001`, `003`, `005`, `006`, `007` *(Verified `[x]`)*
+- `REQ-REND-005`, `006` *(Verified `[x]`)*
+- `REQ-UI-003`, `004` *(Verified `[x]`)*
+- `ARCH-003`, `STYLE-TEST-003` *(Verified `[x]`)*
+- `COMP-007`, `008`, `010`, `018`, `019`, `020`, `021`, `034`, `036` (`pinned?: boolean`) *(Verified `[x]`)*
+- `SAMPLE-06`, `SAMPLE-07` *(Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- Zero `localStorage` project-save support code or backend-switching UI remains; `IndexedDB` project persistence & `localStorage` UI preferences pass all tests.
+- Zoom range `1%–400%`, `FIT_MIN_ZOOM = 0.01`, adaptive `< 25%` zoom steps, and $O(1)$-bounded `5u/25u/125u` grid LOD pass automated tests.
+- `REQ-REND-006` zoom pinning works end-to-end for the 9 eligible `io_*` types (excluding `io_clock`), and `dot-matrix-switch-scanner.json` pins all `256 × io_switch` + `1 × io_dot_matrix_16`.
+- Component drop and component duplicate create zero electrical connections while drag-over-wires auto-connect and pure-wire duplication remain intact.
+- `SAMPLE-07` (`simple-8-bit-alu`) loads cleanly and passes automated E2E behavioral verification (`T1-P9-07`, `T3-P9-08`, `P10-R5-01`, `P10-R5-02`).
+- `./scripts/check.sh`, `npm --prefix web run build`, `audit-codebase.sh`, `audit-status.sh` (`120/120 [x]`, `0 [~]`, `0 [ ]`), and `validate-wireframes.py` (`49/49` PASS) pass with zero errors or warnings.
+
+---
+
+### Phase 10 Follow-Up: Corner Pinned HUD, Global Toggle, Sample Pinning & ALU LED Layout *(COMPLETED — Milestones M1–M6 & PM Closure M6.5 Complete; Ready for Final M7 Audit Sign-Off)*
+**Objective**: Re-architect IO pinning per [decision-log/010-pinned-hud-global-toggle-and-sample-layout.md](decision-log/010-pinned-hud-global-toggle-and-sample-layout.md) (`009 §3.3`, `§3.4`, and `§5.1` superseded) into a non-overlapping top-right corner Pinned HUD (`pinnedHudLayer`) active across `1%–400%` zoom while preserving schematic components in place, add a non-destructive global `Pinned: ON / OFF` toggle (`UIPreferences.pinnedEnabled`, shortcut `P`), restrict `SAMPLE-06` default pinning solely to `io_dot_matrix_16` (`id: 366`), and shift `SAMPLE-07` ALU status LEDs to `4u` vertical pitch (`y = 19, 23, 27, 31`) with descending zero-crossing channels (`x = 30, 29, 28, 27`).
+
+#### Milestones
+1. **Milestone M1 — Track A1 (PM): Decision Log `010`, Specs & Sample Docs** *(Completed)*:
+   - Authored [decision-log/010-pinned-hud-global-toggle-and-sample-layout.md](decision-log/010-pinned-hud-global-toggle-and-sample-layout.md) and updated [decision-log/README.md](decision-log/README.md), [REQUIREMENTS.md](REQUIREMENTS.md), [COMPONENTS.md](COMPONENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md), [PLAN.md](PLAN.md), [STATUS.md](STATUS.md), and `docs/samples/{README,dot-matrix-switch-scanner,simple-8-bit-alu}.md` (`audit-status.sh` 100% parity at `120` tracked items).
+2. **Milestone M2 — Track A2 (Designer): Wireframes & Visual Spec Sync** *(Completed)*:
+   - Updated `docs/wireframes/{README,01-workspace-shell,05-renderer-theme-and-canvas-spec,13-zoom-pinned-io-components}.{md,svg}` and verified `python3 .agents/skills/designer/scripts/validate-wireframes.py` (`14` Markdown specs, `13` SVGs, `87` IDs, `49/49` PASS).
+3. **Milestone M3 — Track B1 (Storage + UI/State): Global `Pinned` Toggle & Inspector Copy** *(Completed)*:
+   - Added `UIPreferences.pinnedEnabled` (`default: true`, backward-compatible `parseUIPreferences()`), `togglePinnedEnabled()` + `P` shortcut (`workspaceLogic.ts` / `workspace.svelte.ts`), adjacent `.pinned-pill` in `.hud-top-left` (`SchematicViewport.svelte`, disabled during `activePeekIc`), updated `PINNED HUD DISPLAY` / `Pin to corner HUD` copy in `PropertyInspector.svelte`, and `PixiCanvas.svelte` wiring (`pinnedEnabled` + dynamic `hudTopInset`), verified by `preferences.test.ts`, `manager.test.ts`, `workspaceLogic.test.ts`, and `e2e/tier1_features.test.ts` (`T1-F6-05`).
+4. **Milestone M4 — Track B2 (Renderer): Corner Pinned HUD, Layout, Culling Bypass & Interaction** *(Completed)*:
+   - Added `pinnedHudLayer` as 3rd `stage` child (removing `overlayLayer.pinnedLayer`), pure `computePinnedHudLayout` & `hitTestPinnedHudPoint` (`bounds.ts`, `hitTest.ts`, `index.ts`), `16px` label reserve below labeled cards, dynamic `hudTopInset`, `io_dot_matrix_16` shared `BufferImageSource` + `Texture`, `updateLiveSignals()` off-screen culling exemption (`!worldVisible && !hudVisible`), and screen-first pointer routing (direct actuator pokes, single-click select without drag/marquee, double-click pan to world center), verified by `hitTest.test.ts`, `interaction.test.ts`, `SchematicScene.test.ts`, `PixiSchematicRenderer.test.ts`, and `e2e/tier1_phase3_features.test.ts` (`T1-P10-R3-02`).
+5. **Milestone M5 — Track B3 (Curated Samples): `SAMPLE-06` Display-Only Pinning & `SAMPLE-07` ALU LED Layout** *(Completed)*:
+   - Updated `web/public/samples/dot-matrix-switch-scanner.json` (`pinned: true` solely on `io_dot_matrix_16` `id: 366`, all `256 × io_switch` unpinned) and `web/public/samples/simple-8-bit-alu.json` (LEDs at `(32, 19/23/27/31)`, `anno_box id: 3` `height: 30`, descending channels `x = 30, 29, 28, 27`), verified by `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-13`, `T5-P7-14`) and `e2e/phase9_samples.test.ts` (`T2-P9-04`, `T1-P9-07`, `T3-P9-08`).
+6. **Milestone M6 & M6.5 — Integration, Final E2E & PM Closure** *(Completed)*:
+   - Updated `web/src/e2e/tier5_adversarial.test.ts` (`T5-P3-03`) and `web/src/e2e/phase10_r1_r5.test.ts` (`P10-R3-02..04`, `P10-R5-01`), passed `./scripts/check.sh` (`77/77` Rust tests, `66/66` Vitest files / `1,294/1,294` tests, `biome check` `123` files, `0` `svelte-check`/`tsc` errors) + `npm --prefix web run build` (`925` modules), transitioned all `18` `[~]` items + `SAMPLE-06`/`SAMPLE-07` to `[x]` in [STATUS.md](STATUS.md) (`audit-status.sh` `120/120 [x]`, `0 [~]`, `0 [ ]`, `7/7` samples `[x]`), and marked Phase 10 Follow-Up `COMPLETED` in [PLAN.md](PLAN.md).
+7. **Milestone M7 — Verification Wave** *(Pending / Running)*:
+   - Parallel Reviewer + Challenger + Forensic Auditor + final verification gate (`audit-codebase.sh`, `audit-status.sh`, `validate-wireframes.py`, `./scripts/check.sh`).
+
+#### Targeted Requirements
+- `REQ-EDIT-007`, `REQ-REND-005`, `REQ-REND-006`, `REQ-UI-003`, `REQ-STOR-002`, `REQ-STOR-008`, `REQ-STOR-009` *(Verified `[x]`)*
+- `ARCH-005`, `STYLE-TEST-003` *(Verified `[x]`)*
+- `COMP-007`, `008`, `010`, `018`, `019`, `020`, `021`, `034`, `036` *(Verified `[x]`)*
+- `SAMPLE-06`, `SAMPLE-07` *(Verified `[x]`)*
+
+#### Exit Criteria *(Met; M7 Final Audit Sign-Off Pending)*
+- Corner Pinned HUD renders at `100%` scale in `pinnedHudLayer` across `1%–400%` zoom when `pinnedEnabled === true`, leaving world components and wires intact and updating off-screen pinned cards without per-frame allocations.
+- Global `Pinned: ON / OFF` toggle (`P` shortcut) persists non-destructively in `UIPreferences.pinnedEnabled` (`default: true`) and disables cleanly during `activePeekIc`.
+- `SAMPLE-06` pins only `io_dot_matrix_16` (`id: 366`), and `SAMPLE-07` places status LEDs at `(32, 19/23/27/31)` with `anno_box id: 3` `height: 30` and zero-crossing channels `x = 30, 29, 28, 27`.
+- `./scripts/check.sh`, `npm --prefix web run build`, `audit-status.sh` (`120/120 [x]`, `0 [~]`, `0 [ ]`), and `validate-wireframes.py` (`49/49` PASS) pass with zero errors or warnings (M7 final audit sign-off pending).

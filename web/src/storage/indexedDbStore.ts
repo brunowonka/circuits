@@ -201,7 +201,7 @@ export class IndexedDbProjectStore {
     for (const row of rows) {
       try {
         const doc = parseProjectDocument(row);
-        summaries.push(summarizeProject(doc, 'indexeddb'));
+        summaries.push(summarizeProject(doc));
       } catch {
         // Skip malformed rows in list() so one corrupt record does not break the project list.
       }
@@ -217,14 +217,13 @@ export class IndexedDbProjectStore {
     if (raw === undefined || raw === null) {
       return null;
     }
-    const doc = parseProjectDocument(raw);
-    return { ...doc, backend: 'indexeddb' };
+    return parseProjectDocument(raw);
   }
 
   async put(project: ProjectInput): Promise<ProjectRecord> {
     const plainDoc = toPlainProjectDocument(project);
     await this.runTx('readwrite', (store) => store.put(plainDoc));
-    return { ...plainDoc, backend: 'indexeddb' };
+    return plainDoc;
   }
 
   async delete(id: string): Promise<void> {

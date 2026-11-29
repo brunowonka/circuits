@@ -26,8 +26,13 @@ import {
   getComponentDescriptor,
   getComponentPinWorldPositions,
   isCustomComponentTypeId,
+  isPinnableIoType,
 } from '../core';
-import { type RendererAssets, getOrCreateCustomIcBodyContext } from './assets';
+import {
+  type RendererAssets,
+  getOrCreateCustomIcBodyContext,
+  getOrCreatePinnedCardContexts,
+} from './assets';
 import {
   type CameraState,
   type ViewportSize,
@@ -37,13 +42,15 @@ import {
   getClampedHandleWorldSize,
   getClampedWireWorldWidth,
   getViewportWorldBounds,
-  rectsIntersect,
   worldToScreen,
 } from './camera';
 import {
+  type PinnedDisplaySpec,
+  computePinnedHudLayout,
   getAnnotationBoxGridSize,
   getComponentLabelAnchor,
   getComponentWorldBounds,
+  getPinnedDisplaySpec,
   getRotatedFootprint,
   transformLocalPoint,
 } from './hitTest';
@@ -55,6 +62,7 @@ import type {
   WiringPreviewState,
 } from './interaction';
 import {
+  PINNED_HUD_LAYOUT,
   RENDERER_ALPHAS,
   RENDERER_COLORS,
   RENDERER_LED_COLORS,
@@ -78,6 +86,7 @@ export interface GridLodState {
   readonly showMinorDots: boolean;
   readonly minorDotAlpha: number;
   readonly showMajorLines: boolean;
+  readonly majorGridStepUnits: number;
   readonly majorLineAlpha: number;
   readonly showMicroLabels: boolean;
   readonly showPinDots: boolean;
@@ -91,12 +100,21 @@ export function computeGridLod(zoom: number, gridVisible: boolean): GridLodState
   const lod = getCameraLod(z);
   const minWireWidthWorld = getClampedWireWorldWidth(0, z);
   const clampedHandleWorld = getClampedHandleWorldSize(RENDERER_METRICS.selectionCornerSizePx, z);
+  const majorGridStepUnits = z >= 0.2 ? 5 : z >= 0.04 ? 25 : 125;
+  const majorLineAlpha = !gridVisible
+    ? 0
+    : z >= 0.25
+      ? RENDERER_ALPHAS.gridMajorLine
+      : z >= 0.04
+        ? RENDERER_ALPHAS.gridMajorLineMid
+        : RENDERER_ALPHAS.gridMajorLineFar;
   return {
     showGrid: gridVisible,
     showMinorDots: gridVisible && lod.showMinorGridDots,
     minorDotAlpha: gridVisible ? lod.minorGridAlpha : 0,
     showMajorLines: gridVisible && lod.showMajorGridLines,
-    majorLineAlpha: gridVisible ? RENDERER_ALPHAS.gridMajorLine : 0,
+    majorGridStepUnits,
+    majorLineAlpha,
     showMicroLabels: lod.showMicroLabels,
     showPinDots: lod.showPinDots,
     showUnselectedPrimaryLabels: lod.showPrimaryLabels,
@@ -287,6 +305,37 @@ interface ScenePinEntry {
   readonly dotRingGfx: Graphics;
 }
 
+interface PinnedHudCardEntry {
+  readonly wrapper: Container;
+  readonly borderGfx: Graphics;
+  readonly selectedBorderGfx: Graphics;
+  readonly hoverFillGfx: Graphics;
+  readonly labelPillGfx: Graphics | null;
+  readonly ledLensGfx: Graphics | null;
+  readonly ledSpecularGfx: Graphics | null;
+  readonly ledHaloSprite: Sprite | null;
+  readonly sevenSegGfx: readonly Graphics[];
+  readonly sevenSegHaloGfx: readonly Graphics[];
+  readonly colorLedLensGfx: Graphics | null;
+  readonly colorLedSpecularGfx: Graphics | null;
+  readonly colorLedHaloSprite: Sprite | null;
+  readonly scopePipGfx: readonly Graphics[];
+  readonly input8IncFillGfx: Graphics | null;
+  readonly input8IncBorderGfx: Graphics | null;
+  readonly input8DecFillGfx: Graphics | null;
+  readonly input8DecBorderGfx: Graphics | null;
+  readonly valueReadoutText: Text | null;
+  lastDisplayedByte: number;
+  lastDisplayedRadix: DisplayRadix | '';
+  lastDisplayedSigned: boolean;
+  readonly switchThumbGfx: Graphics | null;
+  readonly switchBorderGfx: Graphics | null;
+  readonly buttonCapGfx: Graphics | null;
+  readonly buttonZoneGfx: Graphics | null;
+  readonly asciiDisplayText: Text | null;
+  lastAsciiString: string;
+}
+
 interface SceneComponentEntry {
   readonly id: ComponentId;
   readonly typeId: string;
@@ -298,7 +347,6 @@ interface SceneComponentEntry {
   readonly hasError: boolean;
   readonly outerContainer: Container;
   readonly bodyContainer: Container;
-  readonly bodyLayer: Container | null;
   readonly labelContainer: Container;
   readonly primaryLabelText: Text | null;
   readonly primaryLabelIsWarning: boolean;
@@ -342,11 +390,14 @@ interface SceneComponentEntry {
   readonly asciiDisplayText: Text | null;
   readonly asciiStagingBuf: Uint8Array | null;
   lastAsciiString: string;
+  lastWorldAsciiString: string;
   readonly dotMatrixSource: BufferImageSource | null;
   readonly dotMatrixTexture: Texture | null;
   readonly dotMatrixRgbaBuffer: Uint8Array | null;
   readonly dotMatrixVramStaging: Uint8Array | null;
   lastVramDirtyGen: number;
+  readonly isPinned: boolean;
+  readonly hudCard: PinnedHudCardEntry | null;
 }
 
 interface PooledWireEntry {
@@ -379,6 +430,8 @@ export interface SceneSyncInput {
     readonly nodeId: NodeId;
   }[];
   readonly gridVisible: boolean;
+  readonly pinnedEnabled?: boolean;
+  readonly hudTopInset?: number;
 }
 
 export class SchematicScene {
@@ -391,6 +444,7 @@ export class SchematicScene {
   readonly componentLayer: Container;
   readonly labelLayer: Container;
   readonly overlayLayer: Container;
+  readonly pinnedHudLayer: Container;
 
   private readonly assets: RendererAssets;
   private readonly gridMinorDots: TilingSprite;
@@ -403,6 +457,7 @@ export class SchematicScene {
   private readonly selectionHandlesContainer: Container;
   private readonly selectionHandlePool: Graphics[] = [];
   private readonly interactiveOverlayGfx: Graphics;
+  private readonly pinnedTrayGfx: Graphics;
 
   private readonly wireMap = new Map<WireId, SceneWireEntry>();
   private wireList: SceneWireEntry[] = [];
@@ -417,6 +472,8 @@ export class SchematicScene {
   private camera: CameraState = { panX: 48, panY: 72, zoom: 1 };
   private viewport: ViewportSize = { width: 800, height: 600 };
   private gridVisible = true;
+  private pinnedEnabled = true;
+  private hudTopInset: number = PINNED_HUD_LAYOUT.marginTop;
   private lastGridKey = '';
   private lastDiagnosticsKey = '';
   private lastSyncInput: SceneSyncInput | null = null;
@@ -482,7 +539,13 @@ export class SchematicScene {
       this.overlayLayer,
     );
 
-    this.stage.addChild(this.gridLayer, this.worldContainer);
+    this.pinnedHudLayer = new Container();
+    this.pinnedTrayGfx = new Graphics();
+    this.pinnedTrayGfx.visible = false;
+    this.pinnedHudLayer.visible = false;
+    this.pinnedHudLayer.addChild(this.pinnedTrayGfx);
+
+    this.stage.addChild(this.gridLayer, this.worldContainer, this.pinnedHudLayer);
     this.updateCameraTransform();
   }
 
@@ -508,6 +571,8 @@ export class SchematicScene {
 
   syncState(input: SceneSyncInput): void {
     if (this.destroyed) return;
+    const nextPinnedEnabled = input.pinnedEnabled ?? true;
+    const nextHudTopInset = input.hudTopInset ?? PINNED_HUD_LAYOUT.marginTop;
     const prev = this.lastSyncInput;
     if (
       prev !== null &&
@@ -520,13 +585,17 @@ export class SchematicScene {
       prev.componentNodes === input.componentNodes &&
       prev.wireNodes === input.wireNodes &&
       prev.junctionPoints === input.junctionPoints &&
-      prev.gridVisible === input.gridVisible
+      prev.gridVisible === input.gridVisible &&
+      (prev.pinnedEnabled ?? true) === nextPinnedEnabled &&
+      (prev.hudTopInset ?? PINNED_HUD_LAYOUT.marginTop) === nextHudTopInset
     ) {
       return;
     }
     this.lastSyncInput = input;
     const prevGridVisible = this.gridVisible;
     this.gridVisible = input.gridVisible;
+    this.pinnedEnabled = nextPinnedEnabled;
+    this.hudTopInset = nextHudTopInset;
     if (prevGridVisible !== this.gridVisible) {
       this.updateGridLayer();
     }
@@ -561,6 +630,7 @@ export class SchematicScene {
     this.reconcileJunctions(input.junctionPoints);
     this.reconcileComponents(input, selectedCompSet);
     this.reconcileContentionOverlay(input);
+    this.layoutPinnedHud();
     this.applyLodVisibility();
     if (this.lastInteraction !== null) {
       this.syncInput8ActuatorHighlight(this.lastInteraction);
@@ -603,6 +673,7 @@ export class SchematicScene {
       this.applyLodVisibility();
     }
 
+    this.updateHudCardHoverAndSelection();
     this.applyDragPreviewTransforms(snapshot.dragPreview);
     this.syncInput8ActuatorHighlight(snapshot);
     this.refreshSelectionAndHoverOverlay();
@@ -752,17 +823,20 @@ export class SchematicScene {
       }
     }
 
-    // 3. Components (pins, LEDs, switches, buttons, clocks)
+    // 3. Components (pins, LEDs, switches, buttons, clocks) + PiP Corner Pinned HUD Cards
     const comps = this.componentList;
     for (let i = 0; i < comps.length; i++) {
       const c = comps[i];
       if (c === undefined) continue;
-      if (
+      const worldVisible = !(
         c.bounds.maxX < vMinX ||
         c.bounds.minX > vMaxX ||
         c.bounds.maxY < vMinY ||
         c.bounds.minY > vMaxY
-      ) {
+      );
+      const hud = c.hudCard;
+      const hudVisible = this.pinnedEnabled && hud !== null && hud.wrapper.visible;
+      if (!worldVisible && !hudVisible) {
         continue;
       }
 
@@ -817,18 +891,20 @@ export class SchematicScene {
           primaryLevel = pinLevel;
         }
 
-        if (pinLevel === 1) {
-          pin.stubGfx.tint = RENDERER_COLORS.signalHigh;
-          pin.dotFillGfx.tint = RENDERER_COLORS.signalHigh;
-          pin.dotRingGfx.tint = RENDERER_COLORS.pinHighRing;
-        } else if (pinLevel === 0) {
-          pin.stubGfx.tint = RENDERER_COLORS.signalLow;
-          pin.dotFillGfx.tint = RENDERER_COLORS.pinLowFill;
-          pin.dotRingGfx.tint = RENDERER_COLORS.signalLow;
-        } else {
-          pin.stubGfx.tint = RENDERER_COLORS.pinUnconnected;
-          pin.dotFillGfx.tint = RENDERER_COLORS.pinUnconnectedFill;
-          pin.dotRingGfx.tint = RENDERER_COLORS.pinUnconnected;
+        if (worldVisible) {
+          if (pinLevel === 1) {
+            pin.stubGfx.tint = RENDERER_COLORS.signalHigh;
+            pin.dotFillGfx.tint = RENDERER_COLORS.signalHigh;
+            pin.dotRingGfx.tint = RENDERER_COLORS.pinHighRing;
+          } else if (pinLevel === 0) {
+            pin.stubGfx.tint = RENDERER_COLORS.signalLow;
+            pin.dotFillGfx.tint = RENDERER_COLORS.pinLowFill;
+            pin.dotRingGfx.tint = RENDERER_COLORS.signalLow;
+          } else {
+            pin.stubGfx.tint = RENDERER_COLORS.pinUnconnected;
+            pin.dotFillGfx.tint = RENDERER_COLORS.pinUnconnectedFill;
+            pin.dotRingGfx.tint = RENDERER_COLORS.pinUnconnected;
+          }
         }
       }
 
@@ -838,43 +914,69 @@ export class SchematicScene {
           : primaryLevel === 1;
 
       if (c.ledLensGfx !== null) {
-        c.ledLensGfx.tint = isLit ? c.ledLitHex : c.ledUnlitHex;
-        if (c.ledSpecularGfx !== null) {
-          c.ledSpecularGfx.alpha = isLit
-            ? RENDERER_ALPHAS.ledSpecularLit
-            : RENDERER_ALPHAS.ledSpecularUnlit;
+        const lensTint = isLit ? c.ledLitHex : c.ledUnlitHex;
+        const specAlpha = isLit ? RENDERER_ALPHAS.ledSpecularLit : RENDERER_ALPHAS.ledSpecularUnlit;
+        const haloAlpha = isLit ? RENDERER_ALPHAS.ledHaloLit : RENDERER_ALPHAS.ledHaloUnlit;
+        if (worldVisible) {
+          c.ledLensGfx.tint = lensTint;
+          if (c.ledSpecularGfx !== null) {
+            c.ledSpecularGfx.alpha = specAlpha;
+          }
+          if (c.ledHaloSprite !== null) {
+            c.ledHaloSprite.tint = c.ledLitHex;
+            c.ledHaloSprite.alpha = haloAlpha;
+            c.ledHaloSprite.visible = isLit;
+          }
         }
-        if (c.ledHaloSprite !== null) {
-          c.ledHaloSprite.tint = c.ledLitHex;
-          c.ledHaloSprite.alpha = isLit ? RENDERER_ALPHAS.ledHaloLit : RENDERER_ALPHAS.ledHaloUnlit;
-          c.ledHaloSprite.visible = isLit;
+        if (hudVisible && hud.ledLensGfx !== null) {
+          hud.ledLensGfx.tint = lensTint;
+          if (hud.ledSpecularGfx !== null) {
+            hud.ledSpecularGfx.alpha = specAlpha;
+          }
+          if (hud.ledHaloSprite !== null) {
+            hud.ledHaloSprite.tint = c.ledLitHex;
+            hud.ledHaloSprite.alpha = haloAlpha;
+            hud.ledHaloSprite.visible = isLit;
+          }
         }
       } else if (c.sevenSegGfx.length === 8) {
         for (let p = 0; p < 8; p++) {
           const bit = (rawByte >>> p) & 1;
           const segLit = c.sevenSegActiveLow ? bit === 0 : bit === 1;
-          const segGfx = c.sevenSegGfx[p];
-          if (segGfx !== undefined) {
-            segGfx.tint = segLit ? c.ledLitHex : c.ledUnlitHex;
+          const segTint = segLit ? c.ledLitHex : c.ledUnlitHex;
+          const haloAlpha = segLit ? RENDERER_ALPHAS.ledHaloLit : RENDERER_ALPHAS.ledHaloUnlit;
+          if (worldVisible) {
+            const segGfx = c.sevenSegGfx[p];
+            if (segGfx !== undefined) {
+              segGfx.tint = segTint;
+            }
+            const haloGfx = c.sevenSegHaloGfx[p];
+            if (haloGfx !== undefined) {
+              haloGfx.visible = segLit;
+              haloGfx.tint = c.ledLitHex;
+              haloGfx.alpha = haloAlpha;
+            }
           }
-          const haloGfx = c.sevenSegHaloGfx[p];
-          if (haloGfx !== undefined) {
-            haloGfx.visible = segLit;
-            haloGfx.tint = c.ledLitHex;
-            haloGfx.alpha = segLit ? RENDERER_ALPHAS.ledHaloLit : RENDERER_ALPHAS.ledHaloUnlit;
+          if (hudVisible && hud.sevenSegGfx.length === 8) {
+            const hudSegGfx = hud.sevenSegGfx[p];
+            if (hudSegGfx !== undefined) {
+              hudSegGfx.tint = segTint;
+            }
+            const hudHaloGfx = hud.sevenSegHaloGfx[p];
+            if (hudHaloGfx !== undefined) {
+              hudHaloGfx.visible = segLit;
+              hudHaloGfx.tint = c.ledLitHex;
+              hudHaloGfx.alpha = haloAlpha;
+            }
           }
         }
       } else if (c.colorLedLensGfx !== null) {
-        if (rawByte === 0) {
-          c.colorLedLensGfx.tint = RENDERER_COLORS.colorLedUnlit;
-          if (c.colorLedSpecularGfx !== null) {
-            c.colorLedSpecularGfx.alpha = RENDERER_ALPHAS.ledSpecularUnlit;
-          }
-          if (c.colorLedHaloSprite !== null) {
-            c.colorLedHaloSprite.visible = false;
-            c.colorLedHaloSprite.alpha = RENDERER_ALPHAS.ledHaloUnlit;
-          }
-        } else {
+        let lensTint: number = RENDERER_COLORS.colorLedUnlit;
+        let specAlpha: number = RENDERER_ALPHAS.ledSpecularUnlit;
+        let haloVisible = false;
+        let haloAlpha: number = RENDERER_ALPHAS.ledHaloUnlit;
+        let haloTint = 0;
+        if (rawByte !== 0) {
           const r3 = (rawByte >>> 5) & 0x07;
           const g3 = (rawByte >>> 2) & 0x07;
           const b2 = rawByte & 0x03;
@@ -882,14 +984,36 @@ export class SchematicScene {
           const g8 = (g3 << 5) | (g3 << 2) | (g3 >>> 1);
           const b8 = b2 * 85;
           const hex = ((r8 << 16) | (g8 << 8) | b8) >>> 0;
-          c.colorLedLensGfx.tint = hex;
+          lensTint = hex;
+          specAlpha = RENDERER_ALPHAS.ledSpecularLit;
+          haloVisible = true;
+          haloAlpha = RENDERER_ALPHAS.ledHaloLit;
+          haloTint = hex;
+        }
+        if (worldVisible) {
+          c.colorLedLensGfx.tint = lensTint;
           if (c.colorLedSpecularGfx !== null) {
-            c.colorLedSpecularGfx.alpha = RENDERER_ALPHAS.ledSpecularLit;
+            c.colorLedSpecularGfx.alpha = specAlpha;
           }
           if (c.colorLedHaloSprite !== null) {
-            c.colorLedHaloSprite.tint = hex;
-            c.colorLedHaloSprite.alpha = RENDERER_ALPHAS.ledHaloLit;
-            c.colorLedHaloSprite.visible = true;
+            c.colorLedHaloSprite.visible = haloVisible;
+            c.colorLedHaloSprite.alpha = haloAlpha;
+            if (haloVisible) {
+              c.colorLedHaloSprite.tint = haloTint;
+            }
+          }
+        }
+        if (hudVisible && hud.colorLedLensGfx !== null) {
+          hud.colorLedLensGfx.tint = lensTint;
+          if (hud.colorLedSpecularGfx !== null) {
+            hud.colorLedSpecularGfx.alpha = specAlpha;
+          }
+          if (hud.colorLedHaloSprite !== null) {
+            hud.colorLedHaloSprite.visible = haloVisible;
+            hud.colorLedHaloSprite.alpha = haloAlpha;
+            if (haloVisible) {
+              hud.colorLedHaloSprite.tint = haloTint;
+            }
           }
         }
       } else if (c.typeId === 'io_input_8') {
@@ -899,64 +1023,132 @@ export class SchematicScene {
             : anyCompiled
               ? rawByte
               : c.defaultByteValue;
-        if (
+        const worldDirty =
+          worldVisible &&
           c.valueReadoutText !== null &&
-          (byte !== c.lastDisplayedByte || c.displayRadix !== c.lastDisplayedRadix)
-        ) {
-          c.lastDisplayedByte = byte;
-          c.lastDisplayedRadix = c.displayRadix;
-          c.valueReadoutText.text = formatByteValue(byte, c.displayRadix, false);
+          (byte !== c.lastDisplayedByte || c.displayRadix !== c.lastDisplayedRadix);
+        const hudDirty =
+          hudVisible &&
+          hud.valueReadoutText !== null &&
+          (byte !== hud.lastDisplayedByte || c.displayRadix !== hud.lastDisplayedRadix);
+        if (worldDirty || hudDirty) {
+          const formatted = formatByteValue(byte, c.displayRadix, false);
+          if (worldDirty && c.valueReadoutText !== null) {
+            c.lastDisplayedByte = byte;
+            c.lastDisplayedRadix = c.displayRadix;
+            c.valueReadoutText.text = formatted;
+          }
+          if (hudDirty && hud.valueReadoutText !== null) {
+            hud.lastDisplayedByte = byte;
+            hud.lastDisplayedRadix = c.displayRadix;
+            hud.valueReadoutText.text = formatted;
+          }
         }
       } else if (c.typeId === 'io_scope_8') {
         const byte = anyCompiled ? rawByte : 0;
-        for (let p = 0; p < c.scopePipGfx.length; p++) {
-          const pip = c.scopePipGfx[p];
-          if (pip !== undefined) {
-            pip.tint =
-              ((byte >>> p) & 1) === 1 ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.scopePipOff;
+        if (worldVisible) {
+          for (let p = 0; p < c.scopePipGfx.length; p++) {
+            const pip = c.scopePipGfx[p];
+            if (pip !== undefined) {
+              pip.tint =
+                ((byte >>> p) & 1) === 1 ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.scopePipOff;
+            }
           }
         }
-        if (
+        if (hudVisible) {
+          for (let p = 0; p < hud.scopePipGfx.length; p++) {
+            const pip = hud.scopePipGfx[p];
+            if (pip !== undefined) {
+              pip.tint =
+                ((byte >>> p) & 1) === 1 ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.scopePipOff;
+            }
+          }
+        }
+        const worldDirty =
+          worldVisible &&
           c.valueReadoutText !== null &&
           (byte !== c.lastDisplayedByte ||
             c.displayRadix !== c.lastDisplayedRadix ||
-            c.displaySigned !== c.lastDisplayedSigned)
-        ) {
-          c.lastDisplayedByte = byte;
-          c.lastDisplayedRadix = c.displayRadix;
-          c.lastDisplayedSigned = c.displaySigned;
-          c.valueReadoutText.text = formatByteValue(byte, c.displayRadix, c.displaySigned);
+            c.displaySigned !== c.lastDisplayedSigned);
+        const hudDirty =
+          hudVisible &&
+          hud.valueReadoutText !== null &&
+          (byte !== hud.lastDisplayedByte ||
+            c.displayRadix !== hud.lastDisplayedRadix ||
+            c.displaySigned !== hud.lastDisplayedSigned);
+        if (worldDirty || hudDirty) {
+          const formatted = formatByteValue(byte, c.displayRadix, c.displaySigned);
+          if (worldDirty && c.valueReadoutText !== null) {
+            c.lastDisplayedByte = byte;
+            c.lastDisplayedRadix = c.displayRadix;
+            c.lastDisplayedSigned = c.displaySigned;
+            c.valueReadoutText.text = formatted;
+          }
+          if (hudDirty && hud.valueReadoutText !== null) {
+            hud.lastDisplayedByte = byte;
+            hud.lastDisplayedRadix = c.displayRadix;
+            hud.lastDisplayedSigned = c.displaySigned;
+            hud.valueReadoutText.text = formatted;
+          }
         }
       } else if (c.switchThumbGfx !== null) {
-        c.switchThumbGfx.x = isLit ? 28 : 16;
-        c.switchThumbGfx.tint = isLit
+        const thumbX = isLit ? 28 : 16;
+        const thumbTint = isLit
           ? RENDERER_COLORS.actuatorActiveStroke
           : RENDERER_COLORS.labelSecondary;
-        if (c.switchBorderGfx !== null) {
-          c.switchBorderGfx.tint = isLit
-            ? RENDERER_COLORS.actuatorActiveStroke
-            : RENDERER_COLORS.actuatorIdleStroke;
-        }
-      } else if (c.buttonCapGfx !== null) {
-        c.buttonCapGfx.tint = isLit
+        const borderTint = isLit
           ? RENDERER_COLORS.actuatorActiveStroke
           : RENDERER_COLORS.actuatorIdleStroke;
-        c.buttonCapGfx.scale.set(isLit ? 0.9 : 1.0);
-        if (c.buttonZoneGfx !== null) {
-          c.buttonZoneGfx.tint = isLit
-            ? RENDERER_COLORS.actuatorActiveStroke
-            : RENDERER_COLORS.actuatorIdleStroke;
+        if (worldVisible) {
+          c.switchThumbGfx.x = thumbX;
+          c.switchThumbGfx.tint = thumbTint;
+          if (c.switchBorderGfx !== null) {
+            c.switchBorderGfx.tint = borderTint;
+          }
+        }
+        if (hudVisible && hud.switchThumbGfx !== null) {
+          hud.switchThumbGfx.x = thumbX;
+          hud.switchThumbGfx.tint = thumbTint;
+          if (hud.switchBorderGfx !== null) {
+            hud.switchBorderGfx.tint = borderTint;
+          }
+        }
+      } else if (c.buttonCapGfx !== null) {
+        const btnTint = isLit
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.actuatorIdleStroke;
+        const capScale = isLit ? 0.9 : 1.0;
+        if (worldVisible) {
+          c.buttonCapGfx.tint = btnTint;
+          c.buttonCapGfx.scale.set(capScale);
+          if (c.buttonZoneGfx !== null) {
+            c.buttonZoneGfx.tint = btnTint;
+          }
+        }
+        if (hudVisible && hud.buttonCapGfx !== null) {
+          hud.buttonCapGfx.tint = btnTint;
+          hud.buttonCapGfx.scale.set(capScale);
+          if (hud.buttonZoneGfx !== null) {
+            hud.buttonZoneGfx.tint = btnTint;
+          }
         }
       } else if (c.clockWaveGfx !== null) {
-        c.clockWaveGfx.tint = isLit ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.signalLow;
+        if (worldVisible) {
+          c.clockWaveGfx.tint = isLit ? RENDERER_COLORS.signalHigh : RENDERER_COLORS.signalLow;
+        }
       } else if (c.aluOpText !== null && c.aluOpNodeIds !== null) {
-        const b0 = resolveSignalLevel(c.aluOpNodeIds[0], nodeStates, activeNodeCount) === 1 ? 1 : 0;
-        const b1 = resolveSignalLevel(c.aluOpNodeIds[1], nodeStates, activeNodeCount) === 1 ? 1 : 0;
-        const b2 = resolveSignalLevel(c.aluOpNodeIds[2], nodeStates, activeNodeCount) === 1 ? 1 : 0;
-        const op = (b2 << 2) | (b1 << 1) | b0;
-        if (op !== c.lastDisplayedAluOp) {
-          c.lastDisplayedAluOp = op;
-          c.aluOpText.text = ALU_OPCODE_TABLE[op]?.mnemonic ?? 'ADD';
+        if (worldVisible) {
+          const b0 =
+            resolveSignalLevel(c.aluOpNodeIds[0], nodeStates, activeNodeCount) === 1 ? 1 : 0;
+          const b1 =
+            resolveSignalLevel(c.aluOpNodeIds[1], nodeStates, activeNodeCount) === 1 ? 1 : 0;
+          const b2 =
+            resolveSignalLevel(c.aluOpNodeIds[2], nodeStates, activeNodeCount) === 1 ? 1 : 0;
+          const op = (b2 << 2) | (b1 << 1) | b0;
+          if (op !== c.lastDisplayedAluOp) {
+            c.lastDisplayedAluOp = op;
+            c.aluOpText.text = ALU_OPCODE_TABLE[op]?.mnemonic ?? 'ADD';
+          }
         }
       } else if (c.asciiDisplayText !== null && c.asciiStagingBuf !== null) {
         if (readVramRegion !== undefined) {
@@ -972,18 +1164,23 @@ export class SchematicScene {
             if (len < 25) {
               decoded = decoded.padEnd(25, ' ');
             }
-            if (decoded !== c.lastAsciiString) {
-              c.lastAsciiString = decoded;
-              c.asciiDisplayText.text = decoded;
-            }
+            c.lastAsciiString = decoded;
           } else if (vram === null && c.lastVramDirtyGen !== -1) {
             c.lastVramDirtyGen = -1;
-            const blank = '                         ';
-            if (c.lastAsciiString !== blank) {
-              c.lastAsciiString = blank;
-              c.asciiDisplayText.text = blank;
-            }
+            c.lastAsciiString = '                         ';
           }
+        }
+        if (worldVisible && c.lastWorldAsciiString !== c.lastAsciiString) {
+          c.lastWorldAsciiString = c.lastAsciiString;
+          c.asciiDisplayText.text = c.lastAsciiString;
+        }
+        if (
+          hudVisible &&
+          hud.asciiDisplayText !== null &&
+          hud.lastAsciiString !== c.lastAsciiString
+        ) {
+          hud.lastAsciiString = c.lastAsciiString;
+          hud.asciiDisplayText.text = c.lastAsciiString;
         }
       } else if (
         c.dotMatrixSource !== null &&
@@ -1037,6 +1234,14 @@ export class SchematicScene {
       if (c.ownedAnnoBoxGfx !== null && !c.ownedAnnoBoxGfx.destroyed) {
         c.ownedAnnoBoxGfx.destroy({ context: true });
       }
+      if (c.hudCard !== null) {
+        if (c.hudCard.labelPillGfx !== null && !c.hudCard.labelPillGfx.destroyed) {
+          c.hudCard.labelPillGfx.destroy({ context: true });
+        }
+        if (!c.hudCard.wrapper.destroyed) {
+          c.hudCard.wrapper.destroy({ children: true });
+        }
+      }
       if (c.dotMatrixTexture !== null && !c.dotMatrixTexture.destroyed) {
         c.dotMatrixTexture.destroy(true);
       }
@@ -1047,9 +1252,11 @@ export class SchematicScene {
     this.contentionDotsGfx.destroy({ context: true });
     this.selectionOverlayGfx.destroy({ context: true });
     this.interactiveOverlayGfx.destroy({ context: true });
+    this.pinnedTrayGfx.destroy({ context: true });
 
     this.gridLayer.destroy({ children: true });
     this.worldContainer.destroy({ children: true });
+    this.pinnedHudLayer.destroy({ children: true });
 
     for (const pooled of this.wirePool) {
       if (!pooled.container.destroyed) {
@@ -1078,13 +1285,25 @@ export class SchematicScene {
     this.worldContainer.position.set(this.camera.panX, this.camera.panY);
     this.worldContainer.scale.set(this.camera.zoom);
     this.updateGridLayer();
+    this.layoutPinnedHud();
     this.applyLodVisibility();
   }
 
   private updateGridLayer(): void {
+    if (
+      !Number.isFinite(this.camera.zoom) ||
+      this.camera.zoom <= 0 ||
+      !Number.isFinite(this.camera.panX) ||
+      !Number.isFinite(this.camera.panY)
+    ) {
+      this.gridMajorLines.clear();
+      this.lastGridKey = '';
+      return;
+    }
+
     const lod = computeGridLod(this.camera.zoom, this.gridVisible);
-    const width = Math.max(1, this.viewport.width);
-    const height = Math.max(1, this.viewport.height);
+    const width = Number.isFinite(this.viewport.width) ? Math.max(1, this.viewport.width) : 800;
+    const height = Number.isFinite(this.viewport.height) ? Math.max(1, this.viewport.height) : 600;
 
     this.gridLayer.visible = lod.showGrid;
     this.gridMinorDots.visible = lod.showMinorDots;
@@ -1109,7 +1328,7 @@ export class SchematicScene {
       return;
     }
 
-    const majorStepUnits = 5;
+    const majorStepUnits = lod.majorGridStepUnits;
     const majorStepWorld = majorStepUnits * UNIT_PX;
     const viewBounds = getViewportWorldBounds(this.camera, this.viewport, majorStepWorld);
     const startMajorX = Math.floor(viewBounds.minX / majorStepWorld) * majorStepWorld;
@@ -1361,6 +1580,8 @@ export class SchematicScene {
       this.annotationBackLayer.removeChildren();
       this.componentLayer.removeChildren();
       this.labelLayer.removeChildren();
+      this.pinnedHudLayer.removeChildren();
+      this.pinnedHudLayer.addChild(this.pinnedTrayGfx);
       for (const entry of this.componentMap.values()) {
         this.destroyComponentEntryResources(entry);
       }
@@ -1387,7 +1608,7 @@ export class SchematicScene {
         customDef === undefined
           ? ''
           : `${customDef.name}:${customDef.inputs.map((p) => p.name).join(',')}:${customDef.outputs.map((p) => p.name).join(',')}`;
-      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.readOnly ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${comp.params.width ?? ''}|${comp.params.height ?? ''}|${comp.params.lineStyle ?? ''}|${comp.params.fontSize ?? ''}|${isSelected}|${hasError}|${customFp}`;
+      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.readOnly ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${comp.params.width ?? ''}|${comp.params.height ?? ''}|${comp.params.lineStyle ?? ''}|${comp.params.fontSize ?? ''}|${comp.params.pinned === true}|${isSelected}|${hasError}|${customFp}`;
 
       const existing = this.componentMap.get(comp.id);
       if (existing !== undefined && existing.signature === sig) {
@@ -1422,6 +1643,17 @@ export class SchematicScene {
   }
 
   private destroyComponentEntryResources(entry: SceneComponentEntry): void {
+    if (entry.hudCard !== null) {
+      if (entry.hudCard.wrapper.parent !== null) {
+        entry.hudCard.wrapper.parent.removeChild(entry.hudCard.wrapper);
+      }
+      if (entry.hudCard.labelPillGfx !== null && !entry.hudCard.labelPillGfx.destroyed) {
+        entry.hudCard.labelPillGfx.destroy({ context: true });
+      }
+      if (!entry.hudCard.wrapper.destroyed) {
+        entry.hudCard.wrapper.destroy({ children: true });
+      }
+    }
     for (const p of entry.pinEntries) {
       if (this.pinDotPool.length < MAX_PIN_DOT_POOL_SIZE) {
         entry.bodyContainer.removeChild(p.dotContainer);
@@ -1438,18 +1670,20 @@ export class SchematicScene {
     if (entry.ownedAnnoBoxGfx !== null && !entry.ownedAnnoBoxGfx.destroyed) {
       entry.ownedAnnoBoxGfx.destroy({ context: true });
     }
+    entry.outerContainer.destroy({ children: true });
+    entry.labelContainer.destroy({ children: true });
     if (entry.dotMatrixTexture !== null && !entry.dotMatrixTexture.destroyed) {
       entry.dotMatrixTexture.destroy(true);
     }
-    entry.outerContainer.destroy({ children: true });
-    entry.labelContainer.destroy({ children: true });
   }
 
   private removeComponentEntry(entry: SceneComponentEntry): void {
-    if (entry.bodyLayer !== null) {
-      entry.bodyLayer.removeChild(entry.outerContainer);
+    if (entry.outerContainer.parent !== null) {
+      entry.outerContainer.parent.removeChild(entry.outerContainer);
     }
-    this.labelLayer.removeChild(entry.labelContainer);
+    if (entry.labelContainer.parent !== null) {
+      entry.labelContainer.parent.removeChild(entry.labelContainer);
+    }
     this.destroyComponentEntryResources(entry);
   }
 
@@ -1478,18 +1712,17 @@ export class SchematicScene {
     outerContainer.addChild(bodyContainer);
 
     const labelContainer = new Container();
-    let bodyLayer: Container | null = null;
     if (comp.typeId === 'anno_box') {
-      bodyLayer = this.annotationBackLayer;
       this.annotationBackLayer.addChild(outerContainer);
     } else if (comp.typeId !== 'anno_label') {
-      bodyLayer = this.componentLayer;
       this.componentLayer.addChild(outerContainer);
     }
     this.labelLayer.addChild(labelContainer);
 
     const microObjects: Container[] = [];
     const pinEntries: ScenePinEntry[] = [];
+    const isPinned = isPinnableIoType(comp.typeId) && comp.params.pinned === true;
+    const pinnedSpec = isPinned ? getPinnedDisplaySpec(comp.typeId) : null;
 
     let ledLensGfx: Graphics | null = null;
     let ledSpecularGfx: Graphics | null = null;
@@ -1529,6 +1762,7 @@ export class SchematicScene {
     let asciiDisplayText: Text | null = null;
     let asciiStagingBuf: Uint8Array | null = null;
     let lastAsciiString = '';
+    let lastWorldAsciiString = '';
     let dotMatrixSource: BufferImageSource | null = null;
     let dotMatrixTexture: Texture | null = null;
     let dotMatrixRgbaBuffer: Uint8Array | null = null;
@@ -1552,8 +1786,10 @@ export class SchematicScene {
       isMicro = true,
     ): Text => {
       const pt = transformLocalPoint(localX, localY, bw, bh, comp.rotation);
+      const unpinnedX = baseX + pt.x;
+      const unpinnedY = baseY + pt.y;
       const label = new Text({ text, style, anchor });
-      label.position.set(baseX + pt.x, baseY + pt.y);
+      label.position.set(unpinnedX, unpinnedY);
       label.tint = tint;
       labelContainer.addChild(label);
       if (isMicro) {
@@ -1814,6 +2050,7 @@ export class SchematicScene {
       );
       asciiStagingBuf = new Uint8Array(25);
       lastAsciiString = blankAscii;
+      lastWorldAsciiString = blankAscii;
       const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
       for (const pin of desc.inputs) {
         const isClk = pin.name === 'clk';
@@ -2542,6 +2779,23 @@ export class SchematicScene {
       }
     }
 
+    const hudCard =
+      isPinned && pinnedSpec !== null
+        ? this.buildPinnedHudCard(
+            comp,
+            pinnedSpec,
+            isSelected,
+            trimmedLabel,
+            ledLitHex,
+            ledUnlitHex,
+            defaultByteValue,
+            displayRadix,
+            displaySigned,
+            defaultSwitchState,
+            dotMatrixTexture,
+          )
+        : null;
+
     return {
       id: comp.id,
       typeId: comp.typeId,
@@ -2553,7 +2807,6 @@ export class SchematicScene {
       hasError,
       outerContainer,
       bodyContainer,
-      bodyLayer,
       labelContainer,
       primaryLabelText,
       primaryLabelIsWarning,
@@ -2597,11 +2850,366 @@ export class SchematicScene {
       asciiDisplayText,
       asciiStagingBuf,
       lastAsciiString,
+      lastWorldAsciiString,
       dotMatrixSource,
       dotMatrixTexture,
       dotMatrixRgbaBuffer,
       dotMatrixVramStaging,
       lastVramDirtyGen,
+      isPinned,
+      hudCard,
+    };
+  }
+
+  private buildPinnedHudCard(
+    comp: PlacedComponent,
+    spec: PinnedDisplaySpec,
+    isSelected: boolean,
+    trimmedLabel: string,
+    ledLitHex: number,
+    ledUnlitHex: number,
+    defaultByteValue: number,
+    displayRadix: DisplayRadix,
+    displaySigned: boolean,
+    defaultSwitchState: LogicLevel,
+    dotMatrixTexture: Texture | null,
+  ): PinnedHudCardEntry {
+    const cardCtxs = getOrCreatePinnedCardContexts(this.assets, spec.cardW, spec.cardH);
+    const wrapper = new Container();
+    wrapper.visible = false;
+    const skirtBackdropGfx = new Graphics(cardCtxs.skirtAndBackdrop);
+    const hoverFillGfx = new Graphics(cardCtxs.hoverFill);
+    hoverFillGfx.visible = false;
+    const borderGfx = new Graphics(cardCtxs.border);
+    borderGfx.tint = isSelected ? RENDERER_COLORS.accentBright : RENDERER_COLORS.accentText;
+    borderGfx.alpha = RENDERER_ALPHAS.pinnedBorderIdle;
+    const selectedBorderGfx = new Graphics(cardCtxs.selectedBorder);
+    selectedBorderGfx.visible = isSelected;
+    wrapper.addChild(skirtBackdropGfx, hoverFillGfx, borderGfx, selectedBorderGfx);
+
+    const displayContainer = new Container();
+    displayContainer.position.set(-spec.dispCx, -spec.dispCy);
+    wrapper.addChild(displayContainer);
+
+    let ledLensGfx: Graphics | null = null;
+    let ledSpecularGfx: Graphics | null = null;
+    let ledHaloSprite: Sprite | null = null;
+    const sevenSegGfx: Graphics[] = [];
+    const sevenSegHaloGfx: Graphics[] = [];
+    let colorLedLensGfx: Graphics | null = null;
+    let colorLedSpecularGfx: Graphics | null = null;
+    let colorLedHaloSprite: Sprite | null = null;
+    const scopePipGfx: Graphics[] = [];
+    let input8IncFillGfx: Graphics | null = null;
+    let input8IncBorderGfx: Graphics | null = null;
+    let input8DecFillGfx: Graphics | null = null;
+    let input8DecBorderGfx: Graphics | null = null;
+    let valueReadoutText: Text | null = null;
+    const lastDisplayedByte = comp.typeId === 'io_input_8' ? defaultByteValue : 0;
+    const lastDisplayedRadix: DisplayRadix | '' =
+      comp.typeId === 'io_input_8' || comp.typeId === 'io_scope_8' ? displayRadix : '';
+    const lastDisplayedSigned = comp.typeId === 'io_scope_8' ? displaySigned : false;
+    let switchThumbGfx: Graphics | null = null;
+    let switchBorderGfx: Graphics | null = null;
+    let buttonCapGfx: Graphics | null = null;
+    let buttonZoneGfx: Graphics | null = null;
+    let asciiDisplayText: Text | null = null;
+    let lastAsciiString = '';
+
+    if (comp.typeId === 'io_button') {
+      displayContainer.addChild(new Graphics(this.assets.buttonHousing));
+      buttonZoneGfx = new Graphics(this.assets.buttonPlungerZone);
+      buttonZoneGfx.position.set(22, 24);
+      buttonZoneGfx.tint = RENDERER_COLORS.actuatorIdleStroke;
+      buttonCapGfx = new Graphics(this.assets.buttonCap);
+      buttonCapGfx.position.set(22, 24);
+      buttonCapGfx.tint = RENDERER_COLORS.actuatorIdleStroke;
+      displayContainer.addChild(buttonZoneGfx, buttonCapGfx);
+    } else if (comp.typeId === 'io_switch') {
+      displayContainer.addChild(new Graphics(this.assets.switchHousing));
+      switchBorderGfx = new Graphics(this.assets.switchRockerBorder);
+      switchBorderGfx.tint =
+        defaultSwitchState === 1
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.actuatorIdleStroke;
+      switchThumbGfx = new Graphics(this.assets.switchThumb);
+      switchThumbGfx.position.set(defaultSwitchState === 1 ? 28 : 16, 24);
+      switchThumbGfx.tint =
+        defaultSwitchState === 1
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.labelSecondary;
+      displayContainer.addChild(switchBorderGfx, switchThumbGfx);
+    } else if (comp.typeId === 'io_led') {
+      displayContainer.addChild(new Graphics(this.assets.ledBezel));
+      ledLensGfx = new Graphics(this.assets.ledLens);
+      ledLensGfx.tint = ledUnlitHex;
+      ledSpecularGfx = new Graphics(this.assets.ledSpecular);
+      ledSpecularGfx.alpha = RENDERER_ALPHAS.ledSpecularUnlit;
+      ledHaloSprite = new Sprite({
+        texture: this.assets.ledHaloTexture,
+        anchor: 0.5,
+        x: 26,
+        y: 24,
+        width: RENDERER_METRICS.ledHaloRadiusPx * 2,
+        height: RENDERER_METRICS.ledHaloRadiusPx * 2,
+        blendMode: 'add',
+      });
+      ledHaloSprite.tint = ledLitHex;
+      ledHaloSprite.alpha = RENDERER_ALPHAS.ledHaloUnlit;
+      ledHaloSprite.visible = false;
+      displayContainer.addChild(ledLensGfx, ledSpecularGfx, ledHaloSprite);
+    } else if (comp.typeId === 'io_input_8') {
+      displayContainer.addChild(new Graphics(this.assets.pinnedInput8Housing));
+      input8IncFillGfx = new Graphics(this.assets.input8ZoneFill);
+      input8IncFillGfx.position.set(14, 20);
+      input8IncFillGfx.alpha = 0;
+      input8IncBorderGfx = new Graphics(this.assets.input8ZoneBorder);
+      input8IncBorderGfx.position.set(14, 20);
+      input8IncBorderGfx.tint = RENDERER_COLORS.actuatorIdleStroke;
+      const upArrow = new Graphics(this.assets.input8ArrowUp);
+      upArrow.position.set(52, 43);
+      upArrow.tint = RENDERER_COLORS.accentText;
+
+      input8DecFillGfx = new Graphics(this.assets.input8ZoneFill);
+      input8DecFillGfx.position.set(14, 150);
+      input8DecFillGfx.alpha = 0;
+      input8DecBorderGfx = new Graphics(this.assets.input8ZoneBorder);
+      input8DecBorderGfx.position.set(14, 150);
+      input8DecBorderGfx.tint = RENDERER_COLORS.actuatorIdleStroke;
+      const downArrow = new Graphics(this.assets.input8ArrowDown);
+      downArrow.position.set(52, 173);
+      downArrow.tint = RENDERER_COLORS.labelSecondary;
+
+      const radixBadge = new Text({
+        text: displayRadix.toUpperCase(),
+        style: this.assets.badgeMicroStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      radixBadge.position.set(52, 87);
+      radixBadge.tint = RENDERER_COLORS.accentText;
+
+      valueReadoutText = new Text({
+        text: formatByteValue(defaultByteValue, displayRadix, false),
+        style: this.assets.byteReadoutStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      valueReadoutText.position.set(52, 118);
+      valueReadoutText.tint = RENDERER_COLORS.labelPrimary;
+
+      displayContainer.addChild(
+        input8IncFillGfx,
+        input8IncBorderGfx,
+        upArrow,
+        input8DecFillGfx,
+        input8DecBorderGfx,
+        downArrow,
+        radixBadge,
+        valueReadoutText,
+      );
+    } else if (comp.typeId === 'io_7seg') {
+      displayContainer.addChild(new Graphics(this.assets.pinnedSevenSegHousing));
+      const segmentLayout: readonly {
+        readonly ctx: GraphicsContext;
+        readonly haloCtx: GraphicsContext;
+        readonly x: number;
+        readonly y: number;
+      }[] = [
+        { ctx: this.assets.seg7Horiz, haloCtx: this.assets.seg7HorizHalo, x: 64, y: 32 },
+        { ctx: this.assets.seg7Vert, haloCtx: this.assets.seg7VertHalo, x: 84, y: 68 },
+        { ctx: this.assets.seg7Vert, haloCtx: this.assets.seg7VertHalo, x: 84, y: 140 },
+        { ctx: this.assets.seg7Horiz, haloCtx: this.assets.seg7HorizHalo, x: 64, y: 176 },
+        { ctx: this.assets.seg7Vert, haloCtx: this.assets.seg7VertHalo, x: 44, y: 140 },
+        { ctx: this.assets.seg7Vert, haloCtx: this.assets.seg7VertHalo, x: 44, y: 68 },
+        { ctx: this.assets.seg7Horiz, haloCtx: this.assets.seg7HorizHalo, x: 64, y: 104 },
+        { ctx: this.assets.seg7Dp, haloCtx: this.assets.seg7DpHalo, x: 97, y: 178 },
+      ];
+      for (const item of segmentLayout) {
+        const halo = new Graphics(item.haloCtx);
+        halo.position.set(item.x, item.y);
+        halo.blendMode = 'add';
+        halo.tint = ledLitHex;
+        halo.alpha = RENDERER_ALPHAS.ledHaloUnlit;
+        halo.visible = false;
+        const seg = new Graphics(item.ctx);
+        seg.position.set(item.x, item.y);
+        seg.tint = ledUnlitHex;
+        displayContainer.addChild(halo, seg);
+        sevenSegHaloGfx.push(halo);
+        sevenSegGfx.push(seg);
+      }
+    } else if (comp.typeId === 'io_color_led') {
+      displayContainer.addChild(new Graphics(this.assets.pinnedColorLedHousing));
+      colorLedLensGfx = new Graphics(this.assets.colorLedLens);
+      colorLedLensGfx.tint = RENDERER_COLORS.colorLedUnlit;
+      colorLedSpecularGfx = new Graphics(this.assets.colorLedSpecular);
+      colorLedSpecularGfx.alpha = RENDERER_ALPHAS.ledSpecularUnlit;
+      colorLedHaloSprite = new Sprite({
+        texture: this.assets.ledHaloTexture,
+        anchor: 0.5,
+        x: 56,
+        y: 108,
+        width: RENDERER_METRICS.colorLedHaloRadiusPx * 2,
+        height: RENDERER_METRICS.colorLedHaloRadiusPx * 2,
+        blendMode: 'add',
+      });
+      colorLedHaloSprite.alpha = RENDERER_ALPHAS.ledHaloUnlit;
+      colorLedHaloSprite.visible = false;
+      displayContainer.addChild(colorLedLensGfx, colorLedSpecularGfx, colorLedHaloSprite);
+    } else if (comp.typeId === 'io_scope_8') {
+      displayContainer.addChild(new Graphics(this.assets.pinnedScope8Housing));
+      for (let bit = 0; bit < 8; bit++) {
+        const pip = new Graphics(this.assets.scopeBitPip);
+        pip.position.set(37 + (7 - bit) * 9, 174);
+        pip.tint = RENDERER_COLORS.scopePipOff;
+        displayContainer.addChild(pip);
+        scopePipGfx.push(pip);
+      }
+      const scopeTag = new Text({
+        text: 'SCOPE',
+        style: this.assets.badgeMicroStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      scopeTag.position.set(48, 29);
+      scopeTag.tint = RENDERER_COLORS.labelSecondary;
+      const badgeLabel =
+        displayRadix === 'dec' && displaySigned ? 'DEC±' : displayRadix.toUpperCase();
+      const radixBadge = new Text({
+        text: badgeLabel,
+        style: this.assets.badgeMicroStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      radixBadge.position.set(86, 29);
+      radixBadge.tint = RENDERER_COLORS.accentText;
+      valueReadoutText = new Text({
+        text: formatByteValue(0, displayRadix, displaySigned),
+        style: this.assets.byteReadoutStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      valueReadoutText.position.set(68, 96);
+      valueReadoutText.tint = RENDERER_COLORS.labelPrimary;
+      displayContainer.addChild(scopeTag, radixBadge, valueReadoutText);
+    } else if (comp.typeId === 'io_ascii_display') {
+      displayContainer.addChild(new Graphics(this.assets.pinnedAsciiDisplayHousing));
+      const titleBadge = new Text({
+        text: 'ASCII DISPLAY',
+        style: this.assets.badgeMicroStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      titleBadge.position.set(118, 32);
+      titleBadge.tint = RENDERER_COLORS.labelSecondary;
+      const sizeBadge = new Text({
+        text: '25x1',
+        style: this.assets.badgeMicroStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      sizeBadge.position.set(308, 32);
+      sizeBadge.tint = RENDERER_COLORS.accentText;
+      const blankAscii = ' '.repeat(25);
+      asciiDisplayText = new Text({
+        text: blankAscii,
+        style: this.assets.asciiDisplayStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      asciiDisplayText.position.set(199, 75);
+      asciiDisplayText.tint = RENDERER_COLORS.asciiTextLit;
+      lastAsciiString = blankAscii;
+      displayContainer.addChild(titleBadge, sizeBadge, asciiDisplayText);
+    } else if (comp.typeId === 'io_dot_matrix_16' && dotMatrixTexture !== null) {
+      const ledColor = comp.params.color ?? 'red';
+      const pair = RENDERER_LED_COLORS[ledColor];
+      displayContainer.addChild(new Graphics(this.assets.pinnedDotMatrixHousing));
+      const hudMatrixSprite = new Sprite({
+        texture: dotMatrixTexture,
+        x: 75,
+        y: 50,
+        width: RENDERER_METRICS.dotMatrixViewportPx,
+        height: RENDERER_METRICS.dotMatrixViewportPx,
+      });
+      hudMatrixSprite.tint = pair.lit;
+      const hudMatrixGrid = new Graphics(this.assets.dotMatrixGridOverlay);
+      hudMatrixGrid.position.set(75, 50);
+      const titleBadge = new Text({
+        text: '16x16 MATRIX',
+        style: this.assets.badgeMicroStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      titleBadge.position.set(110, 30);
+      titleBadge.tint = RENDERER_COLORS.labelSecondary;
+      const nearestBadge = new Text({
+        text: 'NEAREST',
+        style: this.assets.badgeMicroStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      nearestBadge.position.set(284, 30);
+      nearestBadge.tint = RENDERER_COLORS.accentText;
+      displayContainer.addChild(hudMatrixSprite, hudMatrixGrid, titleBadge, nearestBadge);
+    }
+
+    let labelPillGfx: Graphics | null = null;
+    if (trimmedLabel.length > 0) {
+      const maxChars = Math.max(4, Math.floor((spec.cardW - 8) / 6));
+      const displayLabel =
+        trimmedLabel.length > maxChars ? `${trimmedLabel.slice(0, maxChars - 1)}…` : trimmedLabel;
+      const pillW = Math.min(spec.cardW, Math.max(24, displayLabel.length * 6 + 10));
+      const pillH = PINNED_HUD_LAYOUT.labelPillHeightPx;
+      const pillCenterY = spec.cardH / 2 + PINNED_HUD_LAYOUT.labelPillTopGapPx + pillH / 2;
+      labelPillGfx = new Graphics()
+        .roundRect(
+          -pillW / 2,
+          pillCenterY - pillH / 2,
+          pillW,
+          pillH,
+          PINNED_HUD_LAYOUT.labelPillCornerRadiusPx,
+        )
+        .fill({
+          color: RENDERER_COLORS.pinnedLabelPillFill,
+          alpha: 0.92,
+        })
+        .stroke({
+          width: 1,
+          color: isSelected ? RENDERER_COLORS.accentBright : RENDERER_COLORS.pinnedLabelPillBorder,
+        });
+      const labelPillText = new Text({
+        text: displayLabel,
+        style: this.assets.pinnedLabelStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      labelPillText.position.set(0, pillCenterY);
+      labelPillText.tint = isSelected
+        ? RENDERER_COLORS.labelSelected
+        : RENDERER_COLORS.labelPrimary;
+      wrapper.addChild(labelPillGfx, labelPillText);
+    }
+
+    return {
+      wrapper,
+      borderGfx,
+      selectedBorderGfx,
+      hoverFillGfx,
+      labelPillGfx,
+      ledLensGfx,
+      ledSpecularGfx,
+      ledHaloSprite,
+      sevenSegGfx,
+      sevenSegHaloGfx,
+      colorLedLensGfx,
+      colorLedSpecularGfx,
+      colorLedHaloSprite,
+      scopePipGfx,
+      input8IncFillGfx,
+      input8IncBorderGfx,
+      input8DecFillGfx,
+      input8DecBorderGfx,
+      valueReadoutText,
+      lastDisplayedByte,
+      lastDisplayedRadix,
+      lastDisplayedSigned,
+      switchThumbGfx,
+      switchBorderGfx,
+      buttonCapGfx,
+      buttonZoneGfx,
+      asciiDisplayText,
+      lastAsciiString,
     };
   }
 
@@ -3040,39 +3648,156 @@ export class SchematicScene {
       const decPressed = pressedCompId === c.id && pressedActId === 'input8-dec';
       const decHovered = !decPressed && hoverCompId === c.id && hoverActId === 'input8-dec';
 
+      const incBorderTint =
+        incPressed || incHovered
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.actuatorIdleStroke;
+      const incFillTint = incPressed
+        ? RENDERER_COLORS.actuatorActiveFill
+        : RENDERER_COLORS.accentBright;
+      const incFillAlpha = incPressed
+        ? RENDERER_ALPHAS.actuatorActiveFill
+        : incHovered
+          ? RENDERER_ALPHAS.input8HoverFill
+          : 0;
+      const decBorderTint =
+        decPressed || decHovered
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : RENDERER_COLORS.actuatorIdleStroke;
+      const decFillTint = decPressed
+        ? RENDERER_COLORS.actuatorActiveFill
+        : RENDERER_COLORS.accentBright;
+      const decFillAlpha = decPressed
+        ? RENDERER_ALPHAS.actuatorActiveFill
+        : decHovered
+          ? RENDERER_ALPHAS.input8HoverFill
+          : 0;
+
       if (c.input8IncBorderGfx !== null) {
-        c.input8IncBorderGfx.tint =
-          incPressed || incHovered
-            ? RENDERER_COLORS.actuatorActiveStroke
-            : RENDERER_COLORS.actuatorIdleStroke;
+        c.input8IncBorderGfx.tint = incBorderTint;
       }
       if (c.input8IncFillGfx !== null) {
-        c.input8IncFillGfx.tint = incPressed
-          ? RENDERER_COLORS.actuatorActiveFill
-          : RENDERER_COLORS.accentBright;
-        c.input8IncFillGfx.alpha = incPressed
-          ? RENDERER_ALPHAS.actuatorActiveFill
-          : incHovered
-            ? RENDERER_ALPHAS.input8HoverFill
-            : 0;
+        c.input8IncFillGfx.tint = incFillTint;
+        c.input8IncFillGfx.alpha = incFillAlpha;
       }
       if (c.input8DecBorderGfx !== null) {
-        c.input8DecBorderGfx.tint =
-          decPressed || decHovered
-            ? RENDERER_COLORS.actuatorActiveStroke
-            : RENDERER_COLORS.actuatorIdleStroke;
+        c.input8DecBorderGfx.tint = decBorderTint;
       }
       if (c.input8DecFillGfx !== null) {
-        c.input8DecFillGfx.tint = decPressed
-          ? RENDERER_COLORS.actuatorActiveFill
-          : RENDERER_COLORS.accentBright;
-        c.input8DecFillGfx.alpha = decPressed
-          ? RENDERER_ALPHAS.actuatorActiveFill
-          : decHovered
-            ? RENDERER_ALPHAS.input8HoverFill
-            : 0;
+        c.input8DecFillGfx.tint = decFillTint;
+        c.input8DecFillGfx.alpha = decFillAlpha;
+      }
+
+      const hud = c.hudCard;
+      if (hud !== null) {
+        if (hud.input8IncBorderGfx !== null) {
+          hud.input8IncBorderGfx.tint = incBorderTint;
+        }
+        if (hud.input8IncFillGfx !== null) {
+          hud.input8IncFillGfx.tint = incFillTint;
+          hud.input8IncFillGfx.alpha = incFillAlpha;
+        }
+        if (hud.input8DecBorderGfx !== null) {
+          hud.input8DecBorderGfx.tint = decBorderTint;
+        }
+        if (hud.input8DecFillGfx !== null) {
+          hud.input8DecFillGfx.tint = decFillTint;
+          hud.input8DecFillGfx.alpha = decFillAlpha;
+        }
       }
     }
+  }
+
+  private updateHudCardHoverAndSelection(): void {
+    for (const c of this.componentList) {
+      const hud = c.hudCard;
+      if (hud === null) continue;
+      const isCardHovered = this.hoveredComponentId === c.id && !c.isSelected;
+      hud.hoverFillGfx.visible = isCardHovered;
+      hud.borderGfx.alpha = isCardHovered
+        ? RENDERER_ALPHAS.pinnedBorderHover
+        : RENDERER_ALPHAS.pinnedBorderIdle;
+      hud.borderGfx.tint = c.isSelected ? RENDERER_COLORS.accentBright : RENDERER_COLORS.accentText;
+      hud.selectedBorderGfx.visible = c.isSelected;
+    }
+  }
+
+  private layoutPinnedHud(): void {
+    for (const c of this.componentList) {
+      if (c.hudCard !== null) {
+        c.hudCard.wrapper.visible = false;
+      }
+    }
+
+    const components = this.lastSyncInput?.components ?? [];
+    const layout = computePinnedHudLayout(
+      components,
+      this.viewport,
+      this.pinnedEnabled,
+      this.hudTopInset,
+    );
+
+    if (!this.pinnedEnabled || layout.cards.length === 0) {
+      this.pinnedHudLayer.visible = false;
+      this.pinnedTrayGfx.visible = false;
+      this.pinnedTrayGfx.clear();
+      if (this.pinnedHudLayer.children.length > 1) {
+        this.pinnedHudLayer.removeChildren();
+        this.pinnedHudLayer.addChild(this.pinnedTrayGfx);
+      }
+      return;
+    }
+
+    this.pinnedHudLayer.visible = true;
+    this.pinnedTrayGfx.clear();
+    if (layout.trayRect !== null) {
+      const tr = layout.trayRect;
+      const r = PINNED_HUD_LAYOUT.trayCornerRadiusPx * layout.hudScale;
+      this.pinnedTrayGfx
+        .roundRect(tr.minX, tr.minY, tr.maxX - tr.minX, tr.maxY - tr.minY, r)
+        .fill({
+          color: PINNED_HUD_LAYOUT.trayFillColor,
+          alpha: PINNED_HUD_LAYOUT.trayFillAlpha,
+        })
+        .stroke({
+          width: PINNED_HUD_LAYOUT.trayStrokePx,
+          color: PINNED_HUD_LAYOUT.trayBorderColor,
+          alpha: PINNED_HUD_LAYOUT.trayBorderAlpha,
+        });
+      this.pinnedTrayGfx.visible = true;
+    } else {
+      this.pinnedTrayGfx.visible = false;
+    }
+
+    const desiredChildren: Container[] = [this.pinnedTrayGfx];
+    for (const card of layout.cards) {
+      const entry = this.componentMap.get(card.component.id);
+      const hud = entry?.hudCard ?? null;
+      if (hud === null) continue;
+      hud.wrapper.visible = true;
+      hud.wrapper.position.set(card.cardCenterX, card.cardCenterY);
+      hud.wrapper.scale.set(layout.hudScale);
+      desiredChildren.push(hud.wrapper);
+    }
+
+    const existing = this.pinnedHudLayer.children;
+    let sameOrder = existing.length === desiredChildren.length;
+    if (sameOrder) {
+      for (let i = 0; i < desiredChildren.length; i++) {
+        if (existing[i] !== desiredChildren[i]) {
+          sameOrder = false;
+          break;
+        }
+      }
+    }
+    if (!sameOrder) {
+      this.pinnedHudLayer.removeChildren();
+      for (const ch of desiredChildren) {
+        this.pinnedHudLayer.addChild(ch);
+      }
+    }
+
+    this.updateHudCardHoverAndSelection();
   }
 
   private applyDragPreviewTransforms(dragPreview: DragPreviewState | null): void {
@@ -3081,13 +3806,10 @@ export class SchematicScene {
     const offsetY = dragPreview?.visualOffsetY ?? 0;
 
     for (const c of this.componentList) {
-      if (draggedSet?.has(c.id)) {
-        c.outerContainer.position.set(c.baseX + offsetX, c.baseY + offsetY);
-        c.labelContainer.position.set(offsetX, offsetY);
-      } else {
-        c.outerContainer.position.set(c.baseX, c.baseY);
-        c.labelContainer.position.set(0, 0);
-      }
+      const ox = draggedSet?.has(c.id) ? offsetX : 0;
+      const oy = draggedSet?.has(c.id) ? offsetY : 0;
+      c.outerContainer.position.set(c.baseX + ox, c.baseY + oy);
+      c.labelContainer.position.set(ox, oy);
     }
 
     const plan = dragPreview?.rubberBandPlan ?? null;
@@ -3114,8 +3836,8 @@ export class SchematicScene {
     const dragOffsetX = dragPreview?.visualOffsetX ?? 0;
     const dragOffsetY = dragPreview?.visualOffsetY ?? 0;
 
-    // 1. Component hover frame (only if not selected)
-    if (this.hoveredComponentId !== null) {
+    // 1. Component hover frame (only if not selected and hover is on world canvas)
+    if (this.hoveredComponentId !== null && this.lastInteraction?.hover.isHud !== true) {
       const hovered = this.componentMap.get(this.hoveredComponentId);
       if (hovered !== undefined && !hovered.isSelected) {
         const outset = RENDERER_STROKES.hoverFrameOutsetPx;
@@ -3164,34 +3886,30 @@ export class SchematicScene {
     }
 
     // 3. Component selection frames + pooled 4 corner handles (>= 5px screen)
-    const lod = computeGridLod(this.camera.zoom, this.gridVisible);
+    const zoom = this.camera.zoom;
+    const lod = computeGridLod(zoom, this.gridVisible);
     let handleIdx = 0;
-    const outset = RENDERER_STROKES.selectionFrameOutsetPx;
 
     for (const c of this.componentList) {
       if (!c.isSelected) continue;
       const dx = draggedSet?.has(c.id) ? dragOffsetX : 0;
       const dy = draggedSet?.has(c.id) ? dragOffsetY : 0;
+      const outset = RENDERER_STROKES.selectionFrameOutsetPx;
       const x = c.bounds.minX + dx - outset;
       const y = c.bounds.minY + dy - outset;
       const w = c.bounds.maxX - c.bounds.minX + outset * 2;
       const h = c.bounds.maxY - c.bounds.minY + outset * 2;
+      const dashLen = RENDERER_STROKES.selectionFrameDash[0];
+      const gapLen = RENDERER_STROKES.selectionFrameDash[1];
+      const strokeW = RENDERER_STROKES.selectionFramePx;
 
       this.selectionOverlayGfx.rect(x, y, w, h).fill({
         color: RENDERER_COLORS.accentPrimary,
         alpha: RENDERER_ALPHAS.selectionFrameFill,
       });
-      drawDashedRect(
-        this.selectionOverlayGfx,
-        x,
-        y,
-        w,
-        h,
-        RENDERER_STROKES.selectionFrameDash[0],
-        RENDERER_STROKES.selectionFrameDash[1],
-      );
+      drawDashedRect(this.selectionOverlayGfx, x, y, w, h, dashLen, gapLen);
       this.selectionOverlayGfx.stroke({
-        width: RENDERER_STROKES.selectionFramePx,
+        width: strokeW,
         color: RENDERER_COLORS.accentBright,
         alpha: RENDERER_ALPHAS.selectionFrameStroke,
       });

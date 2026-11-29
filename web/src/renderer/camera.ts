@@ -11,11 +11,14 @@ import { RENDERER_ALPHAS, RENDERER_STROKES, UNIT_PX } from './theme';
 
 export type { WorldPoint, WorldRect };
 
-export const MIN_CAMERA_ZOOM = 0.25 as const;
+export const MIN_CAMERA_ZOOM = 0.01 as const;
 export const MAX_CAMERA_ZOOM = 4.0 as const;
 export const DEFAULT_CAMERA_ZOOM = 1.0 as const;
 
-export const FIT_MIN_ZOOM = 0.25 as const;
+export const MIN_CAMERA_ZOOM_PERCENT = 1 as const;
+export const MAX_CAMERA_ZOOM_PERCENT = 400 as const;
+
+export const FIT_MIN_ZOOM = 0.01 as const;
 export const FIT_MAX_ZOOM = 1.5 as const;
 export const FIT_COMPONENT_MARGIN_PX = 16 as const;
 
@@ -70,7 +73,10 @@ export function clampZoom(zoom: number): number {
 }
 
 export function zoomToPercent(zoom: number): number {
-  return Math.min(400, Math.max(25, Math.round(clampZoom(zoom) * 100)));
+  return Math.min(
+    MAX_CAMERA_ZOOM_PERCENT,
+    Math.max(MIN_CAMERA_ZOOM_PERCENT, Math.round(clampZoom(zoom) * 100)),
+  );
 }
 
 export function percentToZoom(zoomPercent: number): number {
@@ -138,7 +144,10 @@ export function zoomAtPoint(
 }
 
 export function computeWheelNextZoomPercent(currentZoomPercent: number, deltaY: number): number {
-  const current = Math.min(400, Math.max(25, Math.round(currentZoomPercent)));
+  const safeCurrent = Number.isFinite(currentZoomPercent)
+    ? Math.round(currentZoomPercent)
+    : Math.round(DEFAULT_CAMERA_ZOOM * 100);
+  const current = Math.min(MAX_CAMERA_ZOOM_PERCENT, Math.max(MIN_CAMERA_ZOOM_PERCENT, safeCurrent));
   if (!Number.isFinite(deltaY) || deltaY === 0) {
     return current;
   }
@@ -147,7 +156,7 @@ export function computeWheelNextZoomPercent(currentZoomPercent: number, deltaY: 
   if (nextPct === current) {
     nextPct += deltaY < 0 ? 1 : -1;
   }
-  return Math.min(400, Math.max(25, nextPct));
+  return Math.min(MAX_CAMERA_ZOOM_PERCENT, Math.max(MIN_CAMERA_ZOOM_PERCENT, nextPct));
 }
 
 export function computeFitCamera(

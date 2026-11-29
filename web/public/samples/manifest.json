@@ -42,6 +42,13 @@
       "description": "Scans a 16×16 grid of 256 toggle switches through an 85-MUX 256:1 tree and 8-bit address counter onto a matching 16×16 dot matrix display.",
       "path": "/samples/dot-matrix-switch-scanner.json",
       "docPath": "docs/samples/dot-matrix-switch-scanner.md"
+    },
+    {
+      "id": "simple-8-bit-alu",
+      "title": "Simple 8-Bit ALU",
+      "description": "Demonstrates the 8-bit combinational ALU with three 8-bit inputs (A, B, Opcode [2:0]), an 8-bit output scope, and four status flag LEDs (ZERO, CARRY, NEG, OVF).",
+      "path": "/samples/simple-8-bit-alu.json",
+      "docPath": "docs/samples/simple-8-bit-alu.md"
     }
   ]
 }

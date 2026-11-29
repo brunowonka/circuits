@@ -14,9 +14,6 @@ const cursorLabel = $derived(
 );
 
 const nodeCount = $derived(workspace.lastValidNetlist?.nodeCount ?? 0);
-const backendLabel = $derived(
-  workspace.activeBackend === 'indexeddb' ? 'IndexedDB' : 'localStorage',
-);
 
 const engineStatus = $derived.by(() => {
   switch (workspace.simBackend) {
@@ -81,7 +78,7 @@ const engineStatus = $derived.by(() => {
     <span class={engineStatus.cssClass} title={engineStatus.title}>{engineStatus.label}</span>
     <span class="sep">|</span>
     <span class:status-dirty={workspace.isDirty}>
-      Storage: {backendLabel} ({workspace.isDirty ? 'Unsaved *' : 'Saved'})
+      Storage: IndexedDB ({workspace.isDirty ? 'Unsaved *' : 'Saved'})
     </span>
     <span class="sep">|</span>
     <span

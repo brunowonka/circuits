@@ -2,7 +2,7 @@
 import { onMount } from 'svelte';
 import type { ProjectSummary } from '../../storage';
 import type { WorkspaceStore } from '../state/workspace.svelte';
-import { type ProjectManagerTab, formatBytes } from '../state/workspaceLogic';
+import type { ProjectManagerTab } from '../state/workspaceLogic';
 import { setupModalFocus, trapModalTabKey } from './modalFocus';
 
 interface Props {
@@ -26,17 +26,8 @@ onMount(() =>
   ),
 );
 
-const usagePercent = $derived(
-  workspace.localStorageQuotaBytes > 0
-    ? Math.min(
-        100,
-        Math.round((workspace.localStorageUsageBytes / workspace.localStorageQuotaBytes) * 100),
-      )
-    : 0,
-);
-
 function projectKey(summary: ProjectSummary): string {
-  return `${summary.backend}:${summary.id}`;
+  return summary.id;
 }
 
 function handleBackdropClick(event: MouseEvent): void {
@@ -60,7 +51,7 @@ function startRename(summary: ProjectSummary): void {
 }
 
 async function commitRename(summary: ProjectSummary): Promise<void> {
-  const ok = await workspace.renameStoredProject(summary.id, summary.backend, renameDraft);
+  const ok = await workspace.renameStoredProject(summary.id, renameDraft);
   if (ok) {
     renamingKey = null;
   }
@@ -177,43 +168,6 @@ function handleTabKeydown(event: KeyboardEvent): void {
             class="sr-hidden"
             onchange={handleFileSelected}
           />
-
-          <div class="sidebar-card">
-            <h3 class="card-heading">ACTIVE STORAGE BACKEND</h3>
-            <div class="backend-choices">
-              <button
-                type="button"
-                class="backend-btn"
-                class:active={workspace.preferences.defaultBackend === 'indexeddb'}
-                onclick={() => workspace.setPreferredBackend('indexeddb')}
-              >
-                <strong>IndexedDB</strong>
-                <span>Recommended &bull; High Capacity</span>
-              </button>
-              <button
-                type="button"
-                class="backend-btn"
-                class:active={workspace.preferences.defaultBackend === 'localstorage'}
-                onclick={() => workspace.setPreferredBackend('localstorage')}
-              >
-                <strong>localStorage</strong>
-                <span>Quick Browser Key-Value (~5 MB)</span>
-              </button>
-            </div>
-
-            <div class="quota-meter">
-              <div class="quota-row">
-                <span>localStorage Usage</span>
-                <span class="mono-val">
-                  {formatBytes(workspace.localStorageUsageBytes)} /
-                  {formatBytes(workspace.localStorageQuotaBytes)}
-                </span>
-              </div>
-              <div class="meter-track">
-                <div class="meter-fill" style:width={`${usagePercent}%`}></div>
-              </div>
-            </div>
-          </div>
         </aside>
       {/if}
 
@@ -257,7 +211,7 @@ function handleTabKeydown(event: KeyboardEvent): void {
           <div class="confirm-banner danger" role="alert">
             <div class="confirm-text">
               <strong>Delete "{workspace.pendingDeleteTarget.title}"?</strong>
-              <span>This removes the saved copy from {workspace.pendingDeleteTarget.backend}.</span>
+              <span>This removes the saved copy from IndexedDB.</span>
             </div>
             <div class="confirm-actions">
               <button
@@ -299,8 +253,8 @@ function handleTabKeydown(event: KeyboardEvent): void {
                 <p class="empty-msg">Loading saved projects...</p>
               {:else if workspace.projectsList.length === 0}
                 <p class="empty-msg">
-                  No saved projects found in IndexedDB or localStorage yet. Click <strong>Save</strong>
-                  in the top bar or import a <code>.json</code> bundle.
+                  No saved projects found in IndexedDB yet. Click <strong>Save</strong> in the top
+                  bar or import a <code>.json</code> bundle.
                 </p>
               {:else}
                 <table class="projects-table">
@@ -308,15 +262,13 @@ function handleTabKeydown(event: KeyboardEvent): void {
                     <tr>
                       <th>PROJECT NAME</th>
                       <th>PARTS / ICs</th>
-                      <th>BACKEND</th>
                       <th>MODIFIED</th>
                       <th>ACTIONS</th>
                     </tr>
                   </thead>
                   <tbody>
                     {#each workspace.projectsList as item (projectKey(item))}
-                      {@const isCurrent =
-                        item.id === workspace.project.id && item.backend === workspace.activeBackend}
+                      {@const isCurrent = item.id === workspace.project.id}
                       <tr>
                         <td>
                           {#if renamingKey === projectKey(item)}
@@ -363,16 +315,13 @@ function handleTabKeydown(event: KeyboardEvent): void {
                         <td class="mono-val">
                           {item.componentCount} parts &bull; {item.customIcCount} ICs
                         </td>
-                        <td>
-                          <span class="backend-pill">{item.backend}</span>
-                        </td>
                         <td class="muted-cell">{formatTimestamp(item.updatedAt)}</td>
                         <td>
                           <div class="row-actions">
                             <button
                               type="button"
                               class="mini-action primary"
-                              onclick={() => void workspace.requestOpenProject(item.id, item.backend)}
+                              onclick={() => void workspace.requestOpenProject(item.id)}
                             >
                               Open
                             </button>
@@ -386,15 +335,14 @@ function handleTabKeydown(event: KeyboardEvent): void {
                             <button
                               type="button"
                               class="mini-action"
-                              onclick={() =>
-                                void workspace.duplicateStoredProject(item.id, item.backend)}
+                              onclick={() => void workspace.duplicateStoredProject(item.id)}
                             >
                               Duplicate
                             </button>
                             <button
                               type="button"
                               class="mini-action"
-                              onclick={() => void workspace.exportProjectBundle(item.id, item.backend)}
+                              onclick={() => void workspace.exportProjectBundle(item.id)}
                             >
                               Export .json
                             </button>
@@ -623,79 +571,6 @@ function handleTabKeydown(event: KeyboardEvent): void {
     display: none;
   }
 
-  .sidebar-card {
-    margin-top: 8px;
-    padding: 12px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-default);
-    background: var(--bg-panel);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .card-heading {
-    margin: 0;
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    color: var(--text-muted);
-  }
-
-  .backend-choices {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .backend-btn {
-    padding: 8px 10px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-default);
-    background: var(--bg-input);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    text-align: left;
-    cursor: pointer;
-    font-size: 12px;
-  }
-
-  .backend-btn span {
-    font-size: 11px;
-    color: var(--text-muted);
-  }
-
-  .backend-btn.active {
-    border-color: var(--accent-border);
-    background: var(--accent-tint);
-  }
-
-  .quota-meter {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .quota-row {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-    color: var(--text-secondary);
-  }
-
-  .meter-track {
-    height: 6px;
-    border-radius: 999px;
-    background: var(--bg-input);
-    border: 1px solid var(--border-default);
-    overflow: hidden;
-  }
-
-  .meter-fill {
-    height: 100%;
-    background: var(--accent-bright);
-  }
-
   .modal-main {
     padding: 16px;
     min-width: 0;
@@ -786,15 +661,6 @@ function handleTabKeydown(event: KeyboardEvent): void {
     background: var(--accent-tint);
     border: 1px solid var(--accent-border);
     color: var(--accent-text);
-  }
-
-  .backend-pill {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    padding: 2px 6px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-ctrl);
-    border: 1px solid var(--border-default);
   }
 
   .mono-val {

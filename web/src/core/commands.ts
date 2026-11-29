@@ -1,4 +1,9 @@
-import { getComponentPinWorldPositions, getDefaultLabel, getDefaultParams } from './catalog';
+import {
+  findOverlappingPinNames,
+  getComponentPinWorldPositions,
+  getDefaultLabel,
+  getDefaultParams,
+} from './catalog';
 import {
   type ComponentId,
   type ComponentIdAllocator,
@@ -28,7 +33,9 @@ import {
   type SubcircuitDefinition,
   type WireSegment,
   isAnnotationTypeId,
+  isPinnableIoType,
   rotateRotationDeg,
+  withComponentIsolatedPins,
 } from './schematic';
 
 export interface SchematicCommand {
@@ -44,6 +51,7 @@ export interface PlaceComponentInput {
   readonly rotation?: RotationDeg;
   readonly label?: string;
   readonly params?: ComponentParams;
+  readonly isolatedPins?: readonly string[];
 }
 
 export class PlaceComponentCommand implements SchematicCommand {
@@ -80,19 +88,27 @@ export function createPlaceComponentCommand(
   input: PlaceComponentInput,
 ): PlaceComponentCommand {
   const isAnnotation = isAnnotationTypeId(input.typeId);
-  const component: PlacedComponent = {
+  let params = input.params
+    ? mergeComponentParams({}, input.params)
+    : isAnnotation
+      ? getDefaultParams(input.typeId)
+      : {};
+  if (params.pinned === true && !isPinnableIoType(input.typeId)) {
+    const { pinned: _omitPinned, ...rest } = params;
+    params = rest;
+  }
+  const baseComponent: PlacedComponent = {
     id: allocator.allocate(),
     typeId: input.typeId,
     x: input.x,
     y: input.y,
     rotation: isAnnotation ? 0 : (input.rotation ?? 0),
     label: input.label ?? getDefaultLabel(input.typeId),
-    params: input.params
-      ? mergeComponentParams({}, input.params)
-      : isAnnotation
-        ? getDefaultParams(input.typeId)
-        : {},
+    params,
   };
+  const component = isAnnotation
+    ? baseComponent
+    : withComponentIsolatedPins(baseComponent, input.isolatedPins);
   return new PlaceComponentCommand(component);
 }
 
@@ -101,6 +117,7 @@ export class MoveComponentsCommand implements SchematicCommand {
   private readonly ids: ReadonlySet<ComponentId>;
   private readonly dx: number;
   private readonly dy: number;
+  private previousIsolatedPins: Map<ComponentId, readonly string[] | undefined> | null = null;
 
   constructor(ids: readonly ComponentId[], dx: number, dy: number) {
     if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) {
@@ -115,17 +132,32 @@ export class MoveComponentsCommand implements SchematicCommand {
     if (this.ids.size === 0 || (this.dx === 0 && this.dy === 0)) {
       return project;
     }
+    if (this.previousIsolatedPins === null) {
+      const snapshot = new Map<ComponentId, readonly string[] | undefined>();
+      for (const comp of project.schematic.components) {
+        if (this.ids.has(comp.id)) {
+          snapshot.set(
+            comp.id,
+            comp.isolatedPins !== undefined ? [...comp.isolatedPins] : undefined,
+          );
+        }
+      }
+      this.previousIsolatedPins = snapshot;
+    }
     return {
       ...project,
       schematic: {
         ...project.schematic,
         components: project.schematic.components.map((comp) =>
           this.ids.has(comp.id)
-            ? {
-                ...comp,
-                x: asGridX(comp.x + this.dx),
-                y: asGridY(comp.y + this.dy),
-              }
+            ? withComponentIsolatedPins(
+                {
+                  ...comp,
+                  x: asGridX(comp.x + this.dx),
+                  y: asGridY(comp.y + this.dy),
+                },
+                undefined,
+              )
             : comp,
         ),
       },
@@ -142,11 +174,14 @@ export class MoveComponentsCommand implements SchematicCommand {
         ...project.schematic,
         components: project.schematic.components.map((comp) =>
           this.ids.has(comp.id)
-            ? {
-                ...comp,
-                x: asGridX(comp.x - this.dx),
-                y: asGridY(comp.y - this.dy),
-              }
+            ? withComponentIsolatedPins(
+                {
+                  ...comp,
+                  x: asGridX(comp.x - this.dx),
+                  y: asGridY(comp.y - this.dy),
+                },
+                this.previousIsolatedPins?.get(comp.id),
+              )
             : comp,
         ),
       },
@@ -255,6 +290,8 @@ export interface DuplicateComponentsOptions {
   readonly offsetX?: number;
   readonly offsetY?: number;
   readonly wireIds?: readonly WireId[];
+  readonly isolateOverlappingPins?: boolean;
+  readonly customIcs?: CustomIcRegistry;
 }
 
 export function createDuplicateComponentsCommand(
@@ -275,7 +312,7 @@ export function createDuplicateComponentsCommand(
   const clonedComponents: PlacedComponent[] = [];
   for (const comp of schematic.components) {
     if (idSet.has(comp.id)) {
-      clonedComponents.push({
+      const baseComp: PlacedComponent = {
         id: allocator.allocate(),
         typeId: comp.typeId,
         x: asGridX(comp.x + offsetX),
@@ -283,7 +320,18 @@ export function createDuplicateComponentsCommand(
         rotation: isAnnotationTypeId(comp.typeId) ? 0 : comp.rotation,
         label: comp.label,
         params: mergeComponentParams({}, comp.params),
-      });
+      };
+      if (options.isolateOverlappingPins === true && !isAnnotationTypeId(baseComp.typeId)) {
+        const isolatedPins = findOverlappingPinNames(
+          schematic,
+          baseComp,
+          options.customIcs,
+          clonedComponents,
+        );
+        clonedComponents.push(withComponentIsolatedPins(baseComp, isolatedPins));
+      } else {
+        clonedComponents.push(baseComp);
+      }
     }
   }
 
@@ -415,6 +463,7 @@ export function mergeComponentParams(
     height?: number;
     lineStyle?: AnnotationLineStyle;
     fontSize?: AnnotationFontSize;
+    pinned?: boolean;
   } = {};
 
   const defaultState = Object.hasOwn(patch, 'defaultState')
@@ -463,6 +512,9 @@ export function mergeComponentParams(
 
   const fontSize = Object.hasOwn(patch, 'fontSize') ? patch.fontSize : base.fontSize;
   if (fontSize !== undefined) merged.fontSize = fontSize;
+
+  const pinned = Object.hasOwn(patch, 'pinned') ? patch.pinned : base.pinned;
+  if (pinned === true) merged.pinned = true;
 
   return merged;
 }
@@ -564,14 +616,20 @@ export class UpdateComponentPropsCommand implements SchematicCommand {
 export class AddWiresCommand implements SchematicCommand {
   readonly name = 'AddWires';
   private readonly wires: readonly WireSegment[];
+  private readonly clearedPinsByComponent: ReadonlyMap<ComponentId, readonly string[]>;
   private addedIds: ReadonlySet<WireId> | null = null;
+  private previousIsolatedPins: Map<ComponentId, readonly string[] | undefined> | null = null;
 
-  constructor(wires: readonly WireSegment[]) {
+  constructor(
+    wires: readonly WireSegment[],
+    clearedPinsByComponent: ReadonlyMap<ComponentId, readonly string[]> = new Map(),
+  ) {
     this.wires = wires;
+    this.clearedPinsByComponent = clearedPinsByComponent;
   }
 
   execute(project: ProjectDocument): ProjectDocument {
-    if (this.wires.length === 0) {
+    if (this.wires.length === 0 && this.clearedPinsByComponent.size === 0) {
       if (this.addedIds === null) {
         this.addedIds = new Set();
       }
@@ -591,28 +649,67 @@ export class AddWiresCommand implements SchematicCommand {
     if (this.addedIds === null) {
       this.addedIds = new Set(toAdd.map((w) => w.id));
     }
-    if (toAdd.length === 0) {
+    if (toAdd.length === 0 && this.clearedPinsByComponent.size === 0) {
       return project;
     }
+    if (this.previousIsolatedPins === null && this.clearedPinsByComponent.size > 0) {
+      const snapshot = new Map<ComponentId, readonly string[] | undefined>();
+      for (const comp of project.schematic.components) {
+        if (this.clearedPinsByComponent.has(comp.id)) {
+          snapshot.set(
+            comp.id,
+            comp.isolatedPins !== undefined ? [...comp.isolatedPins] : undefined,
+          );
+        }
+      }
+      this.previousIsolatedPins = snapshot;
+    }
+    const nextComponents =
+      this.clearedPinsByComponent.size === 0
+        ? project.schematic.components
+        : project.schematic.components.map((comp) => {
+            const pinsToClear = this.clearedPinsByComponent.get(comp.id);
+            if (pinsToClear === undefined || comp.isolatedPins === undefined) {
+              return comp;
+            }
+            const clearSet = new Set(pinsToClear);
+            const remaining = comp.isolatedPins.filter((name) => !clearSet.has(name));
+            return withComponentIsolatedPins(comp, remaining);
+          });
     return {
       ...project,
       schematic: {
         ...project.schematic,
-        wires: [...project.schematic.wires, ...toAdd],
+        components: nextComponents,
+        wires:
+          toAdd.length === 0 ? project.schematic.wires : [...project.schematic.wires, ...toAdd],
       },
     };
   }
 
   undo(project: ProjectDocument): ProjectDocument {
     const addedIds = this.addedIds;
-    if (addedIds === null || addedIds.size === 0) {
+    const hasCleared = this.previousIsolatedPins !== null && this.previousIsolatedPins.size > 0;
+    if ((addedIds === null || addedIds.size === 0) && !hasCleared) {
       return project;
     }
+    const restoredComponents = !hasCleared
+      ? project.schematic.components
+      : project.schematic.components.map((comp) => {
+          if (!this.previousIsolatedPins?.has(comp.id)) {
+            return comp;
+          }
+          return withComponentIsolatedPins(comp, this.previousIsolatedPins.get(comp.id));
+        });
     return {
       ...project,
       schematic: {
         ...project.schematic,
-        wires: project.schematic.wires.filter((w) => !addedIds.has(w.id)),
+        components: restoredComponents,
+        wires:
+          addedIds === null || addedIds.size === 0
+            ? project.schematic.wires
+            : project.schematic.wires.filter((w) => !addedIds.has(w.id)),
       },
     };
   }
@@ -621,25 +718,118 @@ export class AddWiresCommand implements SchematicCommand {
 export interface CommitWireRouteOptions {
   readonly customIcs?: CustomIcRegistry;
   readonly pinPoints?: readonly GridPoint[];
+  readonly routeEndpoints?: readonly GridPoint[];
+}
+
+function buildEndpointKeySet(endpoints: readonly GridPoint[]): Set<string> {
+  const keys = new Set<string>();
+  for (const pt of endpoints) {
+    keys.add(`${pt.x},${pt.y}`);
+  }
+  return keys;
+}
+
+export function collectPinPointsForWireRoute(
+  schematic: SchematicDocument,
+  endpoints: readonly GridPoint[],
+  customIcs?: CustomIcRegistry,
+): readonly GridPoint[] {
+  const endpointKeys = buildEndpointKeySet(endpoints);
+  const pinPoints: GridPoint[] = [];
+  for (const comp of schematic.components) {
+    const isolatedSet =
+      comp.isolatedPins !== undefined && comp.isolatedPins.length > 0
+        ? new Set(comp.isolatedPins)
+        : null;
+    for (const pin of getComponentPinWorldPositions(comp, customIcs)) {
+      if (
+        isolatedSet === null ||
+        !isolatedSet.has(pin.name) ||
+        endpointKeys.has(`${pin.x},${pin.y}`)
+      ) {
+        pinPoints.push({ x: pin.x, y: pin.y });
+      }
+    }
+  }
+  return pinPoints;
+}
+
+export function collectClearedIsolatedPinsForEndpoints(
+  schematic: SchematicDocument,
+  endpoints: readonly GridPoint[],
+  customIcs?: CustomIcRegistry,
+): ReadonlyMap<ComponentId, readonly string[]> {
+  const cleared = new Map<ComponentId, readonly string[]>();
+  if (endpoints.length === 0) {
+    return cleared;
+  }
+  const endpointKeys = buildEndpointKeySet(endpoints);
+  for (const comp of schematic.components) {
+    if (comp.isolatedPins === undefined || comp.isolatedPins.length === 0) {
+      continue;
+    }
+    const isolatedSet = new Set(comp.isolatedPins);
+    const pinsToClear: string[] = [];
+    for (const pin of getComponentPinWorldPositions(comp, customIcs)) {
+      if (isolatedSet.has(pin.name) && endpointKeys.has(`${pin.x},${pin.y}`)) {
+        pinsToClear.push(pin.name);
+      }
+    }
+    if (pinsToClear.length > 0) {
+      cleared.set(comp.id, Array.from(new Set(pinsToClear)));
+    }
+  }
+  return cleared;
 }
 
 export class CommitWireRouteCommand implements SchematicCommand {
   readonly name = 'CommitWireRoute';
   private readonly nextWires: readonly WireSegment[];
+  private readonly clearedPinsByComponent: ReadonlyMap<ComponentId, readonly string[]>;
   private previousWires: readonly WireSegment[] | null = null;
+  private previousIsolatedPins: Map<ComponentId, readonly string[] | undefined> | null = null;
 
-  constructor(nextWires: readonly WireSegment[]) {
+  constructor(
+    nextWires: readonly WireSegment[],
+    clearedPinsByComponent: ReadonlyMap<ComponentId, readonly string[]> = new Map(),
+  ) {
     this.nextWires = nextWires;
+    this.clearedPinsByComponent = clearedPinsByComponent;
   }
 
   execute(project: ProjectDocument): ProjectDocument {
     if (this.previousWires === null) {
       this.previousWires = project.schematic.wires;
     }
+    if (this.previousIsolatedPins === null && this.clearedPinsByComponent.size > 0) {
+      const snapshot = new Map<ComponentId, readonly string[] | undefined>();
+      for (const comp of project.schematic.components) {
+        if (this.clearedPinsByComponent.has(comp.id)) {
+          snapshot.set(
+            comp.id,
+            comp.isolatedPins !== undefined ? [...comp.isolatedPins] : undefined,
+          );
+        }
+      }
+      this.previousIsolatedPins = snapshot;
+    }
+    const nextComponents =
+      this.clearedPinsByComponent.size === 0
+        ? project.schematic.components
+        : project.schematic.components.map((comp) => {
+            const pinsToClear = this.clearedPinsByComponent.get(comp.id);
+            if (pinsToClear === undefined || comp.isolatedPins === undefined) {
+              return comp;
+            }
+            const clearSet = new Set(pinsToClear);
+            const remaining = comp.isolatedPins.filter((name) => !clearSet.has(name));
+            return withComponentIsolatedPins(comp, remaining);
+          });
     return {
       ...project,
       schematic: {
         ...project.schematic,
+        components: nextComponents,
         wires: [...this.nextWires],
       },
     };
@@ -649,10 +839,20 @@ export class CommitWireRouteCommand implements SchematicCommand {
     if (this.previousWires === null) {
       return project;
     }
+    const restoredComponents =
+      this.previousIsolatedPins === null || this.previousIsolatedPins.size === 0
+        ? project.schematic.components
+        : project.schematic.components.map((comp) => {
+            if (!this.previousIsolatedPins?.has(comp.id)) {
+              return comp;
+            }
+            return withComponentIsolatedPins(comp, this.previousIsolatedPins.get(comp.id));
+          });
     return {
       ...project,
       schematic: {
         ...project.schematic,
+        components: restoredComponents,
         wires: [...this.previousWires],
       },
     };
@@ -665,17 +865,24 @@ export function createCommitWireRouteCommand(
   createWireId: () => WireId,
   options: CommitWireRouteOptions = {},
 ): CommitWireRouteCommand {
+  const routeEndpoints = options.routeEndpoints;
   const pinPoints: readonly GridPoint[] =
     options.pinPoints !== undefined
       ? options.pinPoints
-      : schematic.components.flatMap((comp) =>
-          getComponentPinWorldPositions(comp, options.customIcs).map((pin) => ({
-            x: pin.x,
-            y: pin.y,
-          })),
-        );
+      : routeEndpoints !== undefined
+        ? collectPinPointsForWireRoute(schematic, routeEndpoints, options.customIcs)
+        : schematic.components.flatMap((comp) =>
+            getComponentPinWorldPositions(comp, options.customIcs).map((pin) => ({
+              x: pin.x,
+              y: pin.y,
+            })),
+          );
+  const clearedPinsByComponent =
+    routeEndpoints !== undefined
+      ? collectClearedIsolatedPinsForEndpoints(schematic, routeEndpoints, options.customIcs)
+      : new Map<ComponentId, readonly string[]>();
   const plan = planWireSplitCommit(schematic.wires, newSegments, createWireId, { pinPoints });
-  return new CommitWireRouteCommand(plan.nextWires);
+  return new CommitWireRouteCommand(plan.nextWires, clearedPinsByComponent);
 }
 
 export class MoveWithRubberBandCommand implements SchematicCommand {
@@ -685,6 +892,7 @@ export class MoveWithRubberBandCommand implements SchematicCommand {
   private readonly dy: number;
   private readonly nextWires: readonly WireSegment[];
   private previousWires: readonly WireSegment[] | null = null;
+  private previousIsolatedPins: Map<ComponentId, readonly string[] | undefined> | null = null;
 
   constructor(
     ids: readonly ComponentId[],
@@ -708,16 +916,31 @@ export class MoveWithRubberBandCommand implements SchematicCommand {
     if (this.previousWires === null) {
       this.previousWires = project.schematic.wires;
     }
+    if (this.previousIsolatedPins === null) {
+      const snapshot = new Map<ComponentId, readonly string[] | undefined>();
+      for (const comp of project.schematic.components) {
+        if (this.ids.has(comp.id)) {
+          snapshot.set(
+            comp.id,
+            comp.isolatedPins !== undefined ? [...comp.isolatedPins] : undefined,
+          );
+        }
+      }
+      this.previousIsolatedPins = snapshot;
+    }
     return {
       ...project,
       schematic: {
         components: project.schematic.components.map((comp) =>
           this.ids.has(comp.id)
-            ? {
-                ...comp,
-                x: asGridX(comp.x + this.dx),
-                y: asGridY(comp.y + this.dy),
-              }
+            ? withComponentIsolatedPins(
+                {
+                  ...comp,
+                  x: asGridX(comp.x + this.dx),
+                  y: asGridY(comp.y + this.dy),
+                },
+                undefined,
+              )
             : comp,
         ),
         wires: [...this.nextWires],
@@ -734,11 +957,14 @@ export class MoveWithRubberBandCommand implements SchematicCommand {
       schematic: {
         components: project.schematic.components.map((comp) =>
           this.ids.has(comp.id)
-            ? {
-                ...comp,
-                x: asGridX(comp.x - this.dx),
-                y: asGridY(comp.y - this.dy),
-              }
+            ? withComponentIsolatedPins(
+                {
+                  ...comp,
+                  x: asGridX(comp.x - this.dx),
+                  y: asGridY(comp.y - this.dy),
+                },
+                this.previousIsolatedPins?.get(comp.id),
+              )
             : comp,
         ),
         wires: [...this.previousWires],

@@ -18,7 +18,7 @@
 | **Build & Language** | **Vite + TypeScript** | Dev/build pipeline configured with COOP/COEP headers, native Worker + Wasm bundling, and strict static types. |
 | **UI Chrome** | **Svelte 5** | Reactive chrome for parts palette, simulation transport bar, property inspector, and project manager. |
 | **Schematic & Hardware Canvas** | **PixiJS v8 (WebGL2 / WebGPU)** | Batched 2D GPU rendering: cached geometry with per-frame `.tint` updates, additive light glow for LEDs/displays, and direct `Uint8Array` → WebGL texture uploads for screens. |
-| **Persistence** | **`IndexedDB` + `localStorage` + JSON** | Projects and custom subcircuit libraries can be saved to `IndexedDB` or `localStorage` (with graceful ~5MB quota handling), UI settings live in `localStorage`, and `.json` bundles handle portable import/export. |
+| **Persistence** | **`IndexedDB` + `localStorage` (UI Prefs) + JSON** | Projects and custom subcircuit libraries persist exclusively in `IndexedDB`, lightweight UI preferences live in `localStorage`, and `.json` bundles handle portable import/export. |
 
 ---
 
@@ -30,7 +30,8 @@ flowchart TB
         Svelte["Svelte 5 Chrome<br/>(Palette, Toolbar, Inspector, Projects)"]
         Editor["Headless TS Core (web/src/core)<br/>(Manhattan Grid, Subcircuit Flattener, Compiler)"]
         Pixi["PixiJS v8 WebGL2 Renderer<br/>(Tint Wires/LEDs, Upload Screen Textures)"]
-        IDB[("IndexedDB / localStorage + JSON<br/>(Projects & Custom Parts DB)")]
+        IDB[("IndexedDB + JSON<br/>(Projects & Custom Parts DB)")]
+        Prefs[("localStorage<br/>(UI Preferences Only)")]
     end
 
     subgraph SAB["SharedArrayBuffer Arena"]
@@ -45,6 +46,7 @@ flowchart TB
     end
 
     Svelte <--> Editor
+    Svelte <--> Prefs
     Editor <--> IDB
     Editor -- "Hot-Swap Flattened JSON Netlist (on edit)" --> Wasm
     Pixi -- "Actuator Click (Switch/Button)" --> InputQ
@@ -79,7 +81,7 @@ circuits/
 │       ├── core/              # Headless TS domain (branded IDs, schematic, router, compiler, history)
 │       ├── worker/            # Simulation Web Worker, SharedArrayBuffer arena & Atomics queue
 │       ├── renderer/          # PixiJS v8 WebGL2 geometry cache, tinting & peripheral textures
-│       ├── storage/           # IndexedDB persistence & portable JSON bundle import/export
+│       ├── storage/           # IndexedDB project persistence, localStorage UI prefs & portable JSON bundles
 │       └── ui/                # Svelte 5 chrome (palette, transport bar, inspector, modals)
 ├── PLAN.md                    # Active roadmap, milestones & next planned steps
 ├── STATUS.md                  # 1-to-1 requirement implementation & test tracker
@@ -98,9 +100,9 @@ circuits/
 | :--- | :--- | :--- |
 | **ARCH-001** | **Client-Only Execution** | All editing, compilation, simulation, rendering, and storage run inside the browser with no backend server dependency. |
 | **ARCH-002** | **Stable Rust Compilation** | Rust crates compile on the **stable** Rust toolchain (`wasm32-unknown-unknown`) without requiring nightly `-Z build-std`. |
-| **ARCH-003** | **Visual vs. Simulation Separation** | `sim-core` and `sim-wasm` have zero knowledge of 2D coordinates, rotations, wire waypoints, UI styling, or subcircuit hierarchy; the frontend flattens schematics into primitive components and dense `0..N-1` `NodeId`s before upload. |
+| **ARCH-003** | **Visual vs. Simulation Separation** | `sim-core` and `sim-wasm` have zero knowledge of 2D coordinates, rotations, wire waypoints, UI styling, or subcircuit hierarchy; the frontend flattens schematics into primitive components and dense `0..N-1` `NodeId`s before upload, stripping non-electrical schematic metadata such as `ComponentParams.pinned` before `FlattenedNetlist` and applying `PlacedComponent.isolatedPins` pin-to-net union isolation during `compileSchematic()` without altering `sim-core`. |
 | **ARCH-004** | **Headless Frontend Core** | `web/src/core/` owns schematic data structures, Manhattan routing, rubber-banding, subcircuit flattening, netlist compilation, and Undo/Redo without importing Svelte, PixiJS, or DOM APIs. |
-| **ARCH-005** | **Geometry Caching & GPU Tinting** | PixiJS builds component bodies, wire paths, LED lenses, and display segments once on placement/edit in tintable white geometry; 60fps simulation frames only mutate GPU `.tint` / alpha values and stream dirty VRAM textures. |
+| **ARCH-005** | **Geometry Caching & GPU Tinting** | PixiJS builds component bodies, wire paths, LED lenses, and display segments once on placement/edit in tintable white geometry; 60fps simulation frames only mutate GPU `.tint` / alpha values and stream dirty VRAM textures (sharing `io_dot_matrix_16`'s `BufferImageSource` + `Texture` between world and corner HUD sprites), while corner-HUD pinned IO cards render upright at `100%` scale inside screen-space `pinnedHudLayer` (3rd child of `stage`) across `1%–400%` zoom when `pinnedEnabled` is `true` using pre-allocated card frames/backdrops, off-screen `updateLiveSignals()` culling exemption, and zero per-frame allocations. |
 | **ARCH-006** | **Cross-Origin Isolation** | Vite dev/preview servers and production static hosting emit `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` headers so `SharedArrayBuffer` is enabled. |
 
 ---

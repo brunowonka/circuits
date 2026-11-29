@@ -50,7 +50,7 @@ describe('Phase 6 Tier-5: Clock Sync & Visual Annotations Adversarial Hardening'
     expect(box && lbl).toBeTruthy();
     if (!box || !lbl) return;
 
-    await h.workspace.saveActiveProject('indexeddb');
+    await h.workspace.saveActiveProject();
     expect(h.workspace.isDirty).toBe(false);
 
     // Pure R key on anno_box -> no undo entry, isDirty remains false

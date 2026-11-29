@@ -28,9 +28,6 @@ import {
 } from '../core';
 import {
   DEFAULT_UI_PREFERENCES,
-  LOCAL_STORAGE_INDEX_KEY,
-  LocalStorageProjectStore,
-  QuotaExceededStorageError,
   StorageError,
   UI_PREFERENCES_STORAGE_KEY,
   createProjectStorageService,
@@ -888,16 +885,16 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // F6: Dual Persistence & Preferences Boundaries
+  // F6: IndexedDB Persistence & Preferences Boundaries
   // ---------------------------------------------------------------------------
   describe('F6: Persistence & Preferences Boundaries', () => {
-    it('T2-F6-01: loadProject(nonexistent) returns null across both IndexedDB and localStorage', async () => {
+    it('T2-F6-01: loadProject(nonexistent) returns null in IndexedDB', async () => {
       const svc = createProjectStorageService({
         localStorage: new MemoryStorage(),
         idbFactory: new MemoryIDBFactory(),
       });
-      expect(await svc.loadProject('missing', 'indexeddb')).toBeNull();
-      expect(await svc.loadProject('missing', 'localstorage')).toBeNull();
+      expect(await svc.loadProject('missing')).toBeNull();
+      expect(await svc.loadProject('   ')).toBeNull();
       svc.close();
     });
 
@@ -907,10 +904,16 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
       expect(loadPreferences(storage)).toEqual(DEFAULT_UI_PREFERENCES);
     });
 
-    it('T2-F6-03: out-of-range zoomPercent (5, 999, NaN) sanitizes safely within [25, 400]', () => {
+    it('T2-F6-03: out-of-range zoomPercent (0, -5, 999, NaN) sanitizes safely within [1, 400]', () => {
       const storage = new MemoryStorage();
+      storage.setItem(UI_PREFERENCES_STORAGE_KEY, JSON.stringify({ zoomPercent: 0 }));
+      expect(loadPreferences(storage).zoomPercent).toBe(1);
+
+      storage.setItem(UI_PREFERENCES_STORAGE_KEY, JSON.stringify({ zoomPercent: -5 }));
+      expect(loadPreferences(storage).zoomPercent).toBe(1);
+
       storage.setItem(UI_PREFERENCES_STORAGE_KEY, JSON.stringify({ zoomPercent: 5 }));
-      expect(loadPreferences(storage).zoomPercent).toBe(25);
+      expect(loadPreferences(storage).zoomPercent).toBe(5);
 
       storage.setItem(UI_PREFERENCES_STORAGE_KEY, JSON.stringify({ zoomPercent: 999 }));
       expect(loadPreferences(storage).zoomPercent).toBe(400);
@@ -924,17 +927,15 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
         localStorage: new MemoryStorage(),
         idbFactory: new MemoryIDBFactory(),
       });
-      await expect(svc.renameProject('ghost', 'indexeddb', 'NewTitle')).rejects.toThrow(
-        StorageError,
-      );
-      await expect(svc.duplicateProject('ghost', 'localstorage')).rejects.toThrow(StorageError);
+      await expect(svc.renameProject('ghost', 'NewTitle')).rejects.toThrow(StorageError);
+      await expect(svc.duplicateProject('ghost')).rejects.toThrow(StorageError);
       svc.close();
     });
 
     it('T2-F6-05: deleting active project from storage preserves live schematic and allows re-save', async () => {
       const h = await makeHarness();
       h.workspace.placeComponent('gate_and', { x: 2, y: 2 });
-      expect(await h.workspace.saveActiveProject('indexeddb')).toBe(true);
+      expect(await h.workspace.saveActiveProject()).toBe(true);
 
       await h.workspace.openProjectManagerModal();
       const summary = h.workspace.projectsList[0];
@@ -945,39 +946,39 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
 
       expect(h.workspace.activeProject.schematic.components).toHaveLength(1);
       expect(h.workspace.isDirty).toBe(true);
-      expect(await h.workspace.saveActiveProject('indexeddb')).toBe(true);
+      expect(await h.workspace.saveActiveProject()).toBe(true);
       expect(h.workspace.isDirty).toBe(false);
     });
   });
 
   // ---------------------------------------------------------------------------
-  // F7: Atomic QuotaExceededError Rollback Boundaries
+  // F7: IndexedDB Fault & Preferences Quota Boundaries
   // ---------------------------------------------------------------------------
-  describe('F7: Quota Rollback Boundaries', () => {
-    it('T2-F7-01: filling MemoryStorage near quota then exceeding leaves existing keys intact', async () => {
-      const storage = new MemoryStorage({ maxBytes: 4_096 });
+  describe('F7: IndexedDB Fault & Preferences Quota Boundaries', () => {
+    it('T2-F7-01: aborted IndexedDB save leaves prior stored project intact', async () => {
+      const idb = new MemoryIDBFactory();
       const svc = createProjectStorageService({
-        localStorage: storage,
-        idbFactory: new MemoryIDBFactory(),
-        localStorageLimitBytes: 4_096,
+        localStorage: new MemoryStorage(),
+        idbFactory: idb,
       });
-      await svc.saveProject(createEmptyProject('ok-1', 'Small'), 'localstorage');
-      const snap = storage.snapshot();
+      await svc.saveProject(createEmptyProject('ok-1', 'Small'));
 
       const alloc = new ComponentIdAllocator();
       const big = buildOversizedProject(alloc, 4_000);
-      const res = await svc.saveProject(big, 'localstorage');
-      expect(res.ok).toBe(false);
-      expect(storage.snapshot()).toEqual(snap);
+      idb.setAbortNextTransaction(new DOMException('Write aborted', 'AbortError'));
+      await expect(svc.saveProject(big)).rejects.toThrow(StorageError);
+      expect((await svc.loadProject('ok-1'))?.title).toBe('Small');
       svc.close();
     });
 
-    it('T2-F7-02: overwriting existing project past quota restores prior version atomically', () => {
-      const storage = new MemoryStorage({ maxBytes: 4_096 });
-      const store = new LocalStorageProjectStore({ storage, estimatedLimitBytes: 4_096 });
+    it('T2-F7-02: failed overwrite on existing project preserves prior version in IndexedDB', async () => {
+      const idb = new MemoryIDBFactory();
+      const svc = createProjectStorageService({
+        localStorage: new MemoryStorage(),
+        idbFactory: idb,
+      });
       const original = createEmptyProject('p1', 'Original');
-      store.put(original);
-      const beforeSnap = storage.snapshot();
+      await svc.saveProject(original);
 
       const alloc = new ComponentIdAllocator();
       const big = {
@@ -985,38 +986,27 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
         id: 'p1',
         title: 'BlownUp',
       };
-      expect(() => store.put(big)).toThrow(QuotaExceededStorageError);
-      expect(storage.snapshot()).toEqual(beforeSnap);
-      expect(store.get('p1')?.title).toBe('Original');
+      idb.setFailNextRequest(new DOMException('Put failed', 'AbortError'));
+      await expect(svc.saveProject(big)).rejects.toThrow(StorageError);
+      expect((await svc.loadProject('p1'))?.title).toBe('Original');
+      svc.close();
     });
 
-    it('T2-F7-03: multi-key write failure on index key rolls back payload key atomically', () => {
-      const storage = new MemoryStorage();
-      const store = new LocalStorageProjectStore({ storage });
-      store.put(createEmptyProject('first', 'First'));
-      const beforeSnap = storage.snapshot();
+    it('T2-F7-03: failed IndexedDB open propagates INDEXEDDB_ERROR and recovers on retry', async () => {
+      const idb = new MemoryIDBFactory();
+      const svc = createProjectStorageService({
+        localStorage: new MemoryStorage(),
+        idbFactory: idb,
+      });
+      idb.setFailNextOpen(new DOMException('Open blocked', 'SecurityError'));
+      await expect(svc.listProjects()).rejects.toMatchObject({
+        name: 'StorageError',
+        code: 'INDEXEDDB_ERROR',
+      });
 
-      // Wrap storage so index key throws QuotaExceededError after payload write succeeds
-      const failingIndexStorage = {
-        get length() {
-          return storage.length;
-        },
-        key: (i: number) => storage.key(i),
-        getItem: (k: string) => storage.getItem(k),
-        removeItem: (k: string) => storage.removeItem(k),
-        clear: () => storage.clear(),
-        setItem: (k: string, v: string) => {
-          if (k === LOCAL_STORAGE_INDEX_KEY) {
-            throw new DOMException('Quota exceeded on index write.', 'QuotaExceededError');
-          }
-          storage.setItem(k, v);
-        },
-      };
-      const storeWithFault = new LocalStorageProjectStore({ storage: failingIndexStorage });
-      expect(() => storeWithFault.put(createEmptyProject('second', 'Second'))).toThrow(
-        QuotaExceededStorageError,
-      );
-      expect(storage.snapshot()).toEqual(beforeSnap);
+      await svc.saveProject(createEmptyProject('second', 'Second'));
+      expect((await svc.listProjects()).map((s) => s.id)).toEqual(['second']);
+      svc.close();
     });
 
     it('T2-F7-04: QuotaExceededError during savePreferences fails gracefully without crashing workspace', async () => {
@@ -1026,22 +1016,20 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
       expect(h.workspace.preferences.gridVisible).toBe(false);
     });
 
-    it('T2-F7-05: repeated QuotaExceededError retries keep MemoryStorage.snapshot invariant', async () => {
-      const storage = new MemoryStorage({ maxBytes: 4_096 });
+    it('T2-F7-05: repeated IndexedDB transaction failures preserve existing projects list cleanly', async () => {
+      const idb = new MemoryIDBFactory();
       const svc = createProjectStorageService({
-        localStorage: storage,
-        idbFactory: new MemoryIDBFactory(),
-        localStorageLimitBytes: 4_096,
+        localStorage: new MemoryStorage(),
+        idbFactory: idb,
       });
-      await svc.saveProject(createEmptyProject('base', 'Base'), 'localstorage');
-      const snap = storage.snapshot();
+      await svc.saveProject(createEmptyProject('base', 'Base'));
 
       const alloc = new ComponentIdAllocator();
       const big = buildOversizedProject(alloc, 8_192);
       for (let i = 0; i < 3; i++) {
-        const res = await svc.saveProject(big, 'localstorage');
-        expect(res.ok).toBe(false);
-        expect(storage.snapshot()).toEqual(snap);
+        idb.setAbortNextTransaction(new DOMException('Aborted', 'AbortError'));
+        await expect(svc.saveProject(big)).rejects.toThrow(StorageError);
+        expect((await svc.listProjects()).map((s) => s.id)).toEqual(['base']);
       }
       svc.close();
     });
@@ -1420,13 +1408,10 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
       expect(h.workspace.isDirty).toBe(true);
       expect(h.workspace.activeProject.title).toBe(longTitle);
 
-      const ok = await h.workspace.saveActiveProject('indexeddb');
+      const ok = await h.workspace.saveActiveProject();
       expect(ok).toBe(true);
       expect(h.workspace.isDirty).toBe(false);
-      const reloaded = await h.storageService.loadProject(
-        h.workspace.activeProject.id,
-        'indexeddb',
-      );
+      const reloaded = await h.storageService.loadProject(h.workspace.activeProject.id);
       expect(reloaded?.title).toBe(longTitle);
     });
   });
@@ -1496,11 +1481,20 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
       expect(h.workspace.getComponentPinStates(btn.id).out).toBe(0);
     });
 
-    it('T2-F12-02: zoom controls clamp strictly within [25%, 400%]', async () => {
+    it('T2-F12-02: zoom controls clamp strictly within [1%, 400%] and traverse adaptive stops', async () => {
       const h = await makeHarness();
       h.workspace.setZoomPercent(25);
+      const steppedDown: number[] = [];
+      for (let i = 0; i < 7; i++) {
+        h.workspace.zoomOut();
+        steppedDown.push(h.workspace.preferences.zoomPercent);
+      }
+      expect(steppedDown).toEqual([20, 15, 10, 5, 2, 1, 1]);
+
+      h.workspace.setZoomPercent(0);
+      expect(h.workspace.preferences.zoomPercent).toBe(1);
       h.workspace.zoomOut();
-      expect(h.workspace.preferences.zoomPercent).toBe(25);
+      expect(h.workspace.preferences.zoomPercent).toBe(1);
 
       h.workspace.setZoomPercent(400);
       h.workspace.zoomIn();
@@ -1687,31 +1681,30 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
       expect(h.workspace.hasCompileErrors).toBe(true);
     });
 
-    it('T2-F14-05: Ctrl/Cmd+S over localStorage quota opens QuotaExceededModal cleanly without unhandled rejection', async () => {
-      const h = await makeHarness({
-        localStorageQuotaBytes: 4_096,
-        defaultBackend: 'localstorage',
-      });
+    it('T2-F14-05: Ctrl/Cmd+S on IndexedDB error surfaces modalError cleanly without unhandled rejection', async () => {
+      const h = await makeHarness();
       const alloc = new ComponentIdAllocator();
       const big = buildOversizedProject(alloc, 8_192);
       for (const c of big.schematic.components) {
         h.workspace.placeComponent(c.typeId, { x: c.x, y: c.y }, { label: c.label });
       }
+      h.idbFactory.setAbortNextTransaction(new DOMException('Write aborted', 'AbortError'));
       const res = h.dispatchKeydown({ key: 's', ctrlKey: true, targetTagName: 'BODY' });
       expect(res.handled).toBe(true);
       await vi.waitFor(() => {
-        expect(h.workspace.activeModal).toBe('quota-exceeded');
+        expect(h.workspace.modalError).toBeTruthy();
       });
+      expect(h.workspace.isDirty).toBe(true);
     });
   });
 
   // ---------------------------------------------------------------------------
-  // F15: 3 Wireframed Modals Boundaries
+  // F15: Wireframed Modals Boundaries
   // ---------------------------------------------------------------------------
   describe('F15: Wireframed Modals Boundaries', () => {
     it('T2-F15-01: New/Open in Modal 03A while isDirty triggers pendingUnsavedAction guard', async () => {
       const h = await makeHarness();
-      await h.workspace.saveActiveProject('indexeddb');
+      await h.workspace.saveActiveProject();
       const id = h.workspace.activeProject.id;
 
       h.workspace.placeComponent('gate_not', { x: 0, y: 0 });
@@ -1724,7 +1717,7 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
       expect(h.workspace.pendingUnsavedAction).toBeNull();
       expect(h.workspace.activeProject.schematic.components).toHaveLength(1);
 
-      await h.workspace.requestOpenProject(id, 'indexeddb');
+      await h.workspace.requestOpenProject(id);
       expect(h.workspace.pendingUnsavedAction?.type).toBe('open-project');
     });
 
@@ -1924,7 +1917,7 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
     it('T2-F15-04: Modal 03A requestImportBundle surfaces modalError on corrupt JSON or missing transitive IC without closing modal', async () => {
       const h = await makeHarness();
       h.workspace.placeComponent('gate_and', { x: 2, y: 2 });
-      await h.workspace.saveActiveProject('indexeddb');
+      await h.workspace.saveActiveProject();
       await h.workspace.openProjectManagerModal();
 
       await h.workspace.requestImportBundle('{broken_json');
@@ -2002,18 +1995,17 @@ describe('Tier 2: Boundary & Error-Path Tests (F1..F17)', () => {
       expect(h.workspace.activeProject.schematic.components).toHaveLength(1);
     });
 
-    it('T2-F15-05: Modal 03C Dismiss leaves isDirty true and all in-memory edits intact', async () => {
-      const h = await makeHarness({
-        localStorageQuotaBytes: 4_096,
-        defaultBackend: 'localstorage',
-      });
+    it('T2-F15-05: Dismissing Modal 03A after IndexedDB error leaves isDirty true and all in-memory edits intact', async () => {
+      const h = await makeHarness();
       const alloc = new ComponentIdAllocator();
       const big = buildOversizedProject(alloc, 8_192);
       for (const c of big.schematic.components) {
         h.workspace.placeComponent(c.typeId, { x: c.x, y: c.y }, { label: c.label });
       }
-      await h.workspace.saveActiveProject();
-      expect(h.workspace.activeModal).toBe('quota-exceeded');
+      await h.workspace.openProjectManagerModal();
+      h.idbFactory.setAbortNextTransaction(new DOMException('Write aborted', 'AbortError'));
+      expect(await h.workspace.saveActiveProject()).toBe(false);
+      expect(h.workspace.modalError).toBeTruthy();
 
       h.workspace.closeModal();
       expect(h.workspace.activeModal).toBe('none');

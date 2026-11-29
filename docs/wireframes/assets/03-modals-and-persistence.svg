@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 900" width="1280" height="900" role="img" aria-labelledby="title desc">
-  <title id="title">03 — Modals, Custom IC Packaging &amp; Quota Recovery Low-Fi Wireframe</title>
-  <desc id="desc">Low-fidelity wireframes for the Project Manager modal, Package Current Circuit as Custom IC modal, and localStorage 5MB QuotaExceededError graceful fallback dialog.</desc>
+  <title id="title">03 — Project Manager &amp; Custom IC Packaging Modals Low-Fi Wireframe</title>
+  <desc id="desc">Low-fidelity wireframes for the IndexedDB-only Project Manager modal, the Package Current Circuit as Custom IC modal, and the subcircuit port marker contract.</desc>
   <defs>
     <style>
       .bg-canvas { fill: #F1F3F5; }
@@ -38,12 +38,12 @@
     <rect x="0" y="0" width="1232" height="404" rx="8" class="modal" />
 
     <!-- Modal Header -->
-    <text x="24" y="32" class="txt-title">Project Manager — Saved Circuits &amp; Portable Bundles (REQ-UI-004)</text>
+    <text x="24" y="32" class="txt-title">Modal 03A — Project Manager (Browser IndexedDB &amp; Portable .json Bundles, REQ-UI-004)</text>
     <rect x="1184" y="14" width="32" height="28" rx="4" class="ctrl" />
     <text x="1200" y="32" text-anchor="middle" class="txt-body">✕</text>
     <line x1="0" y1="50" x2="1232" y2="50" class="divider" />
 
-    <!-- Left Sidebar: Create / Import / Storage Backend -->
+    <!-- Left Sidebar: Create / Import / IndexedDB Note (No Backend Switcher) -->
     <g transform="translate(20, 66)">
       <rect x="0" y="0" width="276" height="320" rx="6" class="panel-subtle" />
 
@@ -61,35 +61,30 @@
 
       <line x1="14" y1="108" x2="262" y2="108" class="divider" />
 
-      <text x="14" y="130" class="txt-h2">ACTIVE STORAGE BACKEND</text>
-      <rect x="14" y="140" width="248" height="48" rx="5" class="row-active" />
-      <text x="24" y="160" class="txt-accent">● IndexedDB (Recommended)</text>
-      <text x="24" y="176" class="txt-muted">Large circuits, matrices &amp; IC libraries</text>
-
-      <rect x="14" y="196" width="248" height="62" rx="5" class="ctrl-white" />
-      <text x="24" y="216" class="txt-body">○ Browser localStorage</text>
-      <text x="24" y="232" class="txt-muted">~5.0 MB browser quota (1.2 MB used)</text>
-      <rect x="24" y="240" width="228" height="8" rx="4" fill="#E9ECEF" />
-      <rect x="24" y="240" width="56" height="8" rx="4" fill="#6C757D" />
+      <text x="14" y="132" class="txt-h2">LOCAL STORAGE TARGET</text>
+      <rect x="14" y="144" width="248" height="84" rx="5" class="ctrl-white" />
+      <text x="26" y="166" class="txt-body">Browser IndexedDB</text>
+      <text x="26" y="184" class="txt-muted">Projects &amp; Custom ICs persist locally</text>
+      <text x="26" y="200" class="txt-muted">in Browser IndexedDB (REQ-STOR-001).</text>
+      <text x="26" y="218" class="txt-mono-sm">UI prefs only in localStorage.</text>
 
       <!-- Callout 2 -->
-      <g transform="translate(262, 188)">
+      <g transform="translate(262, 184)">
         <circle cx="0" cy="0" r="10" class="callout-circle" />
         <text x="0" y="0" class="callout-num">2</text>
       </g>
 
-      <text x="14" y="286" class="txt-muted">REQ-STOR-001: Projects can live in</text>
-      <text x="14" y="302" class="txt-muted">either backend and move via .json.</text>
+      <text x="14" y="256" class="txt-muted">Portable .json bundles include the</text>
+      <text x="14" y="272" class="txt-muted">root schematic + transitive ICs.</text>
     </g>
 
-    <!-- Right Area: Saved Projects List -->
+    <!-- Right Area: Saved Projects List (4 Columns: PROJECT NAME | CUSTOM ICs | MODIFIED | ACTIONS) -->
     <g transform="translate(316, 66)">
       <rect x="0" y="0" width="896" height="32" rx="4" class="panel-subtle" />
       <text x="16" y="20" class="txt-h2">PROJECT NAME</text>
-      <text x="310" y="20" class="txt-h2">CUSTOM ICs</text>
-      <text x="420" y="20" class="txt-h2">BACKEND</text>
-      <text x="536" y="20" class="txt-h2">MODIFIED</text>
-      <text x="660" y="20" class="txt-h2">ACTIONS</text>
+      <text x="344" y="20" class="txt-h2">CUSTOM ICs</text>
+      <text x="468" y="20" class="txt-h2">MODIFIED</text>
+      <text x="640" y="20" class="txt-h2">ACTIONS</text>
 
       <!-- Callout 3 -->
       <g transform="translate(880, 16)">
@@ -102,10 +97,8 @@
         <rect x="0" y="0" width="896" height="52" rx="5" class="row-active" />
         <text x="16" y="23" class="txt-body">4-Bit ALU Core (Current)</text>
         <text x="16" y="40" class="txt-mono-sm">42 primitives • 31 nets • 48 KB</text>
-        <text x="310" y="30" class="txt-mono-sm">2 bundled</text>
-        <rect x="420" y="15" width="88" height="22" rx="4" class="ctrl-primary" />
-        <text x="464" y="30" text-anchor="middle" class="txt-accent">IndexedDB</text>
-        <text x="536" y="30" class="txt-muted">Just now</text>
+        <text x="344" y="30" class="txt-mono-sm">2 bundled</text>
+        <text x="468" y="30" class="txt-muted">Just now</text>
 
         <rect x="636" y="12" width="58" height="28" rx="4" class="ctrl-white" />
         <text x="665" y="30" text-anchor="middle" class="txt-sm">Rename</text>
@@ -122,10 +115,8 @@
         <rect x="0" y="0" width="896" height="52" rx="5" class="ctrl-white" />
         <text x="16" y="23" class="txt-body">Cross-Coupled NAND SR Latch</text>
         <text x="16" y="40" class="txt-mono-sm">8 primitives • 6 nets • 9 KB</text>
-        <text x="310" y="30" class="txt-mono-sm">0 bundled</text>
-        <rect x="420" y="15" width="88" height="22" rx="4" class="ctrl" />
-        <text x="464" y="30" text-anchor="middle" class="txt-mono-sm">localStorage</text>
-        <text x="536" y="30" class="txt-muted">2h ago</text>
+        <text x="344" y="30" class="txt-mono-sm">0 bundled</text>
+        <text x="468" y="30" class="txt-muted">2h ago</text>
 
         <rect x="582" y="12" width="50" height="28" rx="4" class="ctrl-primary" />
         <text x="607" y="30" text-anchor="middle" class="txt-accent">Open</text>
@@ -144,10 +135,8 @@
         <rect x="0" y="0" width="896" height="52" rx="5" class="ctrl-white" />
         <text x="16" y="23" class="txt-body">16-Bit Ripple Counter Demo</text>
         <text x="16" y="40" class="txt-mono-sm">194 primitives • 112 nets • 210 KB</text>
-        <text x="310" y="30" class="txt-mono-sm">4 bundled</text>
-        <rect x="420" y="15" width="88" height="22" rx="4" class="ctrl-primary" />
-        <text x="464" y="30" text-anchor="middle" class="txt-accent">IndexedDB</text>
-        <text x="536" y="30" class="txt-muted">Yesterday</text>
+        <text x="344" y="30" class="txt-mono-sm">4 bundled</text>
+        <text x="468" y="30" class="txt-muted">Yesterday</text>
 
         <rect x="582" y="12" width="50" height="28" rx="4" class="ctrl-primary" />
         <text x="607" y="30" text-anchor="middle" class="txt-accent">Open</text>
@@ -163,43 +152,43 @@
 
       <!-- Bundle Portability Footnote -->
       <rect x="0" y="274" width="896" height="46" rx="5" class="banner-ok" />
-      <text x="16" y="294" class="txt-sm">Self-Contained Bundle Format (REQ-STOR-003)</text>
+      <text x="16" y="294" class="txt-sm">Self-Contained IndexedDB &amp; .json Bundle Format (REQ-STOR-001, REQ-STOR-003)</text>
       <text x="16" y="310" class="txt-muted">Exporting a .json file automatically embeds the root schematic plus all transitive Custom IC definitions it references.</text>
     </g>
   </g>
 
   <!-- ======================================================================= -->
-  <!-- MODAL B: PACKAGE SUBCIRCUIT AS CUSTOM IC (x=24, y=452, w=600, h=424)    -->
+  <!-- MODAL B: PACKAGE SUBCIRCUIT AS CUSTOM IC (x=24, y=452, w=720, h=424)    -->
   <!-- ======================================================================= -->
   <g transform="translate(24, 452)">
-    <rect x="0" y="0" width="600" height="424" rx="8" class="modal" />
-    <text x="20" y="30" class="txt-title">Package Circuit as Reusable Custom IC (REQ-NET-004)</text>
-    <g transform="translate(572, 24)">
+    <rect x="0" y="0" width="720" height="424" rx="8" class="modal" />
+    <text x="20" y="30" class="txt-title">Modal 03B — Package Circuit as Reusable Custom IC (REQ-NET-004)</text>
+    <g transform="translate(692, 24)">
       <circle cx="0" cy="0" r="10" class="callout-circle" />
       <text x="0" y="0" class="callout-num">4</text>
     </g>
-    <line x1="0" y1="46" x2="600" y2="46" class="divider" />
+    <line x1="0" y1="46" x2="720" y2="46" class="divider" />
 
     <!-- Left Form Inputs -->
     <text x="20" y="72" class="txt-sm">IC Display Name</text>
-    <rect x="20" y="80" width="280" height="30" rx="4" class="ctrl-white" />
+    <rect x="20" y="80" width="330" height="30" rx="4" class="ctrl-white" />
     <text x="30" y="99" class="txt-body">1-Bit Full Adder</text>
 
     <text x="20" y="132" class="txt-sm">Canonical typeId (REQ-COMP-002)</text>
-    <rect x="20" y="140" width="280" height="30" rx="4" class="panel-subtle" />
+    <rect x="20" y="140" width="330" height="30" rx="4" class="panel-subtle" />
     <text x="30" y="159" class="txt-mono">custom_full_adder_1b</text>
 
     <text x="20" y="192" class="txt-h2">DETECTED PORT MARKERS (REQ-NET-007)</text>
-    <rect x="20" y="202" width="280" height="78" rx="4" class="panel-subtle" />
+    <rect x="20" y="202" width="330" height="78" rx="4" class="panel-subtle" />
     <text x="30" y="222" class="txt-mono-sm">West Inputs (3):  a, b, cin (1-bit)</text>
     <text x="30" y="240" class="txt-mono-sm">East Outputs (2): sum, cout (1-bit)</text>
-    <text x="30" y="256" class="txt-muted">Zero-sim net tags; sorted by Y pos</text>
-    <text x="30" y="271" class="txt-muted">Pin names from marker labels</text>
+    <text x="30" y="256" class="txt-muted">Zero-sim net tags; sorted top-to-bottom by Y pos</text>
+    <text x="30" y="271" class="txt-muted">Pin names derived from marker labels</text>
 
     <!-- Right Chip Footprint Preview -->
-    <rect x="320" y="66" width="260" height="214" rx="6" class="panel-subtle" />
-    <text x="450" y="86" text-anchor="middle" class="txt-h2">GENERATED CHIP SYMBOL (4 x 4u)</text>
-    <g transform="translate(394, 108)">
+    <rect x="370" y="66" width="330" height="214" rx="6" class="panel-subtle" />
+    <text x="535" y="86" text-anchor="middle" class="txt-h2">GENERATED CHIP SYMBOL (4 x 4u)</text>
+    <g transform="translate(479, 108)">
       <rect x="0" y="0" width="112" height="112" rx="5" class="gate-body" />
       <!-- West stubs -->
       <line x1="-16" y1="24" x2="0" y2="24" class="pin-stub" />
@@ -218,65 +207,46 @@
     </g>
 
     <!-- Hierarchy & Cycle Validation Box -->
-    <rect x="20" y="296" width="560" height="58" rx="5" class="banner-ok" />
+    <rect x="20" y="296" width="680" height="58" rx="5" class="banner-ok" />
     <text x="34" y="316" class="txt-body">✓ Hierarchy &amp; Cycle Validation Passed (REQ-NET-005 / REQ-NET-006)</text>
     <text x="34" y="336" class="txt-muted">Flattens cleanly to 9 primitive gates; 0 circular subcircuit dependencies.</text>
 
     <!-- Callout 5 -->
-    <g transform="translate(566, 310)">
+    <g transform="translate(686, 310)">
       <circle cx="0" cy="0" r="10" class="callout-circle" />
       <text x="0" y="0" class="callout-num">5</text>
     </g>
 
     <!-- Footer Buttons -->
-    <rect x="316" y="372" width="96" height="34" rx="5" class="ctrl" />
-    <text x="364" y="393" text-anchor="middle" class="txt-body">Cancel</text>
-    <rect x="422" y="372" width="158" height="34" rx="5" class="ctrl-primary" />
-    <text x="501" y="393" text-anchor="middle" class="txt-accent">Save to Custom ICs</text>
+    <rect x="436" y="372" width="96" height="34" rx="5" class="ctrl" />
+    <text x="484" y="393" text-anchor="middle" class="txt-body">Cancel</text>
+    <rect x="542" y="372" width="158" height="34" rx="5" class="ctrl-primary" />
+    <text x="621" y="393" text-anchor="middle" class="txt-accent">Save to Custom ICs</text>
   </g>
 
   <!-- ======================================================================= -->
-  <!-- MODAL C: LOCALSTORAGE QUOTA EXCEEDED RECOVERY (x=656, y=452, w=600)     -->
+  <!-- SPEC NOTE PANEL: INDEXEDDB PERSISTENCE & PORT MARKER CONTRACT           -->
   <!-- ======================================================================= -->
-  <g transform="translate(656, 452)">
-    <rect x="0" y="0" width="600" height="424" rx="8" class="modal" />
-    <rect x="0" y="0" width="600" height="50" rx="8" class="ctrl-danger" />
-    <text x="20" y="31" class="txt-danger">! Browser localStorage Quota Exceeded (~5 MB Limit)</text>
+  <g transform="translate(764, 452)">
+    <rect x="0" y="0" width="492" height="424" rx="8" class="modal" />
+    <text x="20" y="30" class="txt-title">IndexedDB Persistence &amp; Subcircuit Port Contract</text>
+    <line x1="0" y1="46" x2="492" y2="46" class="divider" />
 
-    <!-- Callout 6 -->
-    <g transform="translate(572, 25)">
-      <circle cx="0" cy="0" r="10" class="callout-circle" />
-      <text x="0" y="0" class="callout-num">6</text>
-    </g>
+    <rect x="20" y="64" width="452" height="150" rx="6" class="panel-subtle" />
+    <text x="34" y="86" class="txt-h2">1. SINGLE-BACKEND PERSISTENCE (REQ-STOR-001..003)</text>
+    <text x="34" y="108" class="txt-sm">• All projects &amp; Custom ICs save exclusively to IndexedDB.</text>
+    <text x="34" y="128" class="txt-sm">• No localStorage project store, backend switcher, or quota dialog.</text>
+    <text x="34" y="148" class="txt-sm">• PreferencesStore (grid, snap, palette, zoom) remains in localStorage.</text>
+    <text x="34" y="168" class="txt-sm">• .json export embeds root schematic + all transitive Custom ICs.</text>
+    <text x="34" y="192" class="txt-mono-sm">StatusStrip: "Storage: IndexedDB (Saved | Unsaved *)"</text>
 
-    <!-- Safety Guarantee Callout Box -->
-    <rect x="20" y="68" width="560" height="76" rx="5" class="panel-subtle" />
-    <text x="34" y="90" class="txt-body">Nothing was lost or corrupted (REQ-STOR-004)</text>
-    <text x="34" y="110" class="txt-muted">• Previously saved localStorage entries were rolled back untouched.</text>
-    <text x="34" y="128" class="txt-muted">• Your current schematic edits remain active in memory.</text>
-
-    <!-- Quota Breakdown -->
-    <text x="20" y="172" class="txt-h2">STORAGE DIAGNOSTIC</text>
-    <rect x="20" y="182" width="560" height="62" rx="5" class="panel-subtle" />
-    <text x="34" y="204" class="txt-mono-sm">Current Project Payload : 1.84 MB ("8x8 Matrix Scanner")</text>
-    <text x="34" y="224" class="txt-mono-sm">Existing localStorage   : 4.12 MB / ~5.00 MB quota</text>
-
-    <!-- Recovery Options -->
-    <text x="20" y="272" class="txt-h2">CHOOSE HOW TO SAVE YOUR WORK</text>
-
-    <rect x="20" y="284" width="560" height="40" rx="5" class="ctrl-primary" />
-    <text x="300" y="309" text-anchor="middle" class="txt-accent">1. Switch &amp; Save to Browser IndexedDB (Recommended — High Capacity)</text>
-
-    <rect x="20" y="332" width="560" height="36" rx="5" class="ctrl-white" />
-    <text x="300" y="355" text-anchor="middle" class="txt-body">2. Export Self-Contained .json File to Disk</text>
-
-    <!-- Callout 7 -->
-    <g transform="translate(566, 304)">
-      <circle cx="0" cy="0" r="10" class="callout-circle" />
-      <text x="0" y="0" class="callout-num">7</text>
-    </g>
-
-    <rect x="440" y="378" width="140" height="30" rx="5" class="ctrl" />
-    <text x="510" y="397" text-anchor="middle" class="txt-sm">Dismiss / Cancel</text>
+    <rect x="20" y="230" width="452" height="174" rx="6" class="panel-subtle" />
+    <text x="34" y="252" class="txt-h2">2. PORT MARKER SEMANTICS (REQ-NET-007 / ARCH-003)</text>
+    <text x="34" y="274" class="txt-sm">• Input / Output markers are schematic annotations (0 sim delay).</text>
+    <text x="34" y="294" class="txt-sm">• Excluded from FlattenedNetlist and sim-core tick scheduling.</text>
+    <text x="34" y="314" class="txt-sm">• West Input &amp; East Output pins sort top-to-bottom by Y (tie: X).</text>
+    <text x="34" y="334" class="txt-sm">• Validation rejects missing/duplicate pin labels, internal</text>
+    <text x="34" y="352" class="txt-sm">  driver contention on Input pins, or subcircuit cycles (A→B→A).</text>
+    <text x="34" y="382" class="txt-mono-sm">See 09-sample-project-picker.md for the Sample Projects tab.</text>
   </g>
 </svg>

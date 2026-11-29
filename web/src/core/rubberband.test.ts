@@ -1278,6 +1278,97 @@ describe('core rubber-banding orthogonal planner', () => {
       }
     }
   });
+
+  it('respects isolatedPins pre-move, connects on drag-move (including all-isolated 1-pin components), and avoids stationary isolated pins', () => {
+    // 1. All-pins-isolated 1-pin io_switch dragged onto an existing wire splits the wire & clears isolatedPins
+    const isolatedSwDoc: SchematicDocument = {
+      components: [
+        comp(1, 'io_switch', 0, 0), // out=(2,1)
+        comp(2, 'io_led', 10, 0), // in=(10,1)
+        { ...comp(3, 'io_switch', 4, 0), isolatedPins: ['out'] }, // out=(6,1) isolated on wire
+      ],
+      wires: [wire('w1', 2, 1, 10, 1)],
+    };
+    // No-op (0,0) move preserves isolatedPins
+    const noopPlan = computeRubberBandPlan(
+      isolatedSwDoc,
+      [asComponentId(3)],
+      0,
+      0,
+      undefined,
+      makeWireIdGen('noop').nextId,
+    );
+    expect(noopPlan.nextComponents[2]?.isolatedPins).toEqual(['out']);
+    expect(noopPlan.nextWires).toEqual(isolatedSwDoc.wires);
+
+    // Dragging isolated io_switch from (4,0) by (1,0) -> (5,0) with out=(7,1) still on w1 splits w1 at (7,1)
+    const dragIsoPlan = computeRubberBandPlan(
+      isolatedSwDoc,
+      [asComponentId(3)],
+      1,
+      0,
+      undefined,
+      makeWireIdGen('drag_iso').nextId,
+    );
+    expect(dragIsoPlan.nextComponents[2]?.x).toBe(5);
+    expect(Object.hasOwn(dragIsoPlan.nextComponents[2] ?? {}, 'isolatedPins')).toBe(false);
+    expect(dragIsoPlan.nextWires).toHaveLength(2);
+    expect(dragIsoPlan.nextWires.some((w) => w.x2 === 7 && w.y2 === 1)).toBe(true);
+    expect(dragIsoPlan.nextWires.some((w) => w.x1 === 7 && w.y1 === 1)).toBe(true);
+
+    // 2. Stationary isolated LED on a wire is NOT anchored/split when another component moves the wire
+    const stationaryIsoDoc: SchematicDocument = {
+      components: [
+        comp(1, 'io_switch', 0, 0), // out=(2,1)
+        comp(2, 'io_led', 10, 0), // in=(10,1)
+        { ...comp(3, 'io_led', 6, 0), isolatedPins: ['in'] }, // in=(6,1) isolated on wire
+      ],
+      wires: [wire('w1', 2, 1, 10, 1)],
+    };
+    const moveLed2Plan = computeRubberBandPlan(
+      stationaryIsoDoc,
+      [asComponentId(2)],
+      0,
+      2,
+      undefined,
+      makeWireIdGen('stat_iso').nextId,
+    );
+    const compiledStat = compileSchematic(
+      { components: moveLed2Plan.nextComponents, wires: moveLed2Plan.nextWires },
+      { netlistGeneration: 1 },
+    );
+    expect(compiledStat.ok).toBe(true);
+    if (compiledStat.ok) {
+      const swOut = compiledStat.componentNodes.get(asComponentId(1))?.out;
+      const led2In = compiledStat.componentNodes.get(asComponentId(2))?.in;
+      const isoLedIn = compiledStat.componentNodes.get(asComponentId(3))?.in;
+      expect(led2In).toBe(swOut);
+      expect(isoLedIn).not.toBe(swOut);
+    }
+
+    // 3. Partially-isolated gate_not (in connected to w_in, out isolated overlapping unrelated w_other)
+    const partialDoc: SchematicDocument = {
+      components: [
+        comp(1, 'io_switch', 0, 0), // out=(2,1)
+        { ...comp(2, 'gate_not', 6, 0), isolatedPins: ['out'] }, // in=(6,1), out=(9,1) isolated on w_other
+        comp(3, 'io_switch', 8, 2), // out=(10,3)
+      ],
+      wires: [wire('w_in', 2, 1, 6, 1), wire('w_other', 9, 1, 10, 1)],
+    };
+    const partialPlan = computeRubberBandPlan(
+      partialDoc,
+      [asComponentId(2)],
+      2,
+      0,
+      undefined,
+      makeWireIdGen('partial').nextId,
+    );
+    // w_other was NOT stretched/dragged because NOT.out was isolated pre-move; w_in stretched to x=8
+    expect(partialPlan.nextComponents[1]?.x).toBe(8);
+    expect(Object.hasOwn(partialPlan.nextComponents[1] ?? {}, 'isolatedPins')).toBe(false);
+    expect(partialPlan.nextWires.some((w) => w.x1 === 2 && w.x2 === 8 && w.y1 === 1)).toBe(true);
+    expect(partialPlan.nextWires.some((w) => w.x1 === 9 && w.x2 === 10 && w.y1 === 1)).toBe(true);
+  });
 });
 
 function computePinCoordsForCheck(

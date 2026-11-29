@@ -127,6 +127,12 @@ export const RENDERER_COLORS = {
   annoLabelDefault: 0xe6edf3,
   annoLabelSelected: 0x93c5fd,
   annoLabelPlaceholder: 0x8b949e,
+  // Corner-anchored pinned HUD (`REQ-REND-006`, `13-zoom-pinned-io-components.md`)
+  pinnedSkirt: 0x010409,
+  pinnedTrayFill: 0x161b22,
+  pinnedTrayBorder: 0x30363d,
+  pinnedLabelPillFill: 0x161b22,
+  pinnedLabelPillBorder: 0x30363d,
 } as const;
 
 /** Alpha float tokens matching `docs/wireframes/05-renderer-theme-and-canvas-spec.md`. */
@@ -135,6 +141,8 @@ export const RENDERER_ALPHAS = {
   gridMinorFull: 0.75,
   gridMinorMid: 0.35,
   gridMajorLine: 0.85,
+  gridMajorLineMid: 0.55,
+  gridMajorLineFar: 0.4,
   hoverFrameFill: 0.1,
   hoverFrameStroke: 0.9,
   selectionFrameFill: 0.08,
@@ -164,6 +172,33 @@ export const RENDERER_ALPHAS = {
   memBadgeFill: 0.22,
   aluPillFill: 0.28,
   dotMatrixGridOverlay: 0.45,
+  pinnedSkirt: 0.65,
+  pinnedBackdrop: 0.96,
+  pinnedBorderIdle: 0.55,
+  pinnedBorderHover: 0.95,
+  pinnedTrayFill: 0.88,
+  pinnedTrayBorder: 0.9,
+} as const;
+
+/** Layout & tray chrome constants for the top-right corner-anchored pinned HUD (`REQ-REND-006`). */
+export const PINNED_HUD_LAYOUT = {
+  marginTop: 16,
+  marginRight: 16,
+  marginBottom: 64,
+  marginLeft: 16,
+  gap: 10,
+  labelReservePx: 16,
+  minHudScale: 0.35,
+  trayPadPx: 8,
+  trayCornerRadiusPx: 10,
+  trayStrokePx: 1,
+  trayFillColor: RENDERER_COLORS.pinnedTrayFill,
+  trayFillAlpha: 0.88,
+  trayBorderColor: RENDERER_COLORS.pinnedTrayBorder,
+  trayBorderAlpha: 0.9,
+  labelPillHeightPx: 14,
+  labelPillTopGapPx: 2,
+  labelPillCornerRadiusPx: 4,
 } as const;
 
 /** Stroke, dash, and screen-space clamping constants (`05-renderer-theme-and-canvas-spec.md`). */
@@ -237,6 +272,8 @@ export const RENDERER_TYPOGRAPHY = {
   labelMarginLedPx: 14,
   annoBoxHeaderSizePx: 11,
   annoBoxHeaderWeight: '600',
+  pinnedLabelSizePx: 10,
+  pinnedLabelWeight: '600',
   annoLabelSizes: {
     sm: 12,
     md: 14,

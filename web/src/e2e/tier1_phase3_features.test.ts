@@ -39,6 +39,7 @@ import {
   pointsToWireSegments,
 } from '../core';
 import {
+  FIT_MIN_ZOOM,
   type InteractionContext,
   type PixiApplicationLike,
   PixiSchematicRenderer,
@@ -50,6 +51,7 @@ import {
   SchematicScene,
   UNIT_PX,
   computeFitCamera,
+  computeGridLod,
   createCanvasInteractionController,
   createRendererAssets,
   destroyRendererAssets,
@@ -68,6 +70,7 @@ import {
   worldToScreen,
   zoomAtPoint,
 } from '../renderer';
+import { ZOOM_STOPS, exportProjectBundle, importProjectBundle, stepZoomPercent } from '../storage';
 import pixiCanvasSvelteRaw from '../ui/components/PixiCanvas.svelte?raw';
 import propertyInspectorSvelteRaw from '../ui/components/PropertyInspector.svelte?raw';
 import schematicViewportSvelteRaw from '../ui/components/SchematicViewport.svelte?raw';
@@ -792,7 +795,7 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
       }
     });
 
-    it('T1-P3-F06-05: WorkspaceLogic duplicateSelected -> Ctrl/Cmd+Z Undo -> Ctrl/Cmd+Shift+Z Redo round-trip', async () => {
+    it('T1-P3-F06-05: WorkspaceLogic duplicateSelected -> Ctrl/Cmd+Z Undo -> Ctrl/Cmd+Shift+Z Redo round-trip (R4 zero-connection clones)', async () => {
       const h = await createE2EWorkspaceHarness();
       try {
         const sw = h.workspace.placeComponent('io_switch', { x: 0, y: 0 });
@@ -805,16 +808,26 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
         h.workspace.selectComponents([sw.id, led.id]);
         h.dispatchKeydown({ key: 'd', ctrlKey: true });
         expect(h.workspace.activeProject.schematic.components).toHaveLength(4);
-        expect(h.workspace.activeProject.schematic.wires).toHaveLength(2);
+        expect(h.workspace.activeProject.schematic.wires).toHaveLength(1);
         expect(h.workspace.selectedComponentIds).toHaveLength(2);
-        expect(h.workspace.selectedWireIds).toHaveLength(1);
+        expect(h.workspace.selectedWireIds).toEqual([]);
+        const [dupSwId, dupLedId] = h.workspace.selectedComponentIds;
+        expect(dupSwId !== undefined && dupLedId !== undefined).toBe(true);
+        if (dupSwId !== undefined && dupLedId !== undefined) {
+          expect(h.workspace.getComponentPinNodes(dupSwId)?.out).not.toBe(
+            h.workspace.getComponentPinNodes(dupLedId)?.in,
+          );
+          expect(h.workspace.getComponentPinNodes(dupSwId)?.out).not.toBe(
+            h.workspace.getComponentPinNodes(sw.id)?.out,
+          );
+        }
 
         h.dispatchKeydown({ key: 'z', ctrlKey: true });
         expect(snapshotSchematicTopology(h.workspace.activeProject.schematic)).toEqual(beforeSnap);
 
         h.dispatchKeydown({ key: 'z', ctrlKey: true, shiftKey: true });
         expect(h.workspace.activeProject.schematic.components).toHaveLength(4);
-        expect(h.workspace.activeProject.schematic.wires).toHaveLength(2);
+        expect(h.workspace.activeProject.schematic.wires).toHaveLength(1);
       } finally {
         h.dispose();
       }
@@ -865,7 +878,7 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
       const viewport = { width: 1000, height: 700 };
 
       const fitCam = computeFitCamera(fixture.schematic, viewport, customIcs);
-      expect(fitCam.zoom).toBeGreaterThanOrEqual(0.25);
+      expect(fitCam.zoom).toBeGreaterThanOrEqual(FIT_MIN_ZOOM);
       expect(fitCam.zoom).toBeLessThanOrEqual(1.5);
 
       for (const comp of fixture.schematic.components) {
@@ -929,6 +942,32 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
         showPrimaryLabels: false,
       });
       expect(getClampedWireWorldWidth(2, 0.3) * 0.3).toBeGreaterThanOrEqual(1.25 - 1e-9);
+    });
+
+    it('R2: adaptive ZOOM_STOPS stepping and O(1) deep-zoom grid LOD work end-to-end down to 1%', () => {
+      expect(ZOOM_STOPS[0]).toBe(1);
+      expect(ZOOM_STOPS[ZOOM_STOPS.length - 1]).toBe(400);
+      expect(stepZoomPercent(25, -1)).toBe(20);
+      expect(stepZoomPercent(30, -1)).toBe(25);
+      expect(stepZoomPercent(13, 1)).toBe(15);
+
+      const stage = new Container();
+      const assets = createRendererAssets();
+      const scene = new SchematicScene(stage, assets);
+      const moveToSpy = vi.spyOn(Graphics.prototype, 'moveTo');
+      try {
+        expect(computeGridLod(0.01, true)).toMatchObject({
+          majorGridStepUnits: 125,
+          majorLineAlpha: RENDERER_ALPHAS.gridMajorLineFar,
+        });
+        moveToSpy.mockClear();
+        scene.setCamera({ panX: 0, panY: 0, zoom: 0.01 }, { width: 1920, height: 1080 });
+        expect(moveToSpy.mock.calls.length).toBeLessThanOrEqual(120);
+      } finally {
+        moveToSpy.mockRestore();
+        scene.destroy();
+        destroyRendererAssets(assets);
+      }
     });
   });
 
@@ -1767,7 +1806,7 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
       }
     });
 
-    it('T1-P3-F11-04: Mode A3 multi-selection inspector actions rotate, duplicate with internal wires, and delete mixed items; Snap Group retired', async () => {
+    it('T1-P3-F11-04: Mode A3 multi-selection inspector actions rotate, duplicate components without cloning wires (R4), and delete mixed items; Snap Group retired', async () => {
       const h = await createE2EWorkspaceHarness();
       try {
         expect(propertyInspectorSvelteRaw).not.toContain('Snap Group to Grid');
@@ -1793,7 +1832,13 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
         const clones = h.workspace.duplicateSelected();
         expect(clones).toHaveLength(2);
         expect(h.workspace.activeProject.schematic.components).toHaveLength(4);
-        expect(h.workspace.activeProject.schematic.wires).toHaveLength(2);
+        expect(h.workspace.activeProject.schematic.wires).toHaveLength(1);
+        expect(h.workspace.selectedWireIds).toEqual([]);
+        if (clones[0] && clones[1]) {
+          expect(h.workspace.getComponentPinNodes(clones[0].id)?.out).not.toBe(
+            h.workspace.getComponentPinNodes(clones[1].id)?.in,
+          );
+        }
 
         h.workspace.deleteSelected();
         expect(h.workspace.activeProject.schematic.components).toHaveLength(2);
@@ -1835,5 +1880,381 @@ describe('Tier 1 — Phase 3 Features (#2-#11 Equivalence Classes)', () => {
         h.dispose();
       }
     });
+  });
+});
+
+describe('Phase 10 R4: Non-Connecting Canvas Drop & Duplicate', () => {
+  it('T1-P10-R4-01: dropping built-in, IO, and Custom IC components onto existing wires/pins creates zero connections or junctions and persists across bundle/IndexedDB save-load', async () => {
+    const h = await createE2EWorkspaceHarness();
+    try {
+      // Package a Custom IC first
+      const pIn = h.workspace.placeComponent('port_input', { x: 0, y: 0 }, { label: 'a' });
+      const pOut = h.workspace.placeComponent('port_output', { x: 6, y: 0 }, { label: 'y' });
+      expect(pIn && pOut).toBeTruthy();
+      if (!pIn || !pOut) return;
+      h.workspace.commitWireRoute([pt(2, 1), pt(6, 1)]);
+      h.workspace.openPackageIcModal();
+      h.workspace.setPackageIcName('DropIsoBuf');
+      expect(h.workspace.confirmPackageIc()).toBe(true);
+      h.workspace.selectComponents(
+        h.workspace.activeProject.schematic.components.map((c) => c.id),
+        h.workspace.activeProject.schematic.wires.map((w) => w.id),
+      );
+      h.workspace.deleteSelected();
+
+      // Build live wire: SW1 (0,0) [out=(2,1)] -> wire (2,1)->(14,1) -> LED1 (14,0) [in=(14,1)]
+      const sw1 = h.workspace.placeComponent('io_switch', { x: 0, y: 0 });
+      const led1 = h.workspace.placeComponent('io_led', { x: 14, y: 0 });
+      expect(sw1 && led1).toBeTruthy();
+      if (!sw1 || !led1) return;
+      h.workspace.commitWireRoute([pt(2, 1), pt(14, 1)]);
+      const liveNode = h.workspace.getComponentPinNodes(sw1.id)?.out;
+      expect(liveNode).toBeDefined();
+
+      // Drop gate_not directly onto wire (5,0) [in=(5,1), out=(8,1)]
+      const droppedGate = h.workspace.placeComponent('gate_not', { x: 5, y: 0 });
+      // Drop io_led overlapping SW1.out at (2,0) [in=(2,1)]
+      const droppedLed = h.workspace.placeComponent('io_led', { x: 2, y: 0 });
+      // Drop Custom IC overlapping wire at (9,0) [a=(9,1), y=(13,1)]
+      const droppedIc = h.workspace.placeComponent('custom_dropisobuf' as CustomComponentTypeId, {
+        x: 9,
+        y: 0,
+      });
+
+      expect(droppedGate && droppedLed && droppedIc).toBeTruthy();
+      if (!droppedGate || !droppedLed || !droppedIc) return;
+
+      expect(droppedGate.isolatedPins).toEqual(['in', 'out']);
+      expect(droppedLed.isolatedPins).toEqual(['in']);
+      expect(droppedIc.isolatedPins).toEqual(['a', 'y']);
+      expect(h.workspace.hasCompileErrors).toBe(false);
+      expect(h.workspace.lastValidJunctionPoints).toHaveLength(0);
+      expect(h.workspace.getComponentPinNodes(droppedGate.id)?.in).not.toBe(liveNode);
+      expect(h.workspace.getComponentPinNodes(droppedGate.id)?.out).not.toBe(liveNode);
+      expect(h.workspace.getComponentPinNodes(droppedLed.id)?.in).not.toBe(liveNode);
+      expect(h.workspace.getComponentPinNodes(droppedIc.id)?.a).not.toBe(liveNode);
+      expect(h.workspace.getComponentPinNodes(droppedIc.id)?.y).not.toBe(liveNode);
+
+      // Persist via JSON bundle & IndexedDB save/load
+      await h.workspace.saveActiveProject();
+      const loaded = await h.storageService.loadProject(h.workspace.activeProject.id);
+      expect(loaded).not.toBeNull();
+      expect(
+        loaded?.schematic.components.find((c) => c.id === droppedGate.id)?.isolatedPins,
+      ).toEqual(['in', 'out']);
+
+      const bundleJson = exportProjectBundle(h.workspace.activeProject, (typeId) =>
+        h.workspace.customIcRegistry.get(typeId as CustomComponentTypeId),
+      );
+      const imported = importProjectBundle(bundleJson);
+      expect(
+        imported.schematic.components.find((c) => c.id === droppedIc.id)?.isolatedPins,
+      ).toEqual(['a', 'y']);
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it('T1-P10-R4-02: Ctrl+D on wired components clones zero wires and isolates overlapping pins while pure-wire Ctrl+D still clones wires', async () => {
+    const h = await createE2EWorkspaceHarness();
+    try {
+      const sw = h.workspace.placeComponent('io_switch', { x: 0, y: 0 });
+      const led = h.workspace.placeComponent('io_led', { x: 6, y: 0 });
+      const targetWireSw = h.workspace.placeComponent('io_switch', { x: 0, y: 2 });
+      const targetWireLed = h.workspace.placeComponent('io_led', { x: 10, y: 2 });
+      expect(sw && led && targetWireSw && targetWireLed).toBeTruthy();
+      if (!sw || !led || !targetWireSw || !targetWireLed) return;
+
+      h.workspace.commitWireRoute([pt(2, 1), pt(6, 1)]);
+      h.workspace.commitWireRoute([pt(2, 3), pt(10, 3)]);
+      const wireCountBefore = h.workspace.activeProject.schematic.wires.length;
+      const lowerNetNode = h.workspace.getComponentPinNodes(targetWireSw.id)?.out;
+      expect(lowerNetNode).toBeDefined();
+
+      // Duplicate sw + led (+2,+2 -> sw.out=(4,3), led.in=(8,3) directly overlapping lower wire!)
+      h.workspace.selectComponents([sw.id, led.id]);
+      const dupRes = h.dispatchKeydown({ key: 'd', ctrlKey: true, targetTagName: 'BODY' });
+      expect(dupRes.handled).toBe(true);
+      expect(h.workspace.activeProject.schematic.wires).toHaveLength(wireCountBefore);
+      expect(h.workspace.selectedWireIds).toEqual([]);
+      expect(h.workspace.hasCompileErrors).toBe(false);
+
+      const [dupSwId, dupLedId] = h.workspace.selectedComponentIds;
+      expect(dupSwId !== undefined && dupLedId !== undefined).toBe(true);
+      if (dupSwId === undefined || dupLedId === undefined) return;
+      const dupSw = h.workspace.activeProject.schematic.components.find((c) => c.id === dupSwId);
+      const dupLed = h.workspace.activeProject.schematic.components.find((c) => c.id === dupLedId);
+      expect(dupSw?.isolatedPins).toEqual(['out']);
+      expect(dupLed?.isolatedPins).toEqual(['in']);
+      expect(h.workspace.getComponentPinNodes(dupSwId)?.out).not.toBe(lowerNetNode);
+      expect(h.workspace.getComponentPinNodes(dupLedId)?.in).not.toBe(lowerNetNode);
+      expect(h.workspace.getComponentPinNodes(dupSwId)?.out).not.toBe(
+        h.workspace.getComponentPinNodes(dupLedId)?.in,
+      );
+
+      // Pure-wire duplicate still works when selectedComponentIds.length === 0
+      const standaloneWireId = h.workspace.activeProject.schematic.wires[0]?.id;
+      expect(standaloneWireId).toBeDefined();
+      if (!standaloneWireId) return;
+      h.workspace.selectWire(standaloneWireId);
+      const pureRes = h.dispatchKeydown({ key: 'd', ctrlKey: true, targetTagName: 'BODY' });
+      expect(pureRes.handled).toBe(true);
+      expect(h.workspace.activeProject.schematic.wires).toHaveLength(wireCountBefore + 1);
+      expect(h.workspace.selectedWireIds).toHaveLength(1);
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it('T1-P10-R4-03: dragging an isolated dropped component clears isolation, splits destination wire, auto-connects, and Ctrl+Z Undo restores isolation', async () => {
+    const h = await createE2EWorkspaceHarness();
+    try {
+      const sw = h.workspace.placeComponent('io_switch', { x: 0, y: 0 });
+      const led = h.workspace.placeComponent('io_led', { x: 10, y: 0 });
+      expect(sw && led).toBeTruthy();
+      if (!sw || !led) return;
+      h.workspace.commitWireRoute([pt(2, 1), pt(10, 1)]);
+      const netNode = h.workspace.getComponentPinNodes(sw.id)?.out;
+      expect(netNode).toBeDefined();
+
+      // Drop an LED overlapping the wire at (4,0) -> isolated
+      const droppedLed = h.workspace.placeComponent('io_led', { x: 4, y: 0 });
+      expect(droppedLed?.isolatedPins).toEqual(['in']);
+      if (!droppedLed) return;
+      expect(h.workspace.getComponentPinNodes(droppedLed.id)?.in).not.toBe(netNode);
+
+      // Verify rubber-band drag preview clears isolatedPins & splits destination wire
+      const preview = computeRubberBandPlan(
+        h.workspace.activeProject.schematic,
+        [droppedLed.id],
+        2,
+        0,
+        h.workspace.customIcRegistry,
+        () => asWireId('preview-w'),
+      );
+      expect(Object.hasOwn(preview.nextComponents[2] ?? {}, 'isolatedPins')).toBe(false);
+      expect(preview.nextWires).toHaveLength(2);
+
+      // Commit drag-move (2, 0) -> in=(6,1) on wire
+      h.workspace.moveComponentsWithRubberBand([droppedLed.id], 2, 0);
+      const movedLed = h.workspace.activeProject.schematic.components.find(
+        (c) => c.id === droppedLed.id,
+      );
+      expect(Object.hasOwn(movedLed ?? {}, 'isolatedPins')).toBe(false);
+      expect(h.workspace.getComponentPinNodes(droppedLed.id)?.in).toBe(netNode);
+      expect(h.workspace.activeProject.schematic.wires).toHaveLength(2);
+
+      // Undo restores isolatedPins and unsplit wire
+      expect(h.dispatchKeydown({ key: 'z', ctrlKey: true, targetTagName: 'BODY' }).handled).toBe(
+        true,
+      );
+      const undoneLed = h.workspace.activeProject.schematic.components.find(
+        (c) => c.id === droppedLed.id,
+      );
+      expect(undoneLed?.isolatedPins).toEqual(['in']);
+      expect(h.workspace.getComponentPinNodes(droppedLed.id)?.in).not.toBe(netNode);
+      expect(h.workspace.activeProject.schematic.wires).toHaveLength(1);
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it('T1-P10-R4-04: explicit commitWireRoute ending on an isolated pin clears only that pin isolation, connects, and Undo restores it', async () => {
+    const h = await createE2EWorkspaceHarness();
+    try {
+      const sw = h.workspace.placeComponent('io_switch', { x: 0, y: 0 }); // out=(2,1)
+      const led = h.workspace.placeComponent('io_led', { x: 10, y: 0 }); // in=(10,1)
+      expect(sw && led).toBeTruthy();
+      if (!sw || !led) return;
+      h.workspace.commitWireRoute([pt(2, 1), pt(10, 1)]);
+      const netNode = h.workspace.getComponentPinNodes(sw.id)?.out;
+      expect(netNode).toBeDefined();
+
+      // Drop gate_not at (4,0) [in=(4,1), out=(7,1)] directly on wire -> both pins isolated
+      const droppedNot = h.workspace.placeComponent('gate_not', { x: 4, y: 0 });
+      expect(droppedNot?.isolatedPins).toEqual(['in', 'out']);
+      if (!droppedNot) return;
+
+      // Place tapLed at (4,4) [in=(4,5)] and explicitly wire (4,5)->(4,1) ending at droppedNot.in
+      const tapLed = h.workspace.placeComponent('io_led', { x: 4, y: 4 });
+      expect(tapLed).not.toBeNull();
+      if (!tapLed) return;
+
+      h.workspace.commitWireRoute([pt(4, 5), pt(4, 1)]);
+      expect(h.workspace.hasCompileErrors).toBe(false);
+      const afterRoute = h.workspace.activeProject.schematic.components.find(
+        (c) => c.id === droppedNot.id,
+      );
+      expect(afterRoute?.isolatedPins).toEqual(['out']);
+      expect(h.workspace.getComponentPinNodes(droppedNot.id)?.in).toBe(netNode);
+      expect(h.workspace.getComponentPinNodes(droppedNot.id)?.out).not.toBe(netNode);
+
+      // Ctrl+Z Undo restores ['in', 'out'] isolation and removes split
+      expect(h.dispatchKeydown({ key: 'z', ctrlKey: true, targetTagName: 'BODY' }).handled).toBe(
+        true,
+      );
+      const undoneNot = h.workspace.activeProject.schematic.components.find(
+        (c) => c.id === droppedNot.id,
+      );
+      expect(undoneNot?.isolatedPins).toEqual(['in', 'out']);
+      expect(h.workspace.getComponentPinNodes(droppedNot.id)?.in).not.toBe(netNode);
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it('T1-P10-R3-01: pins all 9 eligible IO types via workspaceLogic with Undo/Redo, FlattenedNetlist stripping, and IndexedDB persistence', async () => {
+    const h = await createE2EWorkspaceHarness();
+    try {
+      const eligible = [
+        'io_button',
+        'io_switch',
+        'io_input_8',
+        'io_led',
+        'io_7seg',
+        'io_color_led',
+        'io_scope_8',
+        'io_ascii_display',
+        'io_dot_matrix_16',
+      ] as const;
+      const placedIds: ComponentId[] = [];
+      for (const [i, typeId] of eligible.entries()) {
+        const comp = h.workspace.placeComponent(typeId, { x: i * 20, y: 0 });
+        expect(comp).not.toBeNull();
+        if (!comp) return;
+        placedIds.push(comp.id);
+        h.workspace.updateComponentProps(comp.id, { params: { pinned: true } });
+        expect(
+          h.workspace.activeProject.schematic.components.find((c) => c.id === comp.id)?.params
+            .pinned,
+        ).toBe(true);
+      }
+
+      // FlattenedNetlist omits pinned (ARCH-003)
+      const compiled = compileSchematic(h.workspace.activeProject.schematic, {
+        netlistGeneration: 1,
+      });
+      expect(compiled.ok).toBe(true);
+      if (compiled.ok) {
+        for (const netComp of compiled.netlist.components) {
+          expect(Object.hasOwn(netComp.params, 'pinned')).toBe(false);
+        }
+      }
+
+      // Save to IndexedDB and reload into a fresh workspace
+      expect(await h.workspace.saveActiveProject()).toBe(true);
+      const savedId = h.workspace.activeProject.id;
+      const reloaded = await h.storageService.loadProject(savedId);
+      expect(reloaded).not.toBeNull();
+      for (const cid of placedIds) {
+        expect(reloaded?.schematic.components.find((c) => c.id === cid)?.params.pinned).toBe(true);
+      }
+
+      // Unpin first switch and Undo/Redo
+      const swId = placedIds[1];
+      if (swId !== undefined) {
+        h.workspace.updateComponentProps(swId, { params: { pinned: false } });
+        expect(
+          Object.hasOwn(
+            h.workspace.activeProject.schematic.components.find((c) => c.id === swId)?.params ?? {},
+            'pinned',
+          ),
+        ).toBe(false);
+        expect(h.dispatchKeydown({ key: 'z', ctrlKey: true, targetTagName: 'BODY' }).handled).toBe(
+          true,
+        );
+        expect(
+          h.workspace.activeProject.schematic.components.find((c) => c.id === swId)?.params.pinned,
+        ).toBe(true);
+      }
+    } finally {
+      h.dispose();
+    }
+  });
+
+  it('T1-P10-R3-02: corner-anchored SchematicScene.pinnedHudLayer + hitTestPinnedHudPoint stays 100% across zooms, keeps world components intact, and toggles with pinnedEnabled', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    try {
+      const sw: PlacedComponent = {
+        id: asComponentId(1),
+        typeId: 'io_switch',
+        x: asGridX(10),
+        y: asGridY(10),
+        rotation: 90,
+        label: 'SW_PIN',
+        params: { defaultState: 0, pinned: true },
+      };
+      const led: PlacedComponent = {
+        id: asComponentId(2),
+        typeId: 'io_led',
+        x: asGridX(20),
+        y: asGridY(10),
+        rotation: 0,
+        label: 'LED_PIN',
+        params: { color: 'blue', pinned: true },
+      };
+      const w = makeWire('w1', 11, 12, 20, 11);
+      const doc: SchematicDocument = { components: [sw, led], wires: [w] };
+      const viewport = { width: 1200, height: 800 };
+
+      scene.setCamera({ panX: 0, panY: 0, zoom: 0.25 }, viewport);
+      scene.syncState({
+        components: doc.components,
+        wires: doc.wires,
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+        pinnedEnabled: true,
+      });
+
+      expect(stage.children).toHaveLength(3);
+      expect(scene.pinnedHudLayer.visible).toBe(true);
+      expect(scene.pinnedHudLayer.children).toHaveLength(3); // trayGfx + 2 cards
+      expect(scene.componentLayer.children).toHaveLength(2);
+      expect(scene.componentLayer.children[0]?.children[0]?.rotation).toBeCloseTo(Math.PI / 2, 4);
+
+      // Click HUD switch rocker via hitTestCanvasPoint(..., { hud })
+      const hudCard = scene.pinnedHudLayer.children[1] as Container;
+      const rockerWorldX = (hudCard.x + 8) / 0.25;
+      const rockerWorldY = hudCard.y / 0.25;
+      const hit = hitTestCanvasPoint(rockerWorldX, rockerWorldY, doc, 0.25, undefined, {
+        hud: { camera: { panX: 0, panY: 0, zoom: 0.25 }, viewport, pinnedEnabled: true },
+      });
+      expect(hit).toMatchObject({ kind: 'inner-actuator', component: sw, actuatorId: 'switch' });
+
+      // Pan far off-screen -> HUD stays pinned in corner at 100% scale and remains visible
+      scene.setCamera({ panX: -5000, panY: -5000, zoom: 0.25 }, viewport);
+      expect(scene.pinnedHudLayer.visible).toBe(true);
+      expect(scene.pinnedHudLayer.children[1]?.visible).toBe(true);
+
+      // Zoom to 100% -> HUD stays active; toggling pinnedEnabled: false hides HUD cleanly
+      scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, viewport);
+      expect(scene.pinnedHudLayer.visible).toBe(true);
+
+      scene.syncState({
+        components: doc.components,
+        wires: doc.wires,
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+        pinnedEnabled: false,
+      });
+      expect(scene.pinnedHudLayer.visible).toBe(false);
+    } finally {
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
   });
 });

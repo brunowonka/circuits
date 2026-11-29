@@ -115,10 +115,10 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
   // F1: Sample Manifest Parsing, URL Security & Catalog Service (5 tests)
   // =========================================================================
   describe('F1: Sample Manifest Parsing, URL Security & Catalog Service', () => {
-    it('T1-P7-F1-01: real manifest.json parses cleanly and lists all 6 curated samples', () => {
+    it('T1-P7-F1-01: real manifest.json parses cleanly and lists all 7 curated samples', () => {
       const manifest = parseSampleManifest(SAMPLE_MANIFEST_RAW);
       expect(manifest.schemaVersion).toBe(SAMPLE_MANIFEST_SCHEMA_VERSION);
-      expect(manifest.samples).toHaveLength(6);
+      expect(manifest.samples).toHaveLength(7);
       expect(manifest.samples.map((s) => s.id)).toEqual([...SAMPLE_SLUGS]);
 
       for (const sample of manifest.samples) {
@@ -155,7 +155,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       });
 
       const manifest = await service.fetchManifest();
-      expect(manifest.samples).toHaveLength(6);
+      expect(manifest.samples).toHaveLength(7);
       expect(requestedUrls).toEqual(['/app/samples/manifest.json']);
 
       const firstEntry = manifest.samples[0];
@@ -172,7 +172,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       expect(project.schematic.components.length).toBeGreaterThan(0);
     });
 
-    it('T1-P7-F1-04: all 6 static sample bundles satisfy ProjectBundleV1 and compileSchematic invariants', () => {
+    it('T1-P7-F1-04: all 7 static sample bundles satisfy ProjectBundleV1 and compileSchematic invariants', () => {
       for (const slug of SAMPLE_SLUGS) {
         const raw = SAMPLE_BUNDLE_RAW_BY_SLUG[slug];
         const imported = importProjectBundle(raw, { preserveId: false });
@@ -252,7 +252,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       await vi.waitFor(() => {
         expect(h.workspace.samplesManifestStatus).toBe('ready');
       });
-      expect(h.workspace.samplesList).toHaveLength(6);
+      expect(h.workspace.samplesList).toHaveLength(7);
       expect(h.workspace.samplesList.map((s) => s.id)).toEqual([...SAMPLE_SLUGS]);
       expect(h.workspace.samplesError).toBeNull();
     });
@@ -317,7 +317,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
 
     it('T1-P7-F2-04: resolvePendingUnsavedAction handles save, discard, and cancel cleanly', async () => {
       // Save & Continue
-      const hSave = await makeHarness({ defaultBackend: 'indexeddb' });
+      const hSave = await makeHarness();
       const gate = hSave.workspace.placeComponent('gate_and', pt(4, 4), { label: 'UserGate' });
       expect(gate).not.toBeNull();
       hSave.workspace.renameProject('User Dirty Circuit');
@@ -337,7 +337,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       expect(savedAfterSave.map((p) => p.title)).toEqual(['User Dirty Circuit']);
 
       // Discard Edits
-      const hDiscard = await makeHarness({ defaultBackend: 'indexeddb' });
+      const hDiscard = await makeHarness();
       hDiscard.workspace.placeComponent('gate_or', pt(2, 2));
       hDiscard.workspace.renameProject('Discarded Draft');
       await hDiscard.workspace.openProjectManagerModal();
@@ -353,7 +353,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       expect(await hDiscard.storageService.listProjects()).toEqual([]);
 
       // Cancel
-      const hCancel = await makeHarness({ defaultBackend: 'indexeddb' });
+      const hCancel = await makeHarness();
       hCancel.workspace.placeComponent('gate_xor', pt(3, 3));
       const dirtyId = hCancel.workspace.activeProject.id;
       await hCancel.workspace.openProjectManagerModal();
@@ -401,7 +401,7 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       await h.workspace.retryLoadSamplesManifest();
       expect(h.workspace.samplesManifestStatus).toBe('ready');
       expect(h.workspace.samplesError).toBeNull();
-      expect(h.workspace.samplesList).toHaveLength(6);
+      expect(h.workspace.samplesList).toHaveLength(7);
 
       const adder = h.workspace.samplesList[0];
       expect(adder).toBeDefined();
@@ -509,8 +509,8 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       expect(await h.storageService.listProjects()).toEqual([]);
     });
 
-    it('T1-P7-F3-04: explicit saveActiveProject persists loaded sample to IndexedDB or localStorage with clean title', async () => {
-      const hIdb = await makeHarness({ defaultBackend: 'indexeddb' });
+    it('T1-P7-F3-04: explicit saveActiveProject persists loaded sample to IndexedDB with clean title', async () => {
+      const hIdb = await makeHarness();
       await loadSampleViaPicker(hIdb, '8-bit-adder-with-gates');
       expect(await hIdb.workspace.saveActiveProject()).toBe(true);
       expect(hIdb.workspace.lastSavedAt).not.toBeNull();
@@ -518,18 +518,22 @@ describe('Phase 7 Tier 1: Sample Project Picker & Curated Samples Feature Covera
       const idbList = await hIdb.storageService.listProjects();
       expect(idbList).toHaveLength(1);
       expect(idbList[0]?.title).toBe('8-Bit Adder with Gates');
-      expect(idbList[0]?.backend).toBe('indexeddb');
+      expect(
+        [...hIdb.storage.snapshot().keys()].filter((k) => k !== UI_PREFERENCES_STORAGE_KEY),
+      ).toEqual([]);
 
       hIdb.workspace.placeComponent('anno_label', pt(10, 10), { label: 'Student Note' });
       expect(hIdb.workspace.isDirty).toBe(true);
 
-      const hLs = await makeHarness({ defaultBackend: 'localstorage' });
-      await loadSampleViaPicker(hLs, '7-segment-encoder');
-      expect(await hLs.workspace.saveActiveProject()).toBe(true);
-      const lsList = await hLs.storageService.listProjects();
-      expect(lsList).toHaveLength(1);
-      expect(lsList[0]?.title).toBe('7-Segment Encoder');
-      expect(lsList[0]?.backend).toBe('localstorage');
+      const hSecond = await makeHarness();
+      await loadSampleViaPicker(hSecond, '7-segment-encoder');
+      expect(await hSecond.workspace.saveActiveProject()).toBe(true);
+      const secondList = await hSecond.storageService.listProjects();
+      expect(secondList).toHaveLength(1);
+      expect(secondList[0]?.title).toBe('7-Segment Encoder');
+      expect(
+        [...hSecond.storage.snapshot().keys()].filter((k) => k !== UI_PREFERENCES_STORAGE_KEY),
+      ).toEqual([]);
     });
 
     it('T1-P7-F3-05: successful sample load invokes fitToView after notify syncs schematic to PixiSchematicRenderer', async () => {

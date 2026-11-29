@@ -67,23 +67,60 @@ describe('SchematicScene.ts', () => {
       showMinorDots: false,
       minorDotAlpha: 0,
       showMajorLines: false,
+      majorGridStepUnits: 5,
+      majorLineAlpha: 0,
     });
     expect(computeGridLod(0.75, true)).toMatchObject({
       showGrid: true,
       showMinorDots: true,
       minorDotAlpha: 0.75,
+      showMajorLines: true,
+      majorGridStepUnits: 5,
+      majorLineAlpha: RENDERER_ALPHAS.gridMajorLine,
       showMicroLabels: true,
       showPinDots: true,
       showUnselectedPrimaryLabels: true,
     });
     expect(computeGridLod(0.4, true)).toMatchObject({
       showMinorDots: false,
+      majorGridStepUnits: 5,
+      majorLineAlpha: RENDERER_ALPHAS.gridMajorLine,
       showMicroLabels: false,
       showPinDots: false,
       showUnselectedPrimaryLabels: true,
     });
     expect(computeGridLod(0.3, true)).toMatchObject({
+      majorGridStepUnits: 5,
+      majorLineAlpha: RENDERER_ALPHAS.gridMajorLine,
       showUnselectedPrimaryLabels: false,
+    });
+    expect(computeGridLod(0.25, true)).toMatchObject({
+      majorGridStepUnits: 5,
+      majorLineAlpha: 0.85,
+    });
+    expect(computeGridLod(0.249, true)).toMatchObject({
+      majorGridStepUnits: 5,
+      majorLineAlpha: 0.55,
+    });
+    expect(computeGridLod(0.2, true)).toMatchObject({
+      majorGridStepUnits: 5,
+      majorLineAlpha: 0.55,
+    });
+    expect(computeGridLod(0.199, true)).toMatchObject({
+      majorGridStepUnits: 25,
+      majorLineAlpha: 0.55,
+    });
+    expect(computeGridLod(0.04, true)).toMatchObject({
+      majorGridStepUnits: 25,
+      majorLineAlpha: 0.55,
+    });
+    expect(computeGridLod(0.039, true)).toMatchObject({
+      majorGridStepUnits: 125,
+      majorLineAlpha: 0.4,
+    });
+    expect(computeGridLod(0.01, true)).toMatchObject({
+      majorGridStepUnits: 125,
+      majorLineAlpha: 0.4,
     });
 
     const states = new Uint8Array([0, 1, 0]);
@@ -109,8 +146,9 @@ describe('SchematicScene.ts', () => {
     const assets = createRendererAssets();
     const scene = new SchematicScene(stage, assets);
 
-    expect(stage.children).toHaveLength(2); // gridLayer + worldContainer
+    expect(stage.children).toHaveLength(3); // gridLayer + worldContainer + pinnedHudLayer
     expect(scene.worldContainer.children).toHaveLength(6); // annotationBack, wire, junction, component, label, overlay
+    expect(scene.overlayLayer.children).toHaveLength(4); // contention, selectionOverlay, selectionHandles, interactiveOverlay
 
     const customDef: SubcircuitDefinition = {
       id: asSubcircuitId('ic-1'),
@@ -1718,5 +1756,274 @@ describe('SchematicScene.ts', () => {
     expect(assets.unitWireContext.destroyed).toBe(false);
     destroyRendererAssets(assets);
     expect(assets.unitWireContext.destroyed).toBe(true);
+  });
+
+  it('bounds updateGridLayer major grid line count to O(viewport_px / 24) down to 1% zoom across large/negative pans and guards invalid cameras', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    const moveToSpy = vi.spyOn(Graphics.prototype, 'moveTo');
+
+    try {
+      // 1920x1080 at zoom=0.01 (125u = 3000px major step -> ~30px screen spacing -> ~106 lines)
+      moveToSpy.mockClear();
+      scene.setCamera({ panX: 0, panY: 0, zoom: 0.01 }, { width: 1920, height: 1080 });
+      const linesAtZeroPan = moveToSpy.mock.calls.length;
+      expect(linesAtZeroPan).toBeGreaterThan(20);
+      expect(linesAtZeroPan).toBeLessThanOrEqual(120);
+
+      // Large negative pan stays O(1)-bounded without drift
+      moveToSpy.mockClear();
+      scene.setCamera(
+        { panX: -500_000, panY: -500_000, zoom: 0.01 },
+        { width: 1920, height: 1080 },
+      );
+      const linesAtLargeNegPan = moveToSpy.mock.calls.length;
+      expect(linesAtLargeNegPan).toBeGreaterThan(20);
+      expect(linesAtLargeNegPan).toBeLessThanOrEqual(120);
+
+      // Mid-zoom tier (25u = 600px) at zoom=0.04 (24px screen spacing -> ~130 lines on 1920x1080)
+      moveToSpy.mockClear();
+      scene.setCamera({ panX: 120, panY: -240, zoom: 0.04 }, { width: 1920, height: 1080 });
+      const linesAtMidTier = moveToSpy.mock.calls.length;
+      expect(linesAtMidTier).toBeGreaterThan(30);
+      expect(linesAtMidTier).toBeLessThanOrEqual(140);
+
+      // Non-finite or non-positive camera zoom/pan does not throw, hang, or draw lines
+      moveToSpy.mockClear();
+      scene.setCamera({ panX: 0, panY: 0, zoom: 0 }, { width: 1920, height: 1080 });
+      expect(moveToSpy).not.toHaveBeenCalled();
+
+      scene.setCamera({ panX: Number.NaN, panY: 0, zoom: 0.01 }, { width: 1920, height: 1080 });
+      expect(moveToSpy).not.toHaveBeenCalled();
+    } finally {
+      moveToSpy.mockRestore();
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+  });
+
+  it('renders all 9 pinnable IO types upright in stage.pinnedHudLayer across all zooms, shares dotMatrix Texture, bypasses culling off-screen with zero-alloc updateLiveSignals, and toggles via pinnedEnabled', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+
+    const btn = makeComp(1, 'io_button', 0, 0, { params: { pinned: true } });
+    const sw = makeComp(2, 'io_switch', 6, 0, { rotation: 90, params: { pinned: true } });
+    const in8 = makeComp(3, 'io_input_8', 12, 0, {
+      rotation: 90,
+      label: 'IN8',
+      params: { value: 0x2a, radix: 'hex', pinned: true },
+    });
+    const led = makeComp(4, 'io_led', 24, 0, {
+      label: 'L1',
+      params: { color: 'green', pinned: true },
+    });
+    const seg7 = makeComp(5, 'io_7seg', 30, 0, { params: { color: 'red', pinned: true } });
+    const colorLed = makeComp(6, 'io_color_led', 38, 0, { params: { pinned: true } });
+    const scope8 = makeComp(7, 'io_scope_8', 44, 0, {
+      params: { radix: 'dec', signed: false, pinned: true },
+    });
+    const ascii = makeComp(8, 'io_ascii_display', 52, 0, {
+      rotation: 180,
+      params: { pinned: true },
+    });
+    const matrix = makeComp(9, 'io_dot_matrix_16', 70, 0, {
+      params: { color: 'blue', pinned: true },
+    });
+    const clock = makeComp(10, 'io_clock', 90, 0, {
+      params: { halfPeriodTicks: 10, pinned: true },
+    });
+
+    const components = [btn, sw, in8, led, seg7, colorLed, scope8, ascii, matrix, clock];
+
+    try {
+      expect(stage.children).toHaveLength(3);
+      expect(stage.children[2]).toBe(scene.pinnedHudLayer);
+      expect(scene.worldContainer.children).toHaveLength(6);
+      expect(scene.overlayLayer.children).toHaveLength(4);
+
+      scene.setCamera({ panX: 0, panY: 0, zoom: 0.25 }, { width: 3000, height: 1000 });
+      scene.syncState({
+        components,
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [sw.id],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map([
+          [led.id, { in: asNodeId(1) }],
+          [in8.id, { out0: asNodeId(2) }],
+        ]),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+        pinnedEnabled: true,
+      });
+
+      // All 10 world components remain intact in componentLayer/labelLayer (PiP model, never reparented!)
+      expect(scene.componentLayer.children).toHaveLength(10);
+      expect(scene.labelLayer.children).toHaveLength(10);
+      expect((scene.componentLayer.children[1] as Container).children[0]?.rotation).toBeCloseTo(
+        Math.PI / 2,
+        4,
+      );
+      expect((scene.componentLayer.children[7] as Container).children[0]?.rotation).toBeCloseTo(
+        Math.PI,
+        4,
+      );
+
+      // pinnedHudLayer holds trayGfx (index 0) + 9 eligible PiP cards (io_clock excluded)
+      expect(scene.pinnedHudLayer.visible).toBe(true);
+      expect(scene.pinnedHudLayer.children).toHaveLength(10);
+
+      for (let i = 1; i < scene.pinnedHudLayer.children.length; i++) {
+        const wrapper = scene.pinnedHudLayer.children[i] as Container;
+        expect(wrapper.visible).toBe(true);
+        expect(wrapper.scale.x).toBeCloseTo(1, 4);
+      }
+
+      // Selected switch card (index 2 = tray + btn + sw) shows selectedBorderGfx (child 3)
+      const swHudWrapper = scene.pinnedHudLayer.children[2] as Container;
+      expect(swHudWrapper.children[3]?.visible).toBe(true);
+
+      // Rotated io_ascii_display (180°) HUD card is upright with text at (199, 75)
+      const asciiHudWrapper = scene.pinnedHudLayer.children[8] as Container;
+      const asciiDisplayContainer = asciiHudWrapper.children[4] as Container;
+      const hudAsciiText = asciiDisplayContainer.children.find(
+        (ch): ch is Text => ch instanceof Text && ch.text === ' '.repeat(25),
+      ) as Text;
+      expect(hudAsciiText.position.x).toBe(199);
+      expect(hudAsciiText.position.y).toBe(75);
+      expect(hudAsciiText.rotation).toBe(0);
+
+      // io_dot_matrix_16 shares exact same Texture + BufferImageSource between world Sprite and HUD Sprite
+      const worldMatrixBody = scene.componentLayer.children[8]?.children[0] as Container;
+      const worldMatrixSprite = worldMatrixBody.children.find(
+        (ch) => ch instanceof Sprite,
+      ) as Sprite;
+      const matrixHudWrapper = scene.pinnedHudLayer.children[9] as Container;
+      const hudMatrixDisplay = matrixHudWrapper.children[4] as Container;
+      const hudMatrixSprite = hudMatrixDisplay.children.find(
+        (ch) => ch instanceof Sprite,
+      ) as Sprite;
+      expect(worldMatrixSprite).toBeDefined();
+      expect(hudMatrixSprite).toBeDefined();
+      expect(hudMatrixSprite.texture).toBe(worldMatrixSprite.texture);
+      expect(hudMatrixSprite.texture.source).toBeInstanceOf(BufferImageSource);
+
+      // Hover updates HUD card hoverFillGfx & borderGfx alpha
+      scene.syncInteraction({
+        mode: 'idle',
+        cursor: 'pointer',
+        hover: { kind: 'component', componentId: led.id, isHud: true },
+        marqueeRect: null,
+        dragPreview: null,
+        wiringPreview: null,
+        ghostPreview: null,
+      });
+      const ledHudWrapper = scene.pinnedHudLayer.children[4] as Container;
+      expect(ledHudWrapper.children[1]?.visible).toBe(true); // hoverFillGfx
+      expect(ledHudWrapper.children[2]?.alpha).toBeCloseTo(RENDERER_ALPHAS.pinnedBorderHover, 4);
+
+      // Stays active at 100% zoom as well
+      scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 3000, height: 1000 });
+      expect(scene.pinnedHudLayer.visible).toBe(true);
+      expect(ledHudWrapper.visible).toBe(true);
+
+      // Pan far off-screen so worldVisible === false, while hudVisible === true -> culling bypassed!
+      scene.setCamera({ panX: -50000, panY: -50000, zoom: 1.0 }, { width: 1280, height: 800 });
+      const clearSpy = vi.spyOn(Graphics.prototype, 'clear');
+      const addChildSpy = vi.spyOn(Container.prototype, 'addChild');
+      try {
+        const states = new Uint8Array([0, 1, 0]);
+        const dotPixels = new Uint8Array(256);
+        dotPixels[0] = 1;
+        const asciiBytes = new Uint8Array(25).fill(0x20);
+        asciiBytes[0] = 0x48; // 'H'
+        asciiBytes[1] = 0x49; // 'I'
+        scene.updateLiveSignals(
+          states,
+          3,
+          new Set(),
+          () => undefined,
+          undefined,
+          (id, out) => {
+            if (id === matrix.id) {
+              out?.set(dotPixels);
+              return { dirtyGeneration: 1, data: out ?? dotPixels };
+            }
+            if (id === ascii.id) {
+              out?.set(asciiBytes);
+              return { dirtyGeneration: 1, data: out ?? asciiBytes };
+            }
+            return null;
+          },
+        );
+        expect(clearSpy).not.toHaveBeenCalled();
+        expect(addChildSpy).not.toHaveBeenCalled();
+
+        // HUD LED updated even though world LED is off-screen
+        const ledHudDisplay = ledHudWrapper.children[4] as Container;
+        expect(ledHudDisplay.children[1]?.tint).toBe(RENDERER_LED_COLORS.green.lit);
+        // World LED remained culled
+        const worldLedBody = scene.componentLayer.children[3]?.children[0] as Container;
+        expect(worldLedBody.children[1]?.tint).toBe(RENDERER_LED_COLORS.green.unlit);
+        // HUD ASCII updated off-screen
+        expect(hudAsciiText.text.startsWith('HI')).toBe(true);
+        // Shared dotMatrix BufferImageSource updated off-screen
+        const rgba = (hudMatrixSprite.texture.source as BufferImageSource).resource as Uint8Array;
+        expect(rgba[0]).toBe(255);
+        expect(rgba[3]).toBe(255);
+      } finally {
+        clearSpy.mockRestore();
+        addChildSpy.mockRestore();
+      }
+
+      // Global pinnedEnabled: false hides pinnedHudLayer without destroying or rebuilding world entries
+      const prevWorldMatrixComp = scene.componentLayer.children[8];
+      scene.syncState({
+        components,
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [sw.id],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map([
+          [led.id, { in: asNodeId(1) }],
+          [in8.id, { out0: asNodeId(2) }],
+        ]),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+        pinnedEnabled: false,
+      });
+      expect(scene.pinnedHudLayer.visible).toBe(false);
+      expect(scene.componentLayer.children[8]).toBe(prevWorldMatrixComp);
+
+      // Re-enabling pinnedEnabled restores HUD cleanly
+      scene.syncState({
+        components,
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [sw.id],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map([
+          [led.id, { in: asNodeId(1) }],
+          [in8.id, { out0: asNodeId(2) }],
+        ]),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+        pinnedEnabled: true,
+      });
+      expect(scene.pinnedHudLayer.visible).toBe(true);
+      expect(scene.pinnedHudLayer.children).toHaveLength(10);
+      expect(scene.componentLayer.children[8]).toBe(prevWorldMatrixComp);
+    } finally {
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
   });
 });

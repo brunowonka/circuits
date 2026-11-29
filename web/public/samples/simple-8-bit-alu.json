@@ -1,0 +1,760 @@
+{
+  "format": "circuits-project-bundle",
+  "schemaVersion": 1,
+  "exportedAt": "2026-11-28T00:00:00.000Z",
+  "project": {
+    "schemaVersion": 1,
+    "id": "simple-8-bit-alu",
+    "title": "Simple 8-Bit ALU",
+    "schematic": {
+      "components": [
+        {
+          "id": 1,
+          "typeId": "anno_box",
+          "x": 1,
+          "y": 0,
+          "rotation": 0,
+          "label": "Inputs (A, B, Opcode)",
+          "params": {
+            "width": 10,
+            "height": 37,
+            "lineStyle": "dashed"
+          }
+        },
+        {
+          "id": 2,
+          "typeId": "anno_box",
+          "x": 16,
+          "y": 1,
+          "rotation": 0,
+          "label": "8-Bit Combinational ALU",
+          "params": {
+            "width": 10,
+            "height": 27,
+            "lineStyle": "dashed"
+          }
+        },
+        {
+          "id": 3,
+          "typeId": "anno_box",
+          "x": 30,
+          "y": 5,
+          "rotation": 0,
+          "label": "Output & Status Flags",
+          "params": {
+            "width": 10,
+            "height": 30,
+            "lineStyle": "dashed"
+          }
+        },
+        {
+          "id": 4,
+          "typeId": "anno_box",
+          "x": 42,
+          "y": 5,
+          "rotation": 0,
+          "label": "Opcode Reference (op[2:0])",
+          "params": {
+            "width": 18,
+            "height": 19,
+            "lineStyle": "solid"
+          }
+        },
+        {
+          "id": 5,
+          "typeId": "io_input_8",
+          "x": 4,
+          "y": 2,
+          "rotation": 0,
+          "label": "Operand A",
+          "params": {
+            "value": 5,
+            "radix": "dec"
+          }
+        },
+        {
+          "id": 6,
+          "typeId": "io_input_8",
+          "x": 4,
+          "y": 13,
+          "rotation": 0,
+          "label": "Operand B",
+          "params": {
+            "value": 3,
+            "radix": "dec"
+          }
+        },
+        {
+          "id": 7,
+          "typeId": "io_input_8",
+          "x": 4,
+          "y": 24,
+          "rotation": 0,
+          "label": "Opcode [2:0]",
+          "params": {
+            "value": 0,
+            "radix": "bin"
+          }
+        },
+        {
+          "id": 8,
+          "typeId": "arith_alu_8",
+          "x": 18,
+          "y": 4,
+          "rotation": 0,
+          "label": "ALU",
+          "params": {}
+        },
+        {
+          "id": 9,
+          "typeId": "io_scope_8",
+          "x": 32,
+          "y": 8,
+          "rotation": 0,
+          "label": "Result",
+          "params": {
+            "radix": "dec",
+            "signed": false
+          }
+        },
+        {
+          "id": 10,
+          "typeId": "io_led",
+          "x": 32,
+          "y": 19,
+          "rotation": 0,
+          "label": "ZERO",
+          "params": {
+            "color": "green"
+          }
+        },
+        {
+          "id": 11,
+          "typeId": "io_led",
+          "x": 32,
+          "y": 23,
+          "rotation": 0,
+          "label": "CARRY",
+          "params": {
+            "color": "yellow"
+          }
+        },
+        {
+          "id": 12,
+          "typeId": "io_led",
+          "x": 32,
+          "y": 27,
+          "rotation": 0,
+          "label": "NEG",
+          "params": {
+            "color": "blue"
+          }
+        },
+        {
+          "id": 13,
+          "typeId": "io_led",
+          "x": 32,
+          "y": 31,
+          "rotation": 0,
+          "label": "OVF",
+          "params": {
+            "color": "red"
+          }
+        },
+        {
+          "id": 14,
+          "typeId": "anno_label",
+          "x": 2,
+          "y": 34,
+          "rotation": 0,
+          "label": "op[2:0] only; bits [7:3] unused",
+          "params": {
+            "fontSize": "sm"
+          }
+        },
+        {
+          "id": 15,
+          "typeId": "anno_label",
+          "x": 43,
+          "y": 7,
+          "rotation": 0,
+          "label": "000 ADD : A + B",
+          "params": {
+            "fontSize": "sm"
+          }
+        },
+        {
+          "id": 16,
+          "typeId": "anno_label",
+          "x": 43,
+          "y": 9,
+          "rotation": 0,
+          "label": "001 SUB : A - B",
+          "params": {
+            "fontSize": "sm"
+          }
+        },
+        {
+          "id": 17,
+          "typeId": "anno_label",
+          "x": 43,
+          "y": 11,
+          "rotation": 0,
+          "label": "010 ROL : Rotate A Left",
+          "params": {
+            "fontSize": "sm"
+          }
+        },
+        {
+          "id": 18,
+          "typeId": "anno_label",
+          "x": 43,
+          "y": 13,
+          "rotation": 0,
+          "label": "011 ROR : Rotate A Right",
+          "params": {
+            "fontSize": "sm"
+          }
+        },
+        {
+          "id": 19,
+          "typeId": "anno_label",
+          "x": 43,
+          "y": 15,
+          "rotation": 0,
+          "label": "100 AND : A & B",
+          "params": {
+            "fontSize": "sm"
+          }
+        },
+        {
+          "id": 20,
+          "typeId": "anno_label",
+          "x": 43,
+          "y": 17,
+          "rotation": 0,
+          "label": "101 OR  : A | B",
+          "params": {
+            "fontSize": "sm"
+          }
+        },
+        {
+          "id": 21,
+          "typeId": "anno_label",
+          "x": 43,
+          "y": 19,
+          "rotation": 0,
+          "label": "110 XOR : A ^ B",
+          "params": {
+            "fontSize": "sm"
+          }
+        },
+        {
+          "id": 22,
+          "typeId": "anno_label",
+          "x": 43,
+          "y": 21,
+          "rotation": 0,
+          "label": "111 NEG : -A (2's comp)",
+          "params": {
+            "fontSize": "sm"
+          }
+        }
+      ],
+      "wires": [
+        {
+          "id": "w1",
+          "x1": 9,
+          "y1": 3,
+          "x2": 17,
+          "y2": 3,
+          "bitWidth": 1
+        },
+        {
+          "id": "w2",
+          "x1": 17,
+          "y1": 3,
+          "x2": 17,
+          "y2": 5,
+          "bitWidth": 1
+        },
+        {
+          "id": "w3",
+          "x1": 17,
+          "y1": 5,
+          "x2": 18,
+          "y2": 5,
+          "bitWidth": 1
+        },
+        {
+          "id": "w4",
+          "x1": 9,
+          "y1": 4,
+          "x2": 16,
+          "y2": 4,
+          "bitWidth": 1
+        },
+        {
+          "id": "w5",
+          "x1": 16,
+          "y1": 4,
+          "x2": 16,
+          "y2": 6,
+          "bitWidth": 1
+        },
+        {
+          "id": "w6",
+          "x1": 16,
+          "y1": 6,
+          "x2": 18,
+          "y2": 6,
+          "bitWidth": 1
+        },
+        {
+          "id": "w7",
+          "x1": 9,
+          "y1": 5,
+          "x2": 15,
+          "y2": 5,
+          "bitWidth": 1
+        },
+        {
+          "id": "w8",
+          "x1": 15,
+          "y1": 5,
+          "x2": 15,
+          "y2": 7,
+          "bitWidth": 1
+        },
+        {
+          "id": "w9",
+          "x1": 15,
+          "y1": 7,
+          "x2": 18,
+          "y2": 7,
+          "bitWidth": 1
+        },
+        {
+          "id": "w10",
+          "x1": 9,
+          "y1": 6,
+          "x2": 14,
+          "y2": 6,
+          "bitWidth": 1
+        },
+        {
+          "id": "w11",
+          "x1": 14,
+          "y1": 6,
+          "x2": 14,
+          "y2": 8,
+          "bitWidth": 1
+        },
+        {
+          "id": "w12",
+          "x1": 14,
+          "y1": 8,
+          "x2": 18,
+          "y2": 8,
+          "bitWidth": 1
+        },
+        {
+          "id": "w13",
+          "x1": 9,
+          "y1": 7,
+          "x2": 13,
+          "y2": 7,
+          "bitWidth": 1
+        },
+        {
+          "id": "w14",
+          "x1": 13,
+          "y1": 7,
+          "x2": 13,
+          "y2": 9,
+          "bitWidth": 1
+        },
+        {
+          "id": "w15",
+          "x1": 13,
+          "y1": 9,
+          "x2": 18,
+          "y2": 9,
+          "bitWidth": 1
+        },
+        {
+          "id": "w16",
+          "x1": 9,
+          "y1": 8,
+          "x2": 12,
+          "y2": 8,
+          "bitWidth": 1
+        },
+        {
+          "id": "w17",
+          "x1": 12,
+          "y1": 8,
+          "x2": 12,
+          "y2": 10,
+          "bitWidth": 1
+        },
+        {
+          "id": "w18",
+          "x1": 12,
+          "y1": 10,
+          "x2": 18,
+          "y2": 10,
+          "bitWidth": 1
+        },
+        {
+          "id": "w19",
+          "x1": 9,
+          "y1": 9,
+          "x2": 11,
+          "y2": 9,
+          "bitWidth": 1
+        },
+        {
+          "id": "w20",
+          "x1": 11,
+          "y1": 9,
+          "x2": 11,
+          "y2": 11,
+          "bitWidth": 1
+        },
+        {
+          "id": "w21",
+          "x1": 11,
+          "y1": 11,
+          "x2": 18,
+          "y2": 11,
+          "bitWidth": 1
+        },
+        {
+          "id": "w22",
+          "x1": 9,
+          "y1": 10,
+          "x2": 10,
+          "y2": 10,
+          "bitWidth": 1
+        },
+        {
+          "id": "w23",
+          "x1": 10,
+          "y1": 10,
+          "x2": 10,
+          "y2": 12,
+          "bitWidth": 1
+        },
+        {
+          "id": "w24",
+          "x1": 10,
+          "y1": 12,
+          "x2": 18,
+          "y2": 12,
+          "bitWidth": 1
+        },
+        {
+          "id": "w25",
+          "x1": 9,
+          "y1": 14,
+          "x2": 18,
+          "y2": 14,
+          "bitWidth": 1
+        },
+        {
+          "id": "w26",
+          "x1": 9,
+          "y1": 15,
+          "x2": 18,
+          "y2": 15,
+          "bitWidth": 1
+        },
+        {
+          "id": "w27",
+          "x1": 9,
+          "y1": 16,
+          "x2": 18,
+          "y2": 16,
+          "bitWidth": 1
+        },
+        {
+          "id": "w28",
+          "x1": 9,
+          "y1": 17,
+          "x2": 18,
+          "y2": 17,
+          "bitWidth": 1
+        },
+        {
+          "id": "w29",
+          "x1": 9,
+          "y1": 18,
+          "x2": 18,
+          "y2": 18,
+          "bitWidth": 1
+        },
+        {
+          "id": "w30",
+          "x1": 9,
+          "y1": 19,
+          "x2": 18,
+          "y2": 19,
+          "bitWidth": 1
+        },
+        {
+          "id": "w31",
+          "x1": 9,
+          "y1": 20,
+          "x2": 18,
+          "y2": 20,
+          "bitWidth": 1
+        },
+        {
+          "id": "w32",
+          "x1": 9,
+          "y1": 21,
+          "x2": 18,
+          "y2": 21,
+          "bitWidth": 1
+        },
+        {
+          "id": "w33",
+          "x1": 9,
+          "y1": 25,
+          "x2": 11,
+          "y2": 25,
+          "bitWidth": 1
+        },
+        {
+          "id": "w34",
+          "x1": 11,
+          "y1": 25,
+          "x2": 11,
+          "y2": 23,
+          "bitWidth": 1
+        },
+        {
+          "id": "w35",
+          "x1": 11,
+          "y1": 23,
+          "x2": 18,
+          "y2": 23,
+          "bitWidth": 1
+        },
+        {
+          "id": "w36",
+          "x1": 9,
+          "y1": 26,
+          "x2": 13,
+          "y2": 26,
+          "bitWidth": 1
+        },
+        {
+          "id": "w37",
+          "x1": 13,
+          "y1": 26,
+          "x2": 13,
+          "y2": 24,
+          "bitWidth": 1
+        },
+        {
+          "id": "w38",
+          "x1": 13,
+          "y1": 24,
+          "x2": 18,
+          "y2": 24,
+          "bitWidth": 1
+        },
+        {
+          "id": "w39",
+          "x1": 9,
+          "y1": 27,
+          "x2": 15,
+          "y2": 27,
+          "bitWidth": 1
+        },
+        {
+          "id": "w40",
+          "x1": 15,
+          "y1": 27,
+          "x2": 15,
+          "y2": 25,
+          "bitWidth": 1
+        },
+        {
+          "id": "w41",
+          "x1": 15,
+          "y1": 25,
+          "x2": 18,
+          "y2": 25,
+          "bitWidth": 1
+        },
+        {
+          "id": "w42",
+          "x1": 24,
+          "y1": 9,
+          "x2": 32,
+          "y2": 9,
+          "bitWidth": 1
+        },
+        {
+          "id": "w43",
+          "x1": 24,
+          "y1": 10,
+          "x2": 32,
+          "y2": 10,
+          "bitWidth": 1
+        },
+        {
+          "id": "w44",
+          "x1": 24,
+          "y1": 11,
+          "x2": 32,
+          "y2": 11,
+          "bitWidth": 1
+        },
+        {
+          "id": "w45",
+          "x1": 24,
+          "y1": 12,
+          "x2": 32,
+          "y2": 12,
+          "bitWidth": 1
+        },
+        {
+          "id": "w46",
+          "x1": 24,
+          "y1": 13,
+          "x2": 32,
+          "y2": 13,
+          "bitWidth": 1
+        },
+        {
+          "id": "w47",
+          "x1": 24,
+          "y1": 14,
+          "x2": 32,
+          "y2": 14,
+          "bitWidth": 1
+        },
+        {
+          "id": "w48",
+          "x1": 24,
+          "y1": 15,
+          "x2": 32,
+          "y2": 15,
+          "bitWidth": 1
+        },
+        {
+          "id": "w49",
+          "x1": 24,
+          "y1": 16,
+          "x2": 32,
+          "y2": 16,
+          "bitWidth": 1
+        },
+        {
+          "id": "w50",
+          "x1": 24,
+          "y1": 18,
+          "x2": 30,
+          "y2": 18,
+          "bitWidth": 1
+        },
+        {
+          "id": "w51",
+          "x1": 30,
+          "y1": 18,
+          "x2": 30,
+          "y2": 20,
+          "bitWidth": 1
+        },
+        {
+          "id": "w52",
+          "x1": 30,
+          "y1": 20,
+          "x2": 32,
+          "y2": 20,
+          "bitWidth": 1
+        },
+        {
+          "id": "w53",
+          "x1": 24,
+          "y1": 19,
+          "x2": 29,
+          "y2": 19,
+          "bitWidth": 1
+        },
+        {
+          "id": "w54",
+          "x1": 29,
+          "y1": 19,
+          "x2": 29,
+          "y2": 24,
+          "bitWidth": 1
+        },
+        {
+          "id": "w55",
+          "x1": 29,
+          "y1": 24,
+          "x2": 32,
+          "y2": 24,
+          "bitWidth": 1
+        },
+        {
+          "id": "w56",
+          "x1": 24,
+          "y1": 20,
+          "x2": 28,
+          "y2": 20,
+          "bitWidth": 1
+        },
+        {
+          "id": "w57",
+          "x1": 28,
+          "y1": 20,
+          "x2": 28,
+          "y2": 28,
+          "bitWidth": 1
+        },
+        {
+          "id": "w58",
+          "x1": 28,
+          "y1": 28,
+          "x2": 32,
+          "y2": 28,
+          "bitWidth": 1
+        },
+        {
+          "id": "w59",
+          "x1": 24,
+          "y1": 21,
+          "x2": 27,
+          "y2": 21,
+          "bitWidth": 1
+        },
+        {
+          "id": "w60",
+          "x1": 27,
+          "y1": 21,
+          "x2": 27,
+          "y2": 32,
+          "bitWidth": 1
+        },
+        {
+          "id": "w61",
+          "x1": 27,
+          "y1": 32,
+          "x2": 32,
+          "y2": 32,
+          "bitWidth": 1
+        }
+      ]
+    },
+    "customIcs": [],
+    "createdAt": "2026-11-28T00:00:00.000Z",
+    "updatedAt": "2026-11-28T00:00:00.000Z"
+  },
+  "customIcs": []
+}

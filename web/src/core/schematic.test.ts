@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getComponentPinWorldPositions } from './catalog';
 import { asComponentId, asGridX, asGridY, asSubcircuitId } from './ids';
 import {
+  PINNABLE_IO_TYPE_IDS,
   type PlacedComponent,
   type SubcircuitDefinition,
   createCustomIcRegistry,
@@ -11,6 +12,7 @@ import {
   isAnnotationTypeId,
   isBuiltinComponentTypeId,
   isCustomComponentTypeId,
+  isPinnableIoType,
   isPortMarkerTypeId,
   rotateRotationDeg,
 } from './schematic';
@@ -159,6 +161,44 @@ describe('core schematic helpers & pin rotations', () => {
       expect(isBuiltinComponentTypeId(annoType)).toBe(false);
       expect(isPortMarkerTypeId(annoType)).toBe(false);
       expect(isCustomComponentTypeId(annoType)).toBe(false);
+    }
+  });
+
+  it('allows zoom pinning exclusively for the 9 interactive IO types via PINNABLE_IO_TYPE_IDS / isPinnableIoType', () => {
+    const expectedEligible = [
+      'io_button',
+      'io_switch',
+      'io_input_8',
+      'io_led',
+      'io_7seg',
+      'io_color_led',
+      'io_scope_8',
+      'io_ascii_display',
+      'io_dot_matrix_16',
+    ] as const;
+    expect(PINNABLE_IO_TYPE_IDS.size).toBe(9);
+    for (const typeId of expectedEligible) {
+      expect(PINNABLE_IO_TYPE_IDS.has(typeId)).toBe(true);
+      expect(isPinnableIoType(typeId)).toBe(true);
+    }
+    for (const excluded of [
+      'io_clock',
+      'port_input',
+      'port_output',
+      'mem_rw_64k',
+      'arith_adder_8',
+      'arith_alu_8',
+      'gate_not',
+      'gate_and',
+      'mux_2to1_1',
+      'ff_d',
+      'seq_counter_8',
+      'anno_box',
+      'anno_label',
+      'custom_my_ic',
+      '',
+    ]) {
+      expect(isPinnableIoType(excluded)).toBe(false);
     }
   });
 });

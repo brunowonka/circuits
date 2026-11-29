@@ -15,20 +15,25 @@ import {
   getComponentPinWorldPositions,
 } from '../core';
 import {
+  computePinnedHudLayout,
   getAnnotationBoxHeaderRect,
   getAnnotationResizeHandles,
   getComponentLabelAnchor,
   getComponentWorldBounds,
+  getEffectiveComponentWorldBounds,
   getInnerActuatorBounds,
   getInnerActuatorZones,
   getPinHitRadiusWorld,
+  getPinnedDisplaySpec,
   getRotatedFootprint,
   hitTestCanvasPoint,
+  hitTestPinnedHudPoint,
+  isPinnedComponentActive,
   marqueeSelect,
   pointInActuatorZone,
   resolveWireSnapTarget,
 } from './hitTest';
-import { UNIT_PX } from './theme';
+import { PINNED_HUD_LAYOUT, UNIT_PX } from './theme';
 
 function makeComp(
   id: number,
@@ -183,6 +188,7 @@ describe('hitTest.ts', () => {
 
     // Pin hit radius scales at low zoom (>= 10px screen)
     expect(getPinHitRadiusWorld(0.25)).toBe(40);
+    expect(getPinHitRadiusWorld(0.01)).toBe(1000);
     expect(getPinHitRadiusWorld(4.0)).toBeCloseTo(10.8, 9);
   });
 
@@ -585,6 +591,232 @@ describe('hitTest.ts', () => {
         1.0,
       );
       expect(gateHit?.kind).toBe('component');
+    }
+  });
+
+  it('computes corner-anchored pinned HUD layout (column wrap, label reserve, downscale) and prioritizes HUD hit-testing over world objects', () => {
+    const pinnableSpecs = [
+      ['io_button', 46, 46],
+      ['io_switch', 46, 46],
+      ['io_input_8', 96, 200],
+      ['io_led', 46, 46],
+      ['io_7seg', 92, 200],
+      ['io_color_led', 68, 68],
+      ['io_scope_8', 92, 196],
+      ['io_ascii_display', 302, 108],
+      ['io_dot_matrix_16', 278, 286],
+    ] as const;
+
+    for (const [typeId, expW, expH] of pinnableSpecs) {
+      const comp: PlacedComponent = {
+        ...makeComp(1, typeId, 10, 10),
+        params: { pinned: true },
+      };
+      const spec = getPinnedDisplaySpec(typeId);
+      expect(spec).not.toBeNull();
+      expect(spec?.cardW).toBe(expW);
+      expect(spec?.cardH).toBe(expH);
+
+      expect(isPinnedComponentActive(comp, 0.25, true)).toBe(true);
+      expect(isPinnedComponentActive(comp, 1.0, true)).toBe(true);
+      expect(isPinnedComponentActive(comp, 1.0, false)).toBe(false);
+
+      // World bounds are never inflated by pinning
+      expect(getEffectiveComponentWorldBounds(comp, 0.25)).toEqual(getComponentWorldBounds(comp));
+      expect(getEffectiveComponentWorldBounds(comp, 1.0)).toEqual(getComponentWorldBounds(comp));
+
+      const layout = computePinnedHudLayout([comp], { width: 1280, height: 800 }, true);
+      expect(layout.hudScale).toBe(1);
+      expect(layout.cards).toHaveLength(1);
+      const card = layout.cards[0];
+      expect(card).toBeDefined();
+      if (card !== undefined) {
+        expect(card.screenRect.maxX).toBeCloseTo(1280 - PINNED_HUD_LAYOUT.marginRight, 4);
+        expect(card.screenRect.minY).toBeCloseTo(PINNED_HUD_LAYOUT.marginTop, 4);
+        expect(card.screenRect.maxX - card.screenRect.minX).toBeCloseTo(expW, 4);
+        expect(card.screenRect.maxY - card.screenRect.minY).toBeCloseTo(expH, 4);
+      }
+    }
+
+    // io_clock is excluded even if params.pinned is set forcefully
+    const forcedClock: PlacedComponent = {
+      ...makeComp(99, 'io_clock', 0, 0),
+      params: { pinned: true },
+    };
+    expect(isPinnedComponentActive(forcedClock, 0.25)).toBe(false);
+    expect(getPinnedDisplaySpec('io_clock')).toBeNull();
+    expect(computePinnedHudLayout([forcedClock], { width: 1280, height: 800 }).cards).toHaveLength(
+      0,
+    );
+
+    // Column wrapping (top-to-bottom, wrapping left) + 16px label reserve + custom hudTopInset
+    const labeledBtn: PlacedComponent = {
+      ...makeComp(10, 'io_button', 0, 0, 90),
+      label: 'BTN1',
+      params: { pinned: true },
+    }; // slotH = 46 + 16 = 62
+    const unlabeledSw: PlacedComponent = {
+      ...makeComp(11, 'io_switch', 4, 0, 180),
+      label: '',
+      params: { pinned: true },
+    }; // slotH = 46
+    const labeledLed: PlacedComponent = {
+      ...makeComp(12, 'io_led', 8, 0),
+      label: 'L1',
+      params: { pinned: true },
+    }; // slotH = 46 + 16 = 62
+    // With viewport height = 200, hudTopInset = 20, marginBottom = 64 -> availH = 116:
+    // Col 0: labeledBtn (62) + gap(10) + unlabeledSw (46) = 118 > 116 -> wraps unlabeledSw to Col 1!
+    const wrapped = computePinnedHudLayout(
+      [labeledBtn, unlabeledSw, labeledLed],
+      { width: 800, height: 200 },
+      true,
+      20,
+    );
+    expect(wrapped.hudScale).toBe(1);
+    expect(wrapped.cards).toHaveLength(3);
+    expect(wrapped.cards[0]?.hasLabel).toBe(true);
+    expect((wrapped.cards[0]?.slotRect.maxY ?? 0) - (wrapped.cards[0]?.screenRect.maxY ?? 0)).toBe(
+      PINNED_HUD_LAYOUT.labelReservePx,
+    );
+    expect(wrapped.cards[0]?.screenRect.minY).toBe(20);
+    // Col 1 wraps left by cardW(46) + gap(10) = 56px
+    expect(wrapped.cards[1]?.screenRect.maxX).toBe(
+      (wrapped.cards[0]?.screenRect.minX ?? 0) - PINNED_HUD_LAYOUT.gap,
+    );
+    expect(wrapped.cards[1]?.screenRect.minY).toBe(20);
+    // labeledLed (62) fits below unlabeledSw (46 + 10 + 62 = 118 > 116 -> wraps to Col 2!)
+    expect(wrapped.cards[2]?.screenRect.maxX).toBe(
+      (wrapped.cards[1]?.screenRect.minX ?? 0) - PINNED_HUD_LAYOUT.gap,
+    );
+
+    // Uniform downscale on tiny viewport (clamped >= minHudScale 0.35)
+    const dotMatrix: PlacedComponent = {
+      ...makeComp(13, 'io_dot_matrix_16', 0, 0),
+      params: { pinned: true },
+    };
+    const tightLayout = computePinnedHudLayout([dotMatrix], { width: 200, height: 220 }, true);
+    expect(tightLayout.hudScale).toBeLessThan(1);
+    expect(tightLayout.hudScale).toBeGreaterThanOrEqual(PINNED_HUD_LAYOUT.minHudScale);
+    const tinyLayout = computePinnedHudLayout([dotMatrix], { width: 80, height: 100 }, true);
+    expect(tinyLayout.hudScale).toBe(PINNED_HUD_LAYOUT.minHudScale);
+
+    // Upright 0° HUD actuator hits regardless of world rotation, and HUD beats underlying world objects
+    const viewport = { width: 1200, height: 800 };
+    const camera = { panX: 0, panY: 0, zoom: 1.0 };
+    for (const rot of [0, 90, 180, 270] as const) {
+      const btn: PlacedComponent = {
+        ...makeComp(20, 'io_button', 2, 2, rot),
+        params: { pinned: true },
+      };
+      const sw: PlacedComponent = {
+        ...makeComp(21, 'io_switch', 6, 2, rot),
+        params: { pinned: true },
+      };
+      const in8: PlacedComponent = {
+        ...makeComp(22, 'io_input_8', 10, 2, rot),
+        params: { pinned: true },
+      };
+      // Place a world gate directly behind the top-right HUD card area
+      const bgGate = makeComp(23, 'gate_and', 45, 0);
+      const doc: SchematicDocument = { components: [btn, sw, in8, bgGate], wires: [] };
+
+      const layout = computePinnedHudLayout(doc.components, viewport, true);
+      const btnCard = layout.cards[0];
+      const swCard = layout.cards[1];
+      const in8Card = layout.cards[2];
+      expect(btnCard && swCard && in8Card).toBeDefined();
+      if (!btnCard || !swCard || !in8Card) continue;
+
+      const btnHit = hitTestPinnedHudPoint(btnCard.cardCenterX, btnCard.cardCenterY, doc, viewport);
+      expect(btnHit?.kind).toBe('inner-actuator');
+      if (btnHit?.kind === 'inner-actuator') {
+        expect(btnHit.actuatorId).toBe('button');
+        expect(pointInActuatorZone(btnCard.cardCenterX, btnCard.cardCenterY, btnHit.actuator)).toBe(
+          true,
+        );
+      }
+
+      const swHit = hitTestPinnedHudPoint(
+        swCard.cardCenterX + 10,
+        swCard.cardCenterY,
+        doc,
+        viewport,
+      );
+      expect(swHit?.kind).toBe('inner-actuator');
+      if (swHit?.kind === 'inner-actuator') {
+        expect(swHit.actuatorId).toBe('switch');
+      }
+
+      // Upright inc (-65px) and dec (+65px) zones on io_input_8 HUD card
+      const incHit = hitTestPinnedHudPoint(
+        in8Card.cardCenterX,
+        in8Card.cardCenterY - 65,
+        doc,
+        viewport,
+      );
+      expect(incHit).toMatchObject({ kind: 'inner-actuator', actuatorId: 'input8-inc' });
+      const decHit = hitTestPinnedHudPoint(
+        in8Card.cardCenterX,
+        in8Card.cardCenterY + 65,
+        doc,
+        viewport,
+      );
+      expect(decHit).toMatchObject({ kind: 'inner-actuator', actuatorId: 'input8-dec' });
+
+      // Clicking HUD card outer frame returns 'hud-component'
+      const frameHit = hitTestPinnedHudPoint(
+        in8Card.screenRect.minX + 2,
+        in8Card.screenRect.minY + 2,
+        doc,
+        viewport,
+      );
+      expect(frameHit).toMatchObject({ kind: 'hud-component', component: in8 });
+
+      // hitTestCanvasPoint with { hud } checks HUD before world objects behind it
+      const canvasHudHit = hitTestCanvasPoint(
+        btnCard.cardCenterX,
+        btnCard.cardCenterY,
+        doc,
+        1.0,
+        undefined,
+        { hud: { camera, viewport, pinnedEnabled: true } },
+      );
+      expect(canvasHudHit).toMatchObject({
+        kind: 'inner-actuator',
+        component: btn,
+        actuatorId: 'button',
+      });
+
+      // When pinnedEnabled === false, HUD is disabled and world gate behind it is hit instead
+      expect(
+        hitTestPinnedHudPoint(btnCard.cardCenterX, btnCard.cardCenterY, doc, viewport, false),
+      ).toBeNull();
+      const bgBounds = getComponentWorldBounds(bgGate);
+      const bgCx = (bgBounds.minX + bgBounds.maxX) / 2;
+      const bgCy = (bgBounds.minY + bgBounds.maxY) / 2;
+      const worldHit = hitTestCanvasPoint(bgCx, bgCy, doc, 1.0, undefined, {
+        hud: { camera, viewport, pinnedEnabled: false },
+      });
+      expect(worldHit).toMatchObject({ kind: 'component', component: bgGate });
+    }
+
+    // World pins on pinned components remain normally clickable in world space
+    const colorLedPin: PlacedComponent = {
+      ...makeComp(30, 'io_color_led', 10, 10),
+      params: { pinned: true },
+    };
+    const b0 = getComponentPinWorldPositions(colorLedPin)[0];
+    expect(b0).toBeDefined();
+    if (b0 !== undefined) {
+      expect(
+        hitTestCanvasPoint(
+          b0.x * UNIT_PX,
+          b0.y * UNIT_PX,
+          { components: [colorLedPin], wires: [] },
+          0.5,
+        )?.kind,
+      ).toBe('pin');
     }
   });
 });

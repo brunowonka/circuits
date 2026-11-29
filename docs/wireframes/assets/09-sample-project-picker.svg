@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 900" width="1280" height="900" role="img" aria-labelledby="title desc">
   <title id="title">09 — Sample Project Picker Tab &amp; Loading States Low-Fi Wireframe</title>
-  <desc id="desc">Multi-state low-fidelity wireframe for the Project Manager Sample Projects tab, showing State A (default loaded 4-sample catalog with hidden sidebar) and State B (dirty unsaved confirmation banner, manifest alert with Retry, bundle failure modalError, and in-flight Loading state).</desc>
+  <desc id="desc">Multi-state low-fidelity wireframe for the Project Manager Sample Projects tab, showing State A (7-sample scrollable catalog with hidden sidebar, including dot-matrix-switch-scanner and simple-8-bit-alu) and State B (dirty unsaved confirmation banner, manifest alert with Retry, bundle failure modalError, and in-flight Loading state).</desc>
   <defs>
     <style>
       .bg-canvas { fill: #F1F3F5; }
@@ -47,7 +47,7 @@
 
     <!-- Modal Header -->
     <text x="20" y="25" class="txt-title">State A — Project Manager &amp; Persistence: Sample Projects Tab (REQ-UI-005)</text>
-    <text x="20" y="42" class="txt-muted">Create, open, duplicate, rename, exchange .json bundles, or load curated sample circuits.</text>
+    <text x="20" y="42" class="txt-muted">Create, open, duplicate, rename, exchange .json bundles, or load any of 7 curated sample circuits.</text>
     <rect x="1184" y="12" width="32" height="28" rx="4" class="ctrl" />
     <text x="1200" y="30" text-anchor="middle" class="txt-body">✕</text>
     <line x1="0" y1="54" x2="1232" y2="54" class="divider" />
@@ -63,7 +63,7 @@
     <!-- Tab 2: Sample Projects (Active) -->
     <rect x="172" y="61" width="164" height="30" rx="4" class="tab-active" />
     <line x1="173" y1="90" x2="335" y2="90" class="accent-line" />
-    <text x="254" y="80" text-anchor="middle" class="txt-accent">Sample Projects (4)</text>
+    <text x="254" y="80" text-anchor="middle" class="txt-accent">Sample Projects (7)</text>
 
     <text x="356" y="80" class="txt-mono-sm">role="tablist" • ArrowLeft/ArrowRight/Home/End • activeTab = "samples"</text>
 
@@ -76,7 +76,7 @@
     <!-- Full-Width .modal-body (grid-template-columns: 1fr; .modal-sidebar hidden) -->
     <g transform="translate(20, 102)">
       <rect x="0" y="0" width="1192" height="24" rx="4" class="banner-info" />
-      <text x="14" y="16" class="txt-mono-sm">.modal-body (grid-template-columns: 1fr) — .modal-sidebar hidden on Sample Projects tab for full-width card layout</text>
+      <text x="14" y="16" class="txt-mono-sm">.modal-body (grid-template-columns: 1fr) — .modal-sidebar hidden on Sample Projects tab; .sample-list scrolls 7 entries</text>
 
       <!-- Callout 2: Sidebar Hidden / Full Width -->
       <g transform="translate(1176, 12)">
@@ -101,35 +101,37 @@
         <text x="0" y="0" class="callout-num">3</text>
       </g>
 
-      <!-- Sample Card 2: 8-Bit Counter with Gates -->
+      <!-- Scrollable middle samples summary indicator (Samples 2-5) -->
       <g transform="translate(0, 100)">
         <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
-        <text x="16" y="23" class="txt-body">8-Bit Counter with Gates</text>
-        <rect x="184" y="10" width="174" height="18" rx="3" class="panel-subtle" />
-        <text x="271" y="23" text-anchor="middle" class="txt-mono-sm">8-bit-counter-with-gates</text>
-        <text x="16" y="44" class="txt-muted">Single manual push-button clock drives a 95-gate synchronous 8-bit counter and a parallel built-in 8-bit Counter IC with dedicated scopes.</text>
+        <text x="16" y="23" class="txt-body">ASCII Marquee &amp; 64 KiB RAM (plus Samples #2–#4: Counter, Flip-Flops, 7-Segment)</text>
+        <rect x="572" y="10" width="168" height="18" rx="3" class="panel-subtle" />
+        <text x="656" y="23" text-anchor="middle" class="txt-mono-sm">ascii-marquee-64k-ram</text>
+        <text x="16" y="44" class="txt-muted">Streams ASCII ROM bytes from preloaded 64 KiB memory into the 25x1 rolling display (REQ-STOR-006; vertical scroll shows all 7 cards).</text>
         <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
         <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
       </g>
 
-      <!-- Sample Card 3: Flip-Flops with Gates -->
+      <!-- Sample Card 6: Dot Matrix Switch Scanner (Zoom-Pinned) -->
       <g transform="translate(0, 168)">
         <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
-        <text x="16" y="23" class="txt-body">Flip-Flops with Gates</text>
-        <rect x="162" y="10" width="154" height="18" rx="3" class="panel-subtle" />
-        <text x="239" y="23" text-anchor="middle" class="txt-mono-sm">flip-flops-with-gates</text>
-        <text x="16" y="44" class="txt-muted">Annotated regions for RS, JK, D, and T flip-flops implemented entirely with logic gates, shared clock button, individual switches, and Q/Q' LEDs.</text>
+        <text x="16" y="23" class="txt-body">16x16 Dot-Matrix Switch Scanner</text>
+        <rect x="234" y="10" width="204" height="18" rx="3" class="panel-subtle" />
+        <text x="336" y="23" text-anchor="middle" class="txt-mono-sm">dot-matrix-switch-scanner</text>
+        <text x="16" y="44" class="txt-muted">Scans 256 zoom-pinned toggle switches through 85 4:1 MUXes onto a zoom-pinned 16x16 VRAM dot-matrix display (REQ-REND-006).</text>
         <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
         <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
       </g>
 
-      <!-- Sample Card 4: 7-Segment Encoder -->
+      <!-- Sample Card 7: Simple 8-Bit ALU (REQ-STOR-009) -->
       <g transform="translate(0, 236)">
         <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
-        <text x="16" y="23" class="txt-body">7-Segment Encoder</text>
-        <rect x="150" y="10" width="136" height="18" rx="3" class="panel-subtle" />
-        <text x="218" y="23" text-anchor="middle" class="txt-mono-sm">7-segment-encoder</text>
-        <text x="16" y="44" class="txt-muted">Decodes the low 4 bits of an 8-bit input into digits 0–9 on a 7-segment display and lights a red warning LED when value &gt; 9.</text>
+        <text x="16" y="23" class="txt-body">Simple 8-Bit ALU</text>
+        <rect x="140" y="10" width="136" height="18" rx="3" class="panel-subtle" />
+        <text x="208" y="23" text-anchor="middle" class="txt-mono-sm">simple-8-bit-alu</text>
+        <rect x="284" y="10" width="104" height="18" rx="3" class="ctrl-primary" />
+        <text x="336" y="23" text-anchor="middle" class="txt-accent">REQ-STOR-009</text>
+        <text x="16" y="44" class="txt-muted">Three 8-bit inputs (A, B, Opcode [2:0]) drive arith_alu_8 into an 8-bit output scope and 4 status LEDs (ZERO, CARRY, NEG, OVF).</text>
         <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
         <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
       </g>
@@ -137,7 +139,7 @@
       <!-- In-Memory Footnote -->
       <g transform="translate(0, 306)">
         <rect x="0" y="0" width="1192" height="40" rx="5" class="panel-subtle" />
-        <text x="14" y="24" class="txt-muted">Loaded samples open as clean in-memory schematics (isDirty = false, lastSavedAt = null) — zero writes to IndexedDB/localStorage until explicit Save (⌘S).</text>
+        <text x="14" y="24" class="txt-muted">Loaded samples open as clean in-memory schematics (isDirty = false, lastSavedAt = null) — zero writes to IndexedDB until explicit Save (⌘S).</text>
 
         <!-- Callout 4: In-Memory Footnote -->
         <g transform="translate(1176, 20)">
@@ -174,7 +176,7 @@
     <g transform="translate(20, 86)">
       <rect x="0" y="0" width="1192" height="52" rx="6" class="banner-warn" />
       <text x="16" y="22" class="txt-warn">Unsaved changes in "My Custom Latch".</text>
-      <text x="16" y="39" class="txt-warn-sm">Save changes before switching projects? (Triggered before fetching /samples/&lt;slug&gt;.json when isDirty === true)</text>
+      <text x="16" y="39" class="txt-warn-sm">Save changes to IndexedDB before switching projects? (Triggered before fetching /samples/&lt;slug&gt;.json when isDirty === true)</text>
 
       <rect x="836" y="11" width="128" height="30" rx="4" class="ctrl-primary" />
       <text x="900" y="30" text-anchor="middle" class="txt-accent">Save &amp; Continue</text>
@@ -195,7 +197,7 @@
     <!-- Banner 2: modalError Sample Bundle Failure Banner -->
     <g transform="translate(20, 148)">
       <rect x="0" y="0" width="1192" height="42" rx="6" class="banner-danger" />
-      <text x="16" y="25" class="txt-danger">Failed to load sample "8-bit-adder-with-gates": HTTP 404 or invalid ProjectBundleV1 schema (active canvas preserved).</text>
+      <text x="16" y="25" class="txt-danger">Failed to load sample "simple-8-bit-alu": HTTP 404 or invalid ProjectBundleV1 schema (active canvas preserved).</text>
       <rect x="1092" y="7" width="84" height="28" rx="4" class="ctrl-white" />
       <text x="1134" y="25" text-anchor="middle" class="txt-sm">Dismiss</text>
 
@@ -241,8 +243,8 @@
 
         <!-- Active Loading Card -->
         <rect x="14" y="30" width="560" height="58" rx="6" class="card-loading" />
-        <text x="28" y="52" class="txt-body">8-Bit Adder with Gates</text>
-        <text x="184" y="52" class="txt-mono-sm">loadingSampleId = "8-bit-adder-with-gates"</text>
+        <text x="28" y="52" class="txt-body">Simple 8-Bit ALU</text>
+        <text x="164" y="52" class="txt-mono-sm">loadingSampleId = "simple-8-bit-alu"</text>
         <text x="28" y="72" class="txt-muted">All Load buttons disabled while fetch/validation runs (token + AbortController).</text>
         <rect x="466" y="44" width="96" height="30" rx="5" class="ctrl-disabled" />
         <text x="514" y="63" text-anchor="middle" class="txt-muted">Loading...</text>

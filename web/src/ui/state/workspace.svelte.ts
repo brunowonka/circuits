@@ -22,13 +22,7 @@ import type {
   WireId,
   WireSegment,
 } from '../../core';
-import type {
-  ProjectSummary,
-  QuotaExceededStorageError,
-  SampleCatalogEntry,
-  StorageBackend,
-  UIPreferences,
-} from '../../storage';
+import type { ProjectSummary, SampleCatalogEntry, UIPreferences } from '../../storage';
 import type {
   MemoryReadResult,
   SimStatus,
@@ -98,10 +92,6 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     get activeProject(): ProjectDocument {
       void revision;
       return logic.activeProject;
-    },
-    get activeBackend(): StorageBackend {
-      void revision;
-      return logic.activeBackend;
     },
     get lastSavedAt(): string | null {
       void revision;
@@ -267,14 +257,6 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       void revision;
       return logic.modalError;
     },
-    get localStorageUsageBytes(): number {
-      void revision;
-      return logic.localStorageUsageBytes;
-    },
-    get localStorageQuotaBytes(): number {
-      void revision;
-      return logic.localStorageQuotaBytes;
-    },
     get pendingUnsavedAction(): PendingUnsavedAction | null {
       void revision;
       return logic.pendingUnsavedAction;
@@ -294,10 +276,6 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     get packageValidation(): PackageValidationUiState {
       void revision;
       return logic.packageValidation;
-    },
-    get quotaError(): QuotaExceededStorageError | null {
-      void revision;
-      return logic.quotaError;
     },
     get customIcRegistry(): CustomIcRegistry {
       void revision;
@@ -512,6 +490,9 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     toggleSnapToGrid(): void {
       logic.toggleSnapToGrid();
     },
+    togglePinnedEnabled(): void {
+      logic.togglePinnedEnabled();
+    },
     setZoomPercent(zoomPercent: number): void {
       logic.setZoomPercent(zoomPercent);
     },
@@ -562,8 +543,8 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       logic.stepByteInput(componentId, delta);
     },
 
-    saveActiveProject(overrideBackend?: StorageBackend): Promise<boolean> {
-      return logic.saveActiveProject(overrideBackend);
+    saveActiveProject(): Promise<boolean> {
+      return logic.saveActiveProject();
     },
     openProjectManagerModal(): Promise<void> {
       return logic.openProjectManagerModal();
@@ -595,26 +576,23 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     refreshProjectsList(): Promise<void> {
       return logic.refreshProjectsList();
     },
-    setPreferredBackend(backend: StorageBackend): void {
-      logic.setPreferredBackend(backend);
-    },
     requestNewBlankProject(): Promise<void> {
       return logic.requestNewBlankProject();
     },
-    requestOpenProject(id: string, backend: StorageBackend): Promise<void> {
-      return logic.requestOpenProject(id, backend);
+    requestOpenProject(id: string): Promise<void> {
+      return logic.requestOpenProject(id);
     },
-    requestImportBundle(jsonText: string, targetBackend?: StorageBackend): Promise<void> {
-      return logic.requestImportBundle(jsonText, targetBackend);
+    requestImportBundle(jsonText: string): Promise<void> {
+      return logic.requestImportBundle(jsonText);
     },
     resolvePendingUnsavedAction(choice: 'save' | 'discard' | 'cancel'): Promise<void> {
       return logic.resolvePendingUnsavedAction(choice);
     },
-    renameStoredProject(id: string, backend: StorageBackend, title: string): Promise<boolean> {
-      return logic.renameStoredProject(id, backend, title);
+    renameStoredProject(id: string, title: string): Promise<boolean> {
+      return logic.renameStoredProject(id, title);
     },
-    duplicateStoredProject(id: string, backend: StorageBackend): Promise<boolean> {
-      return logic.duplicateStoredProject(id, backend);
+    duplicateStoredProject(id: string): Promise<boolean> {
+      return logic.duplicateStoredProject(id);
     },
     requestDeleteProject(summary: ProjectSummary): void {
       logic.requestDeleteProject(summary);
@@ -625,23 +603,14 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     cancelDeleteProject(): void {
       logic.cancelDeleteProject();
     },
-    exportProjectBundle(
-      id?: string,
-      backend?: StorageBackend,
-    ): Promise<ExportDownloadPayload | null> {
-      return logic.exportProjectBundle(id, backend);
+    exportProjectBundle(id?: string): Promise<ExportDownloadPayload | null> {
+      return logic.exportProjectBundle(id);
     },
     setPackageIcName(name: string): void {
       logic.setPackageIcName(name);
     },
     confirmPackageIc(): boolean {
       return logic.confirmPackageIc();
-    },
-    switchAndSaveToIndexedDb(): Promise<boolean> {
-      return logic.switchAndSaveToIndexedDb();
-    },
-    exportQuotaFallbackBundle(): ExportDownloadPayload {
-      return logic.exportQuotaFallbackBundle();
     },
 
     handleKeyDown(ev: ShortcutKeyEvent): ShortcutHandleResult {

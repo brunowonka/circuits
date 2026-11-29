@@ -4,8 +4,8 @@
 - **Slug (`id`)**: `dot-matrix-switch-scanner`
 - **Title**: `256-Switch 16×16 Dot Matrix Scanner`
 - **Static Bundle Path**: `/samples/dot-matrix-switch-scanner.json`
-- **Normative Coverage**: **REQ-STOR-005**, **REQ-STOR-008**, **REQ-EDIT-007**, **REQ-EDIT-009**, **REQ-REND-004**, **COMP-001**, **COMP-008**, **COMP-016**, **COMP-017**, **COMP-026**, **COMP-036**
-- **Decision Log Reference**: [decision-log/008-component-library-expansion-and-samples.md §5.3](../../decision-log/008-component-library-expansion-and-samples.md#53-sample-06-256-toggle-switches-1616-grid--1616-dot-matrix-display-dot-matrix-switch-scanner)
+- **Normative Coverage**: **REQ-STOR-005**, **REQ-STOR-008**, **REQ-EDIT-001**, **REQ-EDIT-007**, **REQ-EDIT-009**, **REQ-REND-004**, **REQ-REND-006**, **COMP-001**, **COMP-008**, **COMP-009**, **COMP-016**, **COMP-026**, **COMP-036**
+- **Decision Log Reference**: [decision-log/008-component-library-expansion-and-samples.md §5.3](../../decision-log/008-component-library-expansion-and-samples.md#53-sample-06-256-toggle-switches-1616-grid--1616-dot-matrix-display-dot-matrix-switch-scanner) & [decision-log/010-pinned-hud-global-toggle-and-sample-layout.md §3](../../decision-log/010-pinned-hud-global-toggle-and-sample-layout.md#3-sample-06-dot-matrix-switch-scannerjson-display-only-pinning-009-34-superseded-req-rend-006-req-stor-008)
 
 ---
 
@@ -23,12 +23,12 @@ This sample arranges `256` interactive toggle switches (`io_switch`) in a clean 
 
 | Role | `typeId` | Qty | Configuration / Properties | Notes |
 | :--- | :--- | :---: | :--- | :--- |
-| **16×16 Switch Matrix** | `io_switch` (**COMP-008**) | 256 | `defaultState: 0`, `6u × 6u` pitch (`92u × 92u`) | Grid index `(row << 4) \| col` for `row, col ∈ 0..15` |
+| **16×16 Switch Matrix** | `io_switch` (**COMP-008**) | 256 | `defaultState: 0`, unpinned (`pinned` omitted), `6u × 6u` pitch (`92u × 92u`) | Grid index `(row << 4) \| col` for `row, col ∈ 0..15` |
 | **256:1 Scanner MUX Tree** | `mux_4to1_1` (**COMP-026**) | 85 | `64` L1 (`q0,q1`) + `16` L2 (`q2,q3`) + `4` L3 (`q4,q5`) + `1` L4 (`q6,q7`) | Pure combinational `4`-tick settle (`1` tick/level) |
-| **Scan Clock** | `io_clock` (**COMP-017**) | 1 | `label: "Scan Clock"`, `halfPeriodTicks: 10` | `20`-tick period; full 256-pixel scan = `5,120` ticks |
+| **Scan Clock** | `io_clock` (**COMP-009**) | 1 | `label: "Scan Clock"`, `halfPeriodTicks: 10` | `20`-tick period; full 256-pixel scan = `5,120` ticks |
 | **Scan Address Counter** | `seq_counter_8` (**COMP-016**) | 1 | `label: "Scan Addr"` | `q0..q7` drive `io_dot_matrix_16.a0..a7` and MUX selects |
 | **Pixel Commit Inverter** | `gate_not` (**COMP-001**) | 1 | `label: "!Clock"` | Commits `(addr, val)` on falling half-cycle of `Scan Clock` |
-| **16×16 Framebuffer Display** | `io_dot_matrix_16` (**COMP-036**) | 1 | `label: "Dot Matrix"`, `color: "red"` | `row = addr[7:4]`, `col = addr[3:0]`, `16 × 16` `R8_UNORM` VRAM |
+| **16×16 Framebuffer Display** | `io_dot_matrix_16` (**COMP-036**) | 1 | `label: "Dot Matrix"`, `color: "red"`, `pinned: true` | `row = addr[7:4]`, `col = addr[3:0]`, `16 × 16` `R8_UNORM` VRAM |
 
 **Total Primitive Count**: `345` active primitives (+ `13` `anno_box`, `2` `anno_label` annotations; `customIcs: []`).
 
@@ -78,9 +78,10 @@ This sample arranges `256` interactive toggle switches (`io_switch`) in a clean 
 An automated E2E test suite verifying `SAMPLE-06` under the real Rust/Wasm simulation engine (`WasmSimBackend`) and `MockSimBackend` **MUST** assert:
 
 1. **Bundle, Inventory & Geometric Integrity**:
-   - `/samples/dot-matrix-switch-scanner.json` passes `importProjectBundle()` (`customIcs: []`, zero `port_input`/`port_output`) and `compileSchematic()` with zero errors/warnings, zero mid-wire pin crossings (`T5-P7-13`), zero overlapping collinear wires, exact component inventory (`256 × io_switch`, `85 × mux_4to1_1`, `1 × io_clock`, `1 × gate_not`, `1 × seq_counter_8`, `1 × io_dot_matrix_16`), and monotonic `16 × 16` switch grid coordinates.
-2. **Actuator Hit-Testing & Nearest-Neighbor Rendering**:
-   - Every `io_switch` inner actuator passes `hitTestCanvasPoint` at `computeFitCamera` zoom (**REQ-EDIT-007**, `T5-P7-14`), and `io_dot_matrix_16` rendering uses `BufferImageSource` with `scaleMode: 'nearest'` (**REQ-REND-004**).
+   - `/samples/dot-matrix-switch-scanner.json` passes `importProjectBundle()` (`customIcs: []`, zero `port_input`/`port_output`) and `compileSchematic()` with zero errors/warnings, zero mid-wire pin crossings (`T5-P7-13`), zero overlapping collinear wires, exact component inventory (`256 × io_switch` with `params.pinned === undefined`, `85 × mux_4to1_1`, `1 × io_clock`, `1 × gate_not`, `1 × seq_counter_8`, `1 × io_dot_matrix_16` [`id: 366`] with `params.pinned: true`), and monotonic `16 × 16` switch grid coordinates.
+2. **Corner-HUD Display Pinning, World Switch Hit-Testing & Nearest-Neighbor Rendering**:
+   - Every one of the `256` unpinned `io_switch` inner actuators in world space passes direct unobstructed `hitTestCanvasPoint` (**REQ-EDIT-007**, `T5-P7-14`) across zoom levels where switch hitboxes are distinct (`>= 35%`, e.g., `50%`, as well as `Fit` / `100%` world switch grid views).
+   - Across `1%–400%` zoom (including `computeFitCamera` zoom and `50%–100%` switch-bank zoom where `(374, 54)` is off-screen), when `pinnedEnabled === true`, `pinnedHudLayer` renders the `io_dot_matrix_16` PiP card at `100%` screen scale in the top-right corner with `BufferImageSource` `scaleMode: 'nearest'` (**REQ-REND-004**, **REQ-REND-006**) while keeping the world `io_dot_matrix_16` and all wires intact on `componentLayer`/`wireLayer`.
 3. **Multi-Switch Pattern Scan (Corners, Diagonals & Toggle Off)**:
    - Toggling switches at corners `(0,0)`, `(0,15)`, `(15,0)`, `(15,15)`, diagonal `(r, r)`, and arbitrary off-diagonal coordinates `(3, 11)`, `(10, 5)` and advancing a full scan (`>= 5,120` ticks) lights exact pixels `0xFF` at `(row << 4) | col` while leaving untouched switches at `0x00`.
    - Toggling a previously lit switch back off (`1 → 0`) and running another full scan clears that exact pixel back to `0x00` while preserving all remaining lit pixels.

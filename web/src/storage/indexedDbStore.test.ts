@@ -14,7 +14,7 @@ describe('storage/indexedDbStore', () => {
     const p2 = makeSampleProject('p2', 'Beta', '2026-11-22T02:00:00.000Z');
 
     const saved1 = await store.put(p1);
-    expect(saved1.backend).toBe('indexeddb');
+    expect(saved1.id).toBe('p1');
     await store.put(p2);
 
     const loaded1 = await store.get('p1');
@@ -36,7 +36,6 @@ describe('storage/indexedDbStore', () => {
       componentCount: 3,
       wireCount: 1,
       customIcCount: 1,
-      backend: 'indexeddb',
     });
 
     await store.delete('p2');

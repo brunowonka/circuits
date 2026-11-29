@@ -302,6 +302,11 @@ class MemoryIDBObjectStore {
   }
 }
 
+interface MemoryIDBFaultHooks {
+  consumeRequestError(): DOMException | null;
+  consumeTxAbortError(): DOMException | null;
+}
+
 class MemoryIDBTransaction {
   error: DOMException | null = null;
   oncomplete: ((ev: Event) => void) | null = null;
@@ -320,6 +325,7 @@ class MemoryIDBTransaction {
     private readonly storeKeyPaths: Map<string, string | null>,
     readonly mode: IDBTransactionMode,
     private readonly autoCompleteWhenIdle = true,
+    private readonly faultHooks?: MemoryIDBFaultHooks,
   ) {
     if (this.autoCompleteWhenIdle) {
       queueMicrotask(() => {
@@ -371,6 +377,23 @@ class MemoryIDBTransaction {
       if (this.aborted) {
         this.pendingOps -= 1;
         req.dispatchError(new DOMException('Transaction aborted.', 'AbortError'));
+        return;
+      }
+
+      const reqFault = this.faultHooks?.consumeRequestError() ?? null;
+      if (reqFault !== null) {
+        this.error = reqFault;
+        req.dispatchError(reqFault);
+        this.abort();
+        this.pendingOps -= 1;
+        return;
+      }
+
+      const txFault = this.faultHooks?.consumeTxAbortError() ?? null;
+      if (txFault !== null) {
+        this.error = txFault;
+        this.pendingOps -= 1;
+        this.abort();
         return;
       }
 
@@ -448,6 +471,7 @@ class MemoryIDBDatabase {
     readonly version: number,
     private readonly dbData: StoredDbData,
     private readonly storeKeyPaths: Map<string, string | null>,
+    private readonly faultHooks?: MemoryIDBFaultHooks,
   ) {}
 
   setUpgradeTransaction(tx: MemoryIDBTransaction | null): void {
@@ -496,6 +520,7 @@ class MemoryIDBDatabase {
       this.storeKeyPaths,
       mode,
       true,
+      this.faultHooks,
     ) as unknown as IDBTransaction;
   }
 
@@ -511,10 +536,45 @@ class MemoryIDBDatabase {
 export class MemoryIDBFactory implements IDBFactory {
   private readonly databasesMap = new Map<string, StoredDbData>();
   private readonly keyPathsByDb = new Map<string, Map<string, string | null>>();
+  private failOpenRequestError: DOMException | null = null;
+  private failNextRequestError: DOMException | null = null;
+  private abortNextTxError: DOMException | null = null;
+
+  private readonly faultHooks: MemoryIDBFaultHooks = {
+    consumeRequestError: () => {
+      const err = this.failNextRequestError;
+      this.failNextRequestError = null;
+      return err;
+    },
+    consumeTxAbortError: () => {
+      const err = this.abortNextTxError;
+      this.abortNextTxError = null;
+      return err;
+    },
+  };
+
+  setFailNextOpen(error: DOMException | null): void {
+    this.failOpenRequestError = error;
+  }
+
+  setFailNextRequest(error: DOMException | null): void {
+    this.failNextRequestError = error;
+  }
+
+  setAbortNextTransaction(error: DOMException | null): void {
+    this.abortNextTxError = error;
+  }
 
   open(name: string, version?: number): IDBOpenDBRequest {
     const req = new MemoryIDBOpenDBRequest();
     queueMicrotask(() => {
+      if (this.failOpenRequestError !== null) {
+        const err = this.failOpenRequestError;
+        this.failOpenRequestError = null;
+        req.dispatchError(err);
+        return;
+      }
+
       const existing = this.databasesMap.get(name);
       const oldVersion = existing?.version ?? 0;
       const targetVersion = version ?? (existing !== undefined ? existing.version : 1);
@@ -547,7 +607,13 @@ export class MemoryIDBFactory implements IDBFactory {
         dbData.version = targetVersion;
       }
 
-      const db = new MemoryIDBDatabase(name, dbData.version, dbData, storeKeyPaths);
+      const db = new MemoryIDBDatabase(
+        name,
+        dbData.version,
+        dbData,
+        storeKeyPaths,
+        this.faultHooks,
+      );
       req.result = db;
 
       if (needsUpgrade) {

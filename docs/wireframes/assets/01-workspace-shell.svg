@@ -59,8 +59,13 @@
     <line x1="502" y1="72" x2="502" y2="92" class="divider" />
     <text x="548" y="86" text-anchor="middle" class="txt-mono-sm">Rot: R (0°)</text>
 
+    <!-- Adjacent Global Pinned Toggle Pill (.pinned-pill) -->
+    <rect x="604" y="66" width="96" height="32" rx="6" class="panel" />
+    <rect x="608" y="70" width="88" height="24" rx="4" class="ctrl-primary" />
+    <text x="652" y="86" text-anchor="middle" class="txt-accent">Pinned: ON</text>
+
     <!-- Callout 7 -->
-    <g transform="translate(610, 82)">
+    <g transform="translate(714, 82)">
       <circle cx="0" cy="0" r="10" class="callout-circle" />
       <text x="0" y="0" class="callout-num">7</text>
     </g>

@@ -10,7 +10,7 @@
 
 ## 2. Modal Inventory Reconciliation & Sizing Budget
 
-Reconciles [decision-log/001 §1.7](../../decision-log/001-svelte-ui-shell.md#17-exact-3-wireframed-modals-only-no-standalone-settings-or-truth-table-modals) by adding **Modal D (`MemoryDetailModal.svelte`, `activeModal = 'memory-detail'`)** alongside Modals `03A` (`ProjectManagerModal`), `03B` (`PackageIcModal`), and `03C` (`QuotaExceededModal`).
+Reconciles [decision-log/001 §1.7](../../decision-log/001-svelte-ui-shell.md#17-exact-3-wireframed-modals-only-no-standalone-settings-or-truth-table-modals) by adding **Modal D (`MemoryDetailModal.svelte`, `activeModal = 'memory-detail'`)** alongside Modals `03A` (`ProjectManagerModal`) and `03B` (`PackageIcModal`).
 
 | Region | Selector / Role | Dimensions & Layout | Overflow & Virtualization Behavior |
 | :--- | :--- | :--- | :--- |

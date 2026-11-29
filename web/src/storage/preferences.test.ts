@@ -5,8 +5,10 @@ import {
   MIN_ZOOM_PERCENT,
   PreferencesStore,
   UI_PREFERENCES_STORAGE_KEY,
+  ZOOM_STOPS,
   loadPreferences,
   savePreferences,
+  stepZoomPercent,
 } from './index';
 import { MemoryStorage } from './storageTestHelpers';
 
@@ -29,9 +31,9 @@ describe('storage/preferences', () => {
       {
         gridVisible: false,
         snapToGrid: true,
-        defaultBackend: 'localstorage',
         paletteCollapsed: true,
         zoomPercent: 150,
+        pinnedEnabled: false,
       },
       mem,
     );
@@ -39,34 +41,44 @@ describe('storage/preferences', () => {
     expect(store.load()).toEqual({
       gridVisible: false,
       snapToGrid: true,
-      defaultBackend: 'localstorage',
       paletteCollapsed: true,
       zoomPercent: 150,
+      pinnedEnabled: false,
     });
 
-    const updated = store.update({ zoomPercent: 200, paletteCollapsed: false });
+    const updated = store.update({
+      zoomPercent: 200,
+      paletteCollapsed: false,
+      pinnedEnabled: true,
+    });
     expect(updated).toEqual({
       gridVisible: false,
       snapToGrid: true,
-      defaultBackend: 'localstorage',
       paletteCollapsed: false,
       zoomPercent: 200,
+      pinnedEnabled: true,
     });
     expect(loadPreferences(mem)).toEqual(updated);
   });
 
-  it('clamps zoomPercent strictly within 25..400 and falls back on non-finite values', () => {
+  it('clamps zoomPercent strictly within 1..400 and falls back on non-finite values', () => {
     const mem = new MemoryStorage();
     const store = new PreferencesStore(mem);
 
     store.save({ ...DEFAULT_UI_PREFERENCES, zoomPercent: MIN_ZOOM_PERCENT });
-    expect(store.load().zoomPercent).toBe(25);
+    expect(store.load().zoomPercent).toBe(1);
 
     store.save({ ...DEFAULT_UI_PREFERENCES, zoomPercent: MAX_ZOOM_PERCENT });
     expect(store.load().zoomPercent).toBe(400);
 
+    store.save({ ...DEFAULT_UI_PREFERENCES, zoomPercent: 0 });
+    expect(store.load().zoomPercent).toBe(1);
+
+    store.save({ ...DEFAULT_UI_PREFERENCES, zoomPercent: -15 });
+    expect(store.load().zoomPercent).toBe(1);
+
     store.save({ ...DEFAULT_UI_PREFERENCES, zoomPercent: 10 });
-    expect(store.load().zoomPercent).toBe(25);
+    expect(store.load().zoomPercent).toBe(10);
 
     store.save({ ...DEFAULT_UI_PREFERENCES, zoomPercent: 999 });
     expect(store.load().zoomPercent).toBe(400);
@@ -78,26 +90,101 @@ describe('storage/preferences', () => {
     expect(store.load().zoomPercent).toBe(100);
   });
 
-  it('preserves valid fields during partial JSON corruption and falls back on malformed JSON', () => {
+  it('steps through adaptive ZOOM_STOPS from 1% to 400%, snaps off-stop values, and clamps boundaries', () => {
+    expect(ZOOM_STOPS).toEqual([
+      1, 2, 5, 10, 15, 20, 25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300, 325, 350, 375,
+      400,
+    ]);
+
+    // Walk all stops upward from 1% -> 400%
+    let up = 1;
+    const walkedUp = [up];
+    while (up < 400) {
+      up = stepZoomPercent(up, 1);
+      walkedUp.push(up);
+    }
+    expect(walkedUp).toEqual([...ZOOM_STOPS]);
+    expect(stepZoomPercent(400, 1)).toBe(400);
+
+    // Walk all stops downward from 400% -> 1%
+    let down = 400;
+    const walkedDown = [down];
+    while (down > 1) {
+      down = stepZoomPercent(down, -1);
+      walkedDown.push(down);
+    }
+    expect(walkedDown).toEqual([...ZOOM_STOPS].reverse());
+    expect(stepZoomPercent(1, -1)).toBe(1);
+
+    // Off-stop values snap to strictly adjacent stops
+    expect(stepZoomPercent(30, -1)).toBe(25);
+    expect(stepZoomPercent(30, 1)).toBe(50);
+    expect(stepZoomPercent(13, -1)).toBe(10);
+    expect(stepZoomPercent(13, 1)).toBe(15);
+    expect(stepZoomPercent(3, -1)).toBe(2);
+    expect(stepZoomPercent(3, 1)).toBe(5);
+
+    // Non-finite and out-of-range inputs normalize before stepping
+    expect(stepZoomPercent(Number.NaN, 1)).toBe(125);
+    expect(stepZoomPercent(Number.NaN, -1)).toBe(75);
+    expect(stepZoomPercent(-50, 1)).toBe(2);
+    expect(stepZoomPercent(-50, -1)).toBe(1);
+    expect(stepZoomPercent(999, 1)).toBe(400);
+    expect(stepZoomPercent(999, -1)).toBe(375);
+  });
+
+  it('safely ignores legacy defaultBackend and unknown fields, preserves valid fields during partial corruption, and drops legacy fields on save', () => {
     const mem = new MemoryStorage();
     mem.setItem(
       UI_PREFERENCES_STORAGE_KEY,
       JSON.stringify({
         gridVisible: false,
         snapToGrid: 'yes',
-        defaultBackend: 'dropbox',
+        defaultBackend: 'localstorage',
         paletteCollapsed: true,
         zoomPercent: 'huge',
+        unknownLegacyField: 42,
       }),
     );
 
-    expect(loadPreferences(mem)).toEqual({
+    const loaded = loadPreferences(mem);
+    expect(loaded).toEqual({
       gridVisible: false,
       snapToGrid: true,
-      defaultBackend: 'indexeddb',
       paletteCollapsed: true,
       zoomPercent: 100,
+      pinnedEnabled: true,
     });
+    expect('defaultBackend' in loaded).toBe(false);
+
+    // Subsequent update writes clean 5-field UIPreferences without legacy defaultBackend.
+    const store = new PreferencesStore(mem);
+    store.update({ zoomPercent: 125 });
+    const rawSaved = JSON.parse(mem.getItem(UI_PREFERENCES_STORAGE_KEY) ?? '{}') as Record<
+      string,
+      unknown
+    >;
+    expect(rawSaved).toEqual({
+      gridVisible: false,
+      snapToGrid: true,
+      paletteCollapsed: true,
+      zoomPercent: 125,
+      pinnedEnabled: true,
+    });
+    expect('defaultBackend' in rawSaved).toBe(false);
+
+    // Non-boolean pinnedEnabled also falls back safely to default true
+    mem.setItem(
+      UI_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        gridVisible: true,
+        snapToGrid: true,
+        paletteCollapsed: false,
+        zoomPercent: 100,
+        pinnedEnabled: 'no',
+      }),
+    );
+    expect(loadPreferences(mem).pinnedEnabled).toBe(true);
 
     for (const badRaw of ['{bad-json', 'null', '[]', '42']) {
       mem.setItem(UI_PREFERENCES_STORAGE_KEY, badRaw);

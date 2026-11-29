@@ -101,7 +101,7 @@ describe('resolvePublicAssetUrl', () => {
 });
 
 describe('parseSampleManifest', () => {
-  it('parses valid 6-sample and empty manifests while omitting undefined docPath keys', () => {
+  it('parses valid 7-sample and empty manifests while omitting undefined docPath keys', () => {
     const raw = JSON.stringify({
       schemaVersion: SAMPLE_MANIFEST_SCHEMA_VERSION,
       samples: [
@@ -144,12 +144,19 @@ describe('parseSampleManifest', () => {
           path: '/samples/dot-matrix-switch-scanner.json',
           docPath: 'docs/samples/dot-matrix-switch-scanner.md',
         },
+        {
+          id: 'simple-8-bit-alu',
+          title: 'Simple 8-Bit ALU',
+          description: '8-bit combinational ALU with 3 inputs, scope, and 4 status LEDs.',
+          path: '/samples/simple-8-bit-alu.json',
+          docPath: 'docs/samples/simple-8-bit-alu.md',
+        },
       ],
     });
 
     const parsed: SampleManifestV1 = parseSampleManifest(raw);
     expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.samples).toHaveLength(6);
+    expect(parsed.samples).toHaveLength(7);
     expect(parsed.samples[0]).toEqual({
       id: '8-bit-adder-with-gates',
       title: '8-Bit Adder with Gates',

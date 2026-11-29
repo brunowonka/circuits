@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 920" width="1280" height="920" role="img" aria-labelledby="title desc">
   <title id="title">05 — PixiJS v8 Renderer Theme, Canvas Interaction, Contention &amp; LOD Specification</title>
-  <desc id="desc">Four-panel specification sheet defining Dark Hardware CAD hex/alpha tokens for web/src/renderer/theme.ts (1u = 24px), interactive wire/marquee/Snap/Fit behaviors, multi-driver contention canvas overlays, and 25%-400% zoom LOD rules.</desc>
+  <desc id="desc">Four-panel specification sheet defining Dark Hardware CAD hex/alpha tokens for web/src/renderer/theme.ts (1u = 24px), interactive wire/marquee/Snap/Fit behaviors, multi-driver contention canvas overlays, and extended 1%-400% zoom LOD and major-grid attenuation rules.</desc>
   <defs>
     <style>
       .bg-canvas { fill: #F8F9FA; }
@@ -30,7 +30,7 @@
   <rect x="0" y="0" width="1280" height="920" class="bg-canvas" />
 
   <!-- Header -->
-  <text x="20" y="28" class="txt-title">PHASE 3 RENDERER SPEC — Dark-CAD Palette, Interaction States, Contention Overlay &amp; Zoom LOD (1u = 24px)</text>
+  <text x="20" y="28" class="txt-title">RENDERER SPEC — Dark-CAD Palette, Interaction States, Contention Overlay &amp; Extended 1%–400% LOD (1u = 24px)</text>
 
   <!-- ======================================================================= -->
   <!-- PANEL 1 (TOP-LEFT): DARK HARDWARE CAD HEX & ALPHA PALETTE               -->
@@ -54,7 +54,7 @@
       <text x="36" y="45" class="txt-mono-sm">#30363d • Minor 1u grid dots (r=1.2px, alpha 0.75)</text>
 
       <rect x="0" y="60" width="28" height="22" rx="3" fill="#21262d" stroke="#ADB5BD" />
-      <text x="36" y="75" class="txt-mono-sm">#21262d • Major 5u lines (1px, a=0.85) &amp; recess well</text>
+      <text x="36" y="75" class="txt-mono-sm">#21262d • Major 5u/25u/125u lines (a=0.85/0.55/0.40)</text>
 
       <!-- Component Surfaces -->
       <rect x="0" y="90" width="28" height="22" rx="3" fill="#161b22" stroke="#ADB5BD" />
@@ -74,7 +74,7 @@
       <text x="36" y="225" class="txt-mono-sm">#3b82f6 • Signal High 1 (3px wire) &amp; sel glow (7px)</text>
 
       <rect x="0" y="240" width="28" height="22" rx="3" fill="#93c5fd" stroke="#ADB5BD" />
-      <text x="36" y="255" class="txt-mono-sm">#93c5fd • Wire hover / selected core (3px)</text>
+      <text x="36" y="255" class="txt-mono-sm">#93c5fd • Wire hover / Pinned HUD card (#1c2128 bg)</text>
 
       <rect x="0" y="270" width="28" height="22" rx="3" fill="#2563eb" stroke="#ADB5BD" />
       <text x="36" y="285" class="txt-mono-sm">#2563eb • Marquee (a=0.14), ghost (0.18), sel (0.08)</text>
@@ -174,7 +174,7 @@
       <rect x="34" y="58" width="176" height="74" fill="#2563eb" fill-opacity="0.10" stroke="#3b82f6" stroke-width="1.25" stroke-dasharray="4 3" />
       <text x="122" y="92" text-anchor="middle" class="txt-cad">Fit AABB (+16px)</text>
       <text x="122" y="108" text-anchor="middle" class="txt-cad-muted">Pad T/B:68 L/R:48</text>
-      <text x="122" y="122" text-anchor="middle" class="txt-cad-muted">Clamp [0.25, 1.50]</text>
+      <text x="122" y="122" text-anchor="middle" class="txt-cad-muted">Clamp [0.01, 1.50]</text>
 
       <text x="14" y="176" class="txt-cad">Empty Fit:</text>
       <text x="14" y="192" class="txt-cad-muted">zoom=1.0, pan=(48, 72)</text>
@@ -187,9 +187,9 @@
       <text x="12" y="20" class="txt-mono-sm">• Wire Select: single WireSegment click (Shift/Cmd toggles); hover 4px #93c5fd halo (cursor: pointer)</text>
       <text x="12" y="38" class="txt-mono-sm">• Snap: 1u = live 24px step; Snap: OFF = smooth pixel preview + Math.round(1u) commit on drop</text>
       <text x="12" y="56" class="txt-mono-sm">• Wiring (W): always integer grid-snapped; Pin &gt; Existing Wire Segment &gt; Grid (radius 0.45u / min 10px)</text>
-      <text x="12" y="74" class="txt-mono-sm">• Wheel Zoom: cursor-centered continuous [25..400%]; +/- Buttons: ±25% around viewport center</text>
+      <text x="12" y="74" class="txt-mono-sm">• Wheel Zoom: continuous [1..400%]; +/- Stops: [1,2,5,10,15,20,25] &lt; 25% &amp; ±25% &gt;= 25%</text>
       <text x="12" y="92" class="txt-mono-sm">• Ephemeral Pan (panX, panY in renderer/) vs Persisted zoomPercent (UIPreferences)</text>
-      <text x="12" y="108" class="txt-mono-sm">• Marquee: empty Select (V) drag &gt; 4px screen; unified intersecting AABB (parts + wire segments)</text>
+      <text x="12" y="108" class="txt-mono-sm">• Marquee: empty Select (V) drag &gt; 4px; unified world intersecting AABB (excl. corner HUD)</text>
     </g>
   </g>
 
@@ -255,11 +255,11 @@
   </g>
 
   <!-- ======================================================================= -->
-  <!-- PANEL 4 (BOTTOM-RIGHT): 4-TIER ZOOM LOD MATRIX (25% - 400%)             -->
+  <!-- PANEL 4 (BOTTOM-RIGHT): EXTENDED ZOOM LOD & GRID MATRIX (1% - 400%)     -->
   <!-- ======================================================================= -->
   <g transform="translate(650, 480)">
     <rect x="0" y="0" width="610" height="420" rx="6" class="card" />
-    <text x="16" y="26" class="txt-h2">4. 4-TIER ZOOM LEVEL-OF-DETAIL (LOD) MATRIX (25% – 400%)</text>
+    <text x="16" y="26" class="txt-h2">4. EXTENDED ZOOM LOD &amp; MAJOR-GRID ATTENUATION (1% – 400%)</text>
     <g transform="translate(588, 22)">
       <circle cx="0" cy="0" r="10" class="callout-circle" />
       <text x="0" y="0" class="callout-num">4</text>
@@ -267,33 +267,40 @@
     <line x1="12" y1="38" x2="598" y2="38" class="divider" />
 
     <!-- LOD Table Cards -->
-    <g transform="translate(16, 52)">
+    <g transform="translate(16, 50)">
       <!-- Tier 1 -->
-      <rect x="0" y="0" width="578" height="78" rx="4" class="panel-subtle" />
-      <text x="12" y="20" class="txt-accent">Tier 1: &gt;= 75% (0.75 .. 4.00)</text>
-      <text x="12" y="38" class="txt-mono-sm">Grid: Minor 1u dots (#30363d, a=0.75) + Major 5u lines (#21262d, a=0.85)</text>
-      <text x="12" y="54" class="txt-mono-sm">Text: All primary labels, DIP pin names, Nt clock text, IN/OUT, contention pill</text>
-      <text x="12" y="70" class="txt-mono-sm">Detail: Full detail (r=3px pin dots, 2px/3px wires, 6x6px selection handles)</text>
+      <rect x="0" y="0" width="578" height="58" rx="4" class="panel-subtle" />
+      <text x="12" y="18" class="txt-accent">Tier 1: &gt;= 75% (0.75..4.00) | 51%–74% fades 1u dots (a=0.35)</text>
+      <text x="12" y="34" class="txt-mono-sm">Grid: Minor 1u dots (#30363d, a=0.75 / 0.35) + Major 5u (120px) lines (#21262d, a=0.85)</text>
+      <text x="12" y="49" class="txt-mono-sm">Detail: Full text, pin dots (r=3px), 2/3px wires, 6x6px handles; Pinned HUD 100% in corner</text>
 
       <!-- Tier 2 -->
-      <rect x="0" y="88" width="578" height="74" rx="4" class="panel-subtle" />
-      <text x="12" y="108" class="txt-accent">Tier 2: 51% – 74% (0.51 .. 0.74)</text>
-      <text x="12" y="126" class="txt-mono-sm">Grid: Minor 1u dots fade (alpha = 0.35) + Major 5u lines visible</text>
-      <text x="12" y="144" class="txt-mono-sm">Text &amp; Detail: All labels, micro-text &amp; pin dots remain visible</text>
+      <rect x="0" y="64" width="578" height="58" rx="4" class="panel-subtle" />
+      <text x="12" y="82" class="txt-accent">Tier 2: 35% – 50% (0.35..0.50)</text>
+      <text x="12" y="98" class="txt-mono-sm">Grid: Minor 1u dots HIDDEN (&lt;= 50%); Major 5u lines stay visible (a=0.85)</text>
+      <text x="12" y="113" class="txt-mono-sm">Detail: Micro-labels hidden &lt; 50%; pin dots &lt; 45%; wire &gt;= 1.25px; Corner Pinned HUD 100%</text>
 
       <!-- Tier 3 -->
-      <rect x="0" y="172" width="578" height="84" rx="4" class="panel-subtle" />
-      <text x="12" y="192" class="txt-accent">Tier 3: 35% – 50% (0.35 .. 0.50)</text>
-      <text x="12" y="210" class="txt-mono-sm">Grid: Minor 1u dots HIDDEN (&lt;= 50%); Major 5u (120px) lines stay visible</text>
-      <text x="12" y="226" class="txt-mono-sm">Text: Micro-labels HIDDEN (&lt; 50%: DIP pins, Nt, IN/OUT, contention pill); labels visible</text>
-      <text x="12" y="242" class="txt-mono-sm">Detail: Pin dots hidden &lt; 45% (unless hover/snap); wire screen width &gt;= 1.25px</text>
+      <rect x="0" y="128" width="578" height="58" rx="4" class="panel-subtle" />
+      <text x="12" y="146" class="txt-accent">Tier 3: 20% – 34% (0.20..0.34)</text>
+      <text x="12" y="162" class="txt-mono-sm">Grid: Minor 1u dots HIDDEN; Major 5u (120px, a=0.85) lines stay visible (&gt;= 24px screen)</text>
+      <text x="12" y="177" class="txt-mono-sm">Detail: Primary labels hidden &lt; 35% (unless sel/err); wire &gt;= 1.25px; handles &gt;= 5px</text>
 
       <!-- Tier 4 -->
-      <rect x="0" y="266" width="578" height="86" rx="4" class="panel-subtle" />
-      <text x="12" y="286" class="txt-danger">Tier 4: 25% – 34% (0.25 .. 0.34)</text>
-      <text x="12" y="304" class="txt-mono-sm">Grid: Minor 1u dots HIDDEN; Major 5u lines stay visible</text>
-      <text x="12" y="320" class="txt-mono-sm">Text: Primary labels HIDDEN (&lt; 35%) except on selected or errored components</text>
-      <text x="12" y="336" class="txt-mono-sm">Detail: Wire screen width clamped &gt;= 1.25px; selection handles clamped &gt;= 5px screen</text>
+      <rect x="0" y="192" width="578" height="62" rx="4" class="panel-subtle" />
+      <text x="12" y="210" class="txt-accent">Tier 4: 4% – 19% (0.04..0.19) — Deep Zoom Major-Grid LOD</text>
+      <text x="12" y="226" class="txt-mono-sm">Grid: Major grid steps up to 25u (600px world, alpha = 0.55) -&gt; 24px–114px screen gap</text>
+      <text x="12" y="241" class="txt-mono-sm">Detail: O(1)-bounded lines; Corner Pinned HUD cards stay crisp at 100% (pinnedHudLayer)</text>
+
+      <!-- Tier 5 -->
+      <rect x="0" y="260" width="578" height="62" rx="4" class="panel-subtle" />
+      <text x="12" y="278" class="txt-danger">Tier 5: 1% – 3% (0.01..0.03) — Macro Overview Floor (MIN_CAMERA_ZOOM = 0.01)</text>
+      <text x="12" y="294" class="txt-mono-sm">Grid: Major grid steps up to 125u (3,000px world, alpha = 0.40) -&gt; 30px–90px screen gap</text>
+      <text x="12" y="309" class="txt-mono-sm">Detail: Zero Moire (&lt;= ~45 lines/axis); FIT_MIN_ZOOM = 0.01; see 13 for pinned IO specs</text>
+
+      <!-- Adaptive Stops Summary -->
+      <rect x="0" y="328" width="578" height="28" rx="4" class="ctrl-primary" />
+      <text x="12" y="346" class="txt-accent">ZOOM_STOPS: [1, 2, 5, 10, 15, 20, 25, 50, 75, 100, ..., 400]% (PreferencesStore)</text>
     </g>
   </g>
 </svg>

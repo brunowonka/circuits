@@ -39,6 +39,7 @@ export interface ComponentParams {
   readonly height?: number;
   readonly lineStyle?: AnnotationLineStyle;
   readonly fontSize?: AnnotationFontSize;
+  readonly pinned?: boolean;
 }
 
 export interface PlacedComponent {
@@ -49,6 +50,35 @@ export interface PlacedComponent {
   readonly rotation: RotationDeg;
   readonly label: string;
   readonly params: ComponentParams;
+  readonly isolatedPins?: readonly string[];
+}
+
+export function withComponentIsolatedPins(
+  comp: PlacedComponent,
+  isolatedPins: readonly string[] | undefined,
+): PlacedComponent {
+  const unique =
+    isolatedPins === undefined
+      ? []
+      : Array.from(new Set(isolatedPins.filter((name) => name.trim().length > 0)));
+  if (unique.length === 0) {
+    if (!('isolatedPins' in comp)) {
+      return comp;
+    }
+    return {
+      id: comp.id,
+      typeId: comp.typeId,
+      x: comp.x,
+      y: comp.y,
+      rotation: comp.rotation,
+      label: comp.label,
+      params: comp.params,
+    };
+  }
+  return {
+    ...comp,
+    isolatedPins: unique,
+  };
 }
 
 export interface WireSegment {
@@ -152,6 +182,23 @@ export function isAnnotationTypeId(typeId: string): typeId is AnnotationTypeId {
 
 export function isCustomComponentTypeId(typeId: string): typeId is CustomComponentTypeId {
   return typeId.startsWith('custom_') && typeId.length > 'custom_'.length;
+}
+
+export const PINNABLE_IO_TYPE_IDS: ReadonlySet<BuiltinComponentTypeId> =
+  new Set<BuiltinComponentTypeId>([
+    'io_button',
+    'io_switch',
+    'io_input_8',
+    'io_led',
+    'io_7seg',
+    'io_color_led',
+    'io_scope_8',
+    'io_ascii_display',
+    'io_dot_matrix_16',
+  ]);
+
+export function isPinnableIoType(typeId: string): boolean {
+  return PINNABLE_IO_TYPE_IDS.has(typeId as BuiltinComponentTypeId);
 }
 
 export function createEmptySchematic(): SchematicDocument {

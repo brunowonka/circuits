@@ -72,11 +72,8 @@
     <text x="26" y="232" class="txt-mono-sm">Inputs (West):  A0, A1, B0, B1, CIN</text>
     <text x="26" y="248" class="txt-mono-sm">Outputs (East): S0, S1, COUT</text>
 
-    <text x="16" y="282" class="txt-h2">STORAGE PREFERENCE (REQ-STOR-001 / 002)</text>
-    <rect x="16" y="292" width="180" height="28" rx="4" class="ctrl-primary" />
-    <text x="106" y="310" text-anchor="middle" class="txt-accent">● IndexedDB</text>
-    <rect x="204" y="292" width="180" height="28" rx="4" class="ctrl" />
-    <text x="294" y="310" text-anchor="middle" class="txt-sm">○ localStorage (~5MB)</text>
+    <rect x="16" y="276" width="368" height="36" rx="4" class="panel-subtle" />
+    <text x="26" y="298" class="txt-muted">Storage: Browser IndexedDB (REQ-STOR-001)</text>
 
     <text x="16" y="346" class="txt-muted">Tip: Click any component or wire to inspect properties.</text>
   </g>
@@ -157,9 +154,10 @@
     <rect x="16" y="200" width="368" height="32" rx="4" class="ctrl" />
     <text x="200" y="220" text-anchor="middle" class="txt-sm">Snap Group to Grid &amp; Rubber-Band Attached Nets</text>
 
-    <line x1="12" y1="252" x2="388" y2="252" class="divider" />
-    <text x="16" y="276" class="txt-muted">Individual labels and parameters are hidden while</text>
-    <text x="16" y="292" class="txt-muted">multiple heterogeneous items are selected.</text>
+    <line x1="12" y1="248" x2="388" y2="248" class="divider" />
+    <text x="16" y="268" class="txt-muted">Individual labels and parameters are hidden while</text>
+    <text x="16" y="284" class="txt-muted">multiple heterogeneous items are selected.</text>
+    <text x="16" y="302" class="txt-mono-sm">⌘D clones components disconnected (no auto-connect).</text>
 
     <rect x="16" y="324" width="368" height="32" rx="5" class="ctrl-danger" />
     <text x="200" y="344" text-anchor="middle" class="txt-danger">Delete Selected 5 Items (⌫)</text>
@@ -214,8 +212,8 @@
     <circle cx="180" cy="270" r="3.5" fill="#2563EB" />
     <text x="194" y="264" class="txt-mono-sm" fill="#1D4ED8">T-Junction Merge (deg=3)</text>
 
-    <text x="16" y="342" class="txt-muted">REQ-EDIT-004 / 005: Strictly horizontal/vertical segments;</text>
-    <text x="16" y="358" class="txt-muted">terminating on an existing segment merges nets + adds dot.</text>
+    <text x="16" y="342" class="txt-muted">REQ-EDIT-004 / 005: Drop isolates pins (no auto-connect);</text>
+    <text x="16" y="358" class="txt-muted">wire tool merges nets + adds dot on segment endpoints.</text>
   </g>
 
   <!-- ======================================================================= -->
@@ -232,7 +230,7 @@
 
     <!-- Top Sub-diagram: Rubber-banding dogleg -->
     <rect x="16" y="48" width="368" height="128" fill="url(#grid20)" stroke="#DEE2E6" />
-    <text x="26" y="66" class="txt-mono-sm">Rubber-Banding Connected Wires (REQ-EDIT-006):</text>
+    <text x="26" y="66" class="txt-mono-sm">Rubber-Banding &amp; Drag Auto-Connect (REQ-EDIT-006):</text>
     <!-- Prior ghost position -->
     <rect x="190" y="76" width="56" height="36" rx="4" class="ghost" />
     <polyline points="80,94 190,94" stroke="#ADB5BD" stroke-width="1.5" stroke-dasharray="3 3" fill="none" />

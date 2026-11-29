@@ -104,7 +104,7 @@ describe('Phase 7 Tier 3: Pairwise Feature Interaction Tests (14 Tests)', () => 
     await expect(service.fetchManifest()).rejects.toMatchObject({ code: 'SAMPLE_FETCH_FAILED' });
     failFirstManifest = false;
     const manifest = await service.fetchManifest();
-    expect(manifest.samples).toHaveLength(6);
+    expect(manifest.samples).toHaveLength(7);
     const first = manifest.samples[0];
     expect(first).toBeDefined();
     if (!first) return;
@@ -130,7 +130,6 @@ describe('Phase 7 Tier 3: Pairwise Feature Interaction Tests (14 Tests)', () => 
     const storageService = createProjectStorageService({
       localStorage: storage,
       idbFactory,
-      defaultBackend: 'localstorage',
     });
     const simClient = new SimulationClient({
       workerFactory: () => transport,
@@ -186,7 +185,7 @@ describe('Phase 7 Tier 3: Pairwise Feature Interaction Tests (14 Tests)', () => 
   });
 
   it('T3-P7-03: F2 x F3 — Discard Edits on dirty workspace -> clean sample load -> edit -> explicit save to IndexedDB', async () => {
-    const h = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h = await makeHarness();
     h.workspace.placeComponent('gate_or', pt(3, 3), { label: 'TempDraft' });
     expect(h.workspace.isDirty).toBe(true);
 
@@ -205,7 +204,7 @@ describe('Phase 7 Tier 3: Pairwise Feature Interaction Tests (14 Tests)', () => 
 
     h.workspace.placeComponent('anno_label', pt(8, 8), { label: 'Lab Note' });
     expect(h.workspace.isDirty).toBe(true);
-    expect(await h.workspace.saveActiveProject('indexeddb')).toBe(true);
+    expect(await h.workspace.saveActiveProject()).toBe(true);
     const saved = await h.storageService.listProjects();
     expect(saved).toHaveLength(1);
     expect(saved[0]?.title).toBe('7-Segment Encoder');
@@ -354,7 +353,7 @@ describe('Phase 7 Tier 3: Pairwise Feature Interaction Tests (14 Tests)', () => 
   });
 
   it('T3-P7-09: F3 x F5 — Sample 2 load -> save & export .json bundle -> re-import into fresh harness & simulate', async () => {
-    const h1 = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h1 = await makeHarness();
     await loadSampleSlug(h1, '8-bit-counter-with-gates');
     expect(await h1.workspace.saveActiveProject()).toBe(true);
     const exported = await h1.workspace.exportProjectBundle();
@@ -362,7 +361,7 @@ describe('Phase 7 Tier 3: Pairwise Feature Interaction Tests (14 Tests)', () => 
     if (!exported) return;
 
     const h2 = await makeHarness();
-    await h2.workspace.requestImportBundle(exported.jsonText, 'indexeddb');
+    await h2.workspace.requestImportBundle(exported.jsonText);
     await h2.workspace.waitForWorkerSync();
     const schematic = h2.workspace.activeProject.schematic;
     const clockBtn = findComponentByLabel(schematic, 'Clock', 'io_button');

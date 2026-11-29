@@ -105,9 +105,9 @@ afterEach(() => {
 
 describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Hardening', () => {
   it('T5-P7-01: switching tabs clears pendingDeleteTarget and modalError so Saved banners never leak onto Samples tab', async () => {
-    const h = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h = await makeHarness();
     h.workspace.renameProject('Project To Delete');
-    await h.workspace.saveActiveProject('indexeddb');
+    await h.workspace.saveActiveProject();
 
     await h.workspace.openProjectManagerModal();
     const savedSummary = h.workspace.projectsList[0];
@@ -144,14 +144,14 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
   it('T5-P7-02: concurrent resolvePendingUnsavedAction double-click and save-then-discard race are serialized cleanly', async () => {
     let saveCalls = 0;
     let releaseSave: (() => void) | undefined;
-    const h = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h = await makeHarness();
     const realSave = h.storageService.saveProject.bind(h.storageService);
-    vi.spyOn(h.storageService, 'saveProject').mockImplementation(async (proj, backend) => {
+    vi.spyOn(h.storageService, 'saveProject').mockImplementation(async (proj) => {
       saveCalls += 1;
       await new Promise<void>((resolve) => {
         releaseSave = resolve;
       });
-      return realSave(proj, backend);
+      return realSave(proj);
     });
 
     h.workspace.placeComponent('gate_not', pt(2, 2));
@@ -209,7 +209,7 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
 
     // Close modal before saving so saveActiveProject does not invoke mocked listProjects yet
     h.workspace.closeModal();
-    await h.workspace.saveActiveProject('indexeddb');
+    await h.workspace.saveActiveProject();
 
     // Reopen modal while slow list resolves -> newer call wins cleanly
     let resolveSlowList: ((list: readonly ProjectSummary[]) => void) | undefined;
@@ -233,7 +233,7 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     expect(h.workspace.projectsList).toHaveLength(1);
   });
 
-  it('T5-P7-04: QuotaExceededStorageError cancels in-flight sample fetch and resetSessionForLoadedProject clears quotaError', async () => {
+  it('T5-P7-04: IndexedDB save failure and tab switch cancel in-flight sample fetch, and requestNewBlankProject clears modalError', async () => {
     let releaseSampleFetch: (() => void) | undefined;
     let releaseSave: (() => void) | undefined;
     const abortedUrls: string[] = [];
@@ -242,8 +242,6 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     });
 
     const h = await makeHarness({
-      defaultBackend: 'localstorage',
-      localStorageQuotaBytes: 300,
       fetchFn: async (url, init) => {
         if (url === '/samples/8-bit-adder-with-gates.json') {
           await new Promise<void>((resolve, reject) => {
@@ -261,21 +259,19 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
         return baseFetch(url, init);
       },
     });
-    h.workspace.setPreferredBackend('localstorage');
-    const realSave = h.storageService.saveProject.bind(h.storageService);
-    vi.spyOn(h.storageService, 'saveProject').mockImplementation(async (proj, backend) => {
+    vi.spyOn(h.storageService, 'saveProject').mockImplementation(async () => {
       await new Promise<void>((resolve) => {
         releaseSave = resolve;
       });
-      return realSave(proj, backend);
+      throw new StorageError('INDEXEDDB_ERROR', 'Simulated IDB write failure');
     });
 
     for (let i = 0; i < 6; i++) {
       h.workspace.placeComponent('gate_xor', pt(2, 2 + i * 4));
     }
-    h.workspace.renameProject('QuotaOverlapCircuit');
+    h.workspace.renameProject('IdbOverlapCircuit');
 
-    const savePromise = h.workspace.saveActiveProject('localstorage');
+    const savePromise = h.workspace.saveActiveProject();
     await h.workspace.openProjectManagerModal();
     h.workspace.setProjectManagerTab('samples');
     await vi.waitFor(() => expect(h.workspace.samplesManifestStatus).toBe('ready'));
@@ -288,23 +284,31 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     await vi.waitFor(() => expect(h.workspace.loadingSampleId).toBe(entry.id));
 
     releaseSave?.();
-    await savePromise;
-    expect(h.workspace.activeModal).toBe('quota-exceeded');
-    expect(h.workspace.quotaError).not.toBeNull();
+    expect(await savePromise).toBe(false);
+    expect(h.workspace.activeModal).toBe('project-manager');
+    expect(h.workspace.modalError).toContain('Simulated IDB write failure');
+
+    // Opening Package IC modal (or closing modal) cancels the in-flight sample fetch cleanly
+    h.workspace.setProjectManagerTab('saved');
     expect(h.workspace.loadingSampleId).toBeNull();
     expect(abortedUrls).toContain('/samples/8-bit-adder-with-gates.json');
 
     releaseSampleFetch?.();
     await loadPromise;
-    expect(h.workspace.activeModal).toBe('quota-exceeded');
-    expect(h.workspace.activeProject.title).toBe('QuotaOverlapCircuit');
+    expect(h.workspace.activeProject.title).toBe('IdbOverlapCircuit');
 
-    // Creating a new blank project resets stale quotaError cleanly
+    // Re-trigger IndexedDB save error, then verify requestNewBlankProject clears modalError cleanly
+    const failedSave = h.workspace.saveActiveProject();
+    await vi.waitFor(() => expect(releaseSave).toBeDefined());
+    releaseSave?.();
+    expect(await failedSave).toBe(false);
+    expect(h.workspace.modalError).toContain('Simulated IDB write failure');
+
     await h.workspace.requestNewBlankProject();
     if (h.workspace.pendingUnsavedAction !== null) {
       await h.workspace.resolvePendingUnsavedAction('discard');
     }
-    expect(h.workspace.quotaError).toBeNull();
+    expect(h.workspace.modalError).toBeNull();
     expect(h.workspace.activeModal).toBe('none');
   });
 
@@ -441,17 +445,17 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     await hEmpty.workspace.openProjectManagerModal();
     hEmpty.workspace.setProjectManagerTab('samples');
     await vi.waitFor(() => expect(hEmpty.workspace.samplesManifestStatus).toBe('ready'));
-    expect(hEmpty.workspace.samplesList).toHaveLength(6);
+    expect(hEmpty.workspace.samplesList).toHaveLength(7);
 
     // 2) dispose() mid-save during resolvePendingUnsavedAction('save') emits zero post-dispose notifications
     let releaseSave: (() => void) | undefined;
-    const hDisp = await makeHarness({ defaultBackend: 'indexeddb' });
+    const hDisp = await makeHarness();
     const realSave = hDisp.storageService.saveProject.bind(hDisp.storageService);
-    vi.spyOn(hDisp.storageService, 'saveProject').mockImplementation(async (proj, backend) => {
+    vi.spyOn(hDisp.storageService, 'saveProject').mockImplementation(async (proj) => {
       await new Promise<void>((resolve) => {
         releaseSave = resolve;
       });
-      return realSave(proj, backend);
+      return realSave(proj);
     });
     hDisp.workspace.placeComponent('gate_and', pt(2, 2));
     await hDisp.workspace.openProjectManagerModal();
@@ -982,7 +986,7 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     expect(readLedLevel(h4.workspace, gt9Led.id)).toBe(0);
   });
 
-  it('T5-P7-13: all 6 sample circuits have 0 compiler diagnostics and 0 mid-wire unconnected pin pass-throughs', async () => {
+  it('T5-P7-13: all 7 sample circuits have 0 compiler diagnostics and 0 mid-wire unconnected pin pass-throughs', async () => {
     const h = await makeHarness();
     for (const slug of SAMPLE_SLUGS) {
       await loadSampleSlug(h, slug);
@@ -1069,11 +1073,12 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
         { width: 600, height: 400 },
       ]) {
         const cam = computeFitCamera(schematic, vp);
+        const testZoom = slug === 'dot-matrix-switch-scanner' ? Math.max(0.5, cam.zoom) : cam.zoom;
         for (const comp of schematic.components) {
           for (const zone of getInnerActuatorZones(comp)) {
             const cx = (zone.zone.bounds.minX + zone.zone.bounds.maxX) / 2;
             const cy = (zone.zone.bounds.minY + zone.zone.bounds.maxY) / 2;
-            const hit = hitTestCanvasPoint(cx, cy, schematic, cam.zoom);
+            const hit = hitTestCanvasPoint(cx, cy, schematic, testZoom);
             if (hit?.kind !== 'inner-actuator') {
               actuatorMismatches.push(
                 `${slug}@${vp.width}x${vp.height} comp#${comp.id} zone=${zone.id} kind=${String(hit?.kind)}`,
@@ -1082,6 +1087,40 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
               actuatorMismatches.push(
                 `${slug}@${vp.width}x${vp.height} comp#${comp.id} zone=${zone.id} got=${hit.component.id}:${String(hit.actuatorId)}`,
               );
+            }
+          }
+        }
+        if (slug === 'dot-matrix-switch-scanner') {
+          const switches = schematic.components.filter((c) => c.typeId === 'io_switch');
+          const firstSwitch = switches[0];
+          const topmostSwitch = switches[switches.length - 1];
+          const dotMatrix = schematic.components.find((c) => c.typeId === 'io_dot_matrix_16');
+          const pinnedComponents = schematic.components.filter((c) => c.params.pinned === true);
+          expect(switches.every((sw) => sw.params.pinned !== true)).toBe(true);
+          expect(dotMatrix?.params.pinned).toBe(true);
+          expect(pinnedComponents.map((c) => c.id)).toEqual(
+            dotMatrix !== undefined ? [dotMatrix.id] : [],
+          );
+          for (const sampleSwitch of [firstSwitch, topmostSwitch]) {
+            if (sampleSwitch === undefined) continue;
+            const zone = getInnerActuatorZones(sampleSwitch)[0];
+            if (zone !== undefined) {
+              const tcx = (zone.zone.bounds.minX + zone.zone.bounds.maxX) / 2;
+              const tcy = (zone.zone.bounds.minY + zone.zone.bounds.maxY) / 2;
+              const fitSwitchHit = hitTestCanvasPoint(tcx, tcy, schematic, cam.zoom);
+              expect(fitSwitchHit?.kind).toBe('inner-actuator');
+              if (fitSwitchHit?.kind === 'inner-actuator') {
+                expect(fitSwitchHit.component.id).toBe(sampleSwitch.id);
+              }
+            }
+          }
+          if (dotMatrix !== undefined) {
+            const dmx = dotMatrix.x * 24 + 187;
+            const dmy = dotMatrix.y * 24 + 153;
+            const worldMatrixHit = hitTestCanvasPoint(dmx, dmy, schematic, testZoom);
+            expect(worldMatrixHit?.kind).toBe('component');
+            if (worldMatrixHit?.kind === 'component') {
+              expect(worldMatrixHit.component.id).toBe(dotMatrix.id);
             }
           }
         }

@@ -12,6 +12,7 @@ import {
   formatByteValue,
   getComponentDescriptor,
   isAnnotationTypeId,
+  isPinnableIoType,
   rgb332ToRgb,
 } from '../../core';
 import {
@@ -441,28 +442,6 @@ function handleInputEnter(event: KeyboardEvent): void {
           </div>
         </div>
       </section>
-
-      <section class="section">
-        <h3 class="section-title">STORAGE PREFERENCE</h3>
-        <div class="segmented">
-          <button
-            type="button"
-            class="seg-btn"
-            class:active={workspace.preferences.defaultBackend === 'indexeddb'}
-            onclick={() => workspace.setPreferredBackend('indexeddb')}
-          >
-            IndexedDB
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            class:active={workspace.preferences.defaultBackend === 'localstorage'}
-            onclick={() => workspace.setPreferredBackend('localstorage')}
-          >
-            localStorage (~5MB)
-          </button>
-        </div>
-      </section>
     </div>
   {:else if workspace.inspectorMode === 'single' && selectedComp !== null}
     {@const pinNodes =
@@ -537,6 +516,28 @@ function handleInputEnter(event: KeyboardEvent): void {
 
       <section class="section">
         <h3 class="section-title">COMPONENT PARAMETERS</h3>
+
+        {#if isPinnableIoType(selectedComp.typeId)}
+          {@const isPinned = selectedComp.params.pinned === true}
+          <div class="pin-display-block">
+            <span class="field-label">PINNED HUD DISPLAY</span>
+            <label class="toggle-row" class:disabled={workspace.activePeekIc !== null}>
+              <input
+                type="checkbox"
+                checked={isPinned}
+                disabled={workspace.activePeekIc !== null}
+                onchange={(e) =>
+                  workspace.updateComponentProps(selectedComp.id, {
+                    params: { pinned: (e.currentTarget as HTMLInputElement).checked },
+                  })}
+              />
+              <span>Pin to corner HUD</span>
+            </label>
+            <p class="muted-note">
+              Docks a live 100%-scale card in the top-right corner HUD across all zoom and pan views without wires.{#if !workspace.preferences.pinnedEnabled} (Global Pinned toggle is currently OFF.){/if}
+            </p>
+          </div>
+        {/if}
 
         {#if isGateType(selectedComp.typeId)}
           <div class="info-box">
@@ -1936,5 +1937,36 @@ function handleInputEnter(event: KeyboardEvent): void {
     letter-spacing: 0.04em;
     white-space: pre;
     overflow-x: auto;
+  }
+
+  .pin-display-block {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-panel-subtle);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-primary);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .toggle-row.disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .toggle-row input[type='checkbox'] {
+    margin: 0;
+    accent-color: var(--accent-primary);
+    cursor: inherit;
   }
 </style>

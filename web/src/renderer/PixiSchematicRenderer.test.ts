@@ -19,7 +19,8 @@ import {
   type SchematicRendererCallbacks,
   type SchematicRendererState,
 } from './PixiSchematicRenderer';
-import { EMPTY_FIT_CAMERA } from './camera';
+import { EMPTY_FIT_CAMERA, MIN_CAMERA_ZOOM } from './camera';
+import { computePinnedHudLayout } from './hitTest';
 import { RENDERER_COLORS } from './theme';
 
 function createCallbacks(): SchematicRendererCallbacks {
@@ -154,8 +155,17 @@ describe('PixiSchematicRenderer.ts', () => {
     renderer.syncState(makeState({ components: [comp] }));
 
     const fitCam = renderer.fitToView();
-    expect(fitCam.zoom).toBeGreaterThanOrEqual(0.25);
+    expect(fitCam.zoom).toBeGreaterThanOrEqual(MIN_CAMERA_ZOOM);
     expect(fitCam.zoom).toBeLessThanOrEqual(1.5);
+
+    renderer.setZoomPercent(1);
+    expect(renderer.getCamera().zoom).toBe(0.01);
+
+    renderer.syncState(makeState({ components: [comp], zoomPercent: 5 }));
+    expect(renderer.getCamera().zoom).toBe(0.05);
+
+    renderer.syncState(makeState({ components: [comp], zoomPercent: 0 }));
+    expect(renderer.getCamera().zoom).toBe(0.01);
 
     renderer.setZoomPercent(200);
     expect(renderer.getCamera().zoom).toBe(2);
@@ -1647,6 +1657,142 @@ describe('PixiSchematicRenderer.ts', () => {
     });
     expect(onOpenMemoryDetail).toHaveBeenCalledTimes(2);
     expect(onOpenMemoryDetail).toHaveBeenLastCalledWith(mem.id);
+
+    renderer.destroy();
+  });
+
+  it('forwards pinnedEnabled and hudTopInset to pinnedHudLayer and interaction controller, supporting HUD switch poke, select, and double-click pan', async () => {
+    const canvasListeners = new Map<string, Set<(ev: unknown) => void>>();
+    const callbacks = createCallbacks();
+    const { app } = createFakeApp();
+    const canvas = app.canvas as unknown as {
+      addEventListener: (t: string, cb: (ev: unknown) => void) => void;
+      removeEventListener: (t: string, cb: (ev: unknown) => void) => void;
+      style: Record<string, string>;
+    };
+    canvas.addEventListener = (t: string, cb: (ev: unknown) => void) => {
+      let set = canvasListeners.get(t);
+      if (!set) {
+        set = new Set();
+        canvasListeners.set(t, set);
+      }
+      set.add(cb);
+    };
+    canvas.removeEventListener = (t: string, cb: (ev: unknown) => void) => {
+      canvasListeners.get(t)?.delete(cb);
+    };
+
+    const renderer = new PixiSchematicRenderer(callbacks, {
+      createApplication: () => app,
+    });
+    await renderer.init(createFakeHostElement(1000, 800));
+
+    const sw: PlacedComponent = {
+      id: asComponentId(501),
+      typeId: 'io_switch',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 90,
+      label: 'SW_HUD',
+      params: { defaultState: 0, pinned: true },
+    };
+    const led: PlacedComponent = {
+      id: asComponentId(502),
+      typeId: 'io_led',
+      x: asGridX(100),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'FAR_LED',
+      params: { color: 'green', pinned: true },
+    };
+
+    renderer.syncState(
+      makeState({
+        components: [sw, led],
+        pinnedEnabled: true,
+        hudTopInset: 60,
+      }),
+    );
+
+    expect(app.stage.children).toHaveLength(3);
+    const pinnedHudLayer = app.stage.children[2] as Container;
+    expect(pinnedHudLayer.visible).toBe(true);
+    expect(pinnedHudLayer.children).toHaveLength(3); // trayGfx + 2 cards
+
+    const layout = computePinnedHudLayout([sw, led], { width: 1000, height: 800 }, true, 60);
+    const swCard = layout.cards[0];
+    const ledCard = layout.cards[1];
+    expect(swCard && ledCard).toBeDefined();
+    if (!swCard || !ledCard) return;
+    expect(swCard.screenRect.minY).toBe(60);
+
+    const emitCanvas = (type: string, ev: unknown) => {
+      for (const cb of canvasListeners.get(type) ?? []) {
+        cb(ev);
+      }
+    };
+
+    // Click HUD switch rocker -> invokes onToggleSwitch
+    emitCanvas('pointerdown', {
+      pointerId: 1,
+      button: 0,
+      clientX: swCard.cardCenterX + 8,
+      clientY: swCard.cardCenterY,
+      detail: 1,
+    });
+    emitCanvas('pointerup', {
+      pointerId: 1,
+      button: 0,
+      clientX: swCard.cardCenterX + 8,
+      clientY: swCard.cardCenterY,
+      detail: 1,
+    });
+    expect(callbacks.onToggleSwitch).toHaveBeenCalledWith(sw.id);
+
+    // Double-click HUD LED card -> selects LED and pans camera onto world center (101*24, 3*24)
+    emitCanvas('pointerdown', {
+      pointerId: 2,
+      button: 0,
+      clientX: ledCard.cardCenterX,
+      clientY: ledCard.cardCenterY,
+      detail: 2,
+    });
+    emitCanvas('pointerup', {
+      pointerId: 2,
+      button: 0,
+      clientX: ledCard.cardCenterX,
+      clientY: ledCard.cardCenterY,
+      detail: 2,
+    });
+    emitCanvas('dblclick', {
+      button: 0,
+      clientX: ledCard.cardCenterX,
+      clientY: ledCard.cardCenterY,
+      detail: 2,
+    });
+    expect(callbacks.onSelect).toHaveBeenCalledWith([led.id], []);
+    const camAfterPan = renderer.getCamera();
+    expect(camAfterPan.panX).toBeCloseTo(500 - 101 * 24 * camAfterPan.zoom, 4);
+    expect(camAfterPan.panY).toBeCloseTo(400 - 3 * 24 * camAfterPan.zoom, 4);
+
+    // Turning pinnedEnabled: false hides pinnedHudLayer and disables HUD clicks
+    (callbacks.onToggleSwitch as ReturnType<typeof vi.fn>).mockClear();
+    renderer.syncState(
+      makeState({
+        components: [sw, led],
+        pinnedEnabled: false,
+        hudTopInset: 60,
+      }),
+    );
+    expect(pinnedHudLayer.visible).toBe(false);
+    emitCanvas('pointerdown', {
+      pointerId: 3,
+      button: 0,
+      clientX: swCard.cardCenterX + 8,
+      clientY: swCard.cardCenterY,
+      detail: 1,
+    });
+    expect(callbacks.onToggleSwitch).not.toHaveBeenCalled();
 
     renderer.destroy();
   });

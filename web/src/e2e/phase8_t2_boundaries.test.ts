@@ -38,12 +38,7 @@ import {
 } from '../renderer';
 import pixiSchematicRendererRaw from '../renderer/PixiSchematicRenderer.ts?raw';
 import schematicSceneRaw from '../renderer/SchematicScene.ts?raw';
-import {
-  QuotaExceededStorageError,
-  StorageError,
-  exportProjectBundle,
-  parseProjectDocument,
-} from '../storage';
+import { StorageError, exportProjectBundle, parseProjectDocument } from '../storage';
 import partsPaletteSvelteRaw from '../ui/components/PartsPalette.svelte?raw';
 import pixiCanvasSvelteRaw from '../ui/components/PixiCanvas.svelte?raw';
 import memoryDetailModalSvelteRaw from '../ui/modals/MemoryDetailModal.svelte?raw';
@@ -3298,7 +3293,7 @@ describe('Phase 8 Tier 2: Boundary, Corner & Error Cases (96 Tests)', () => {
       };
 
       const bundleJson = exportProjectBundle(project, () => undefined);
-      await h.workspace.requestImportBundle(bundleJson, 'localstorage');
+      await h.workspace.requestImportBundle(bundleJson);
       h.workspace.enterIcPeek(icType);
       expect(h.workspace.activePeekIc).not.toBeNull();
       h.workspace.updateComponentProps(innerMem, { params: { readOnly: false } });
@@ -3481,29 +3476,32 @@ describe('Phase 8 Tier 2: Boundary, Corner & Error Cases (96 Tests)', () => {
       }
     });
 
-    it('T2-P8-F19-05: sparse initialChunks fits tight localStorage quota while bloated image triggers QuotaExceededStorageError', async () => {
-      const h = await makeHarness({ localStorageQuotaBytes: 4096 });
+    it('T2-P8-F19-05: both sparse initialChunks and large 6 KiB+ memory images save and reload cleanly in IndexedDB', async () => {
+      const h = await makeHarness();
       const mem = h.workspace.placeComponent('mem_rw_64k', pt(2, 2), {
         params: { initialChunks: [{ offset: 0, dataB64: 'SGVsbG8gV29ybGQgICAgIP8=' }] },
       });
       expect(mem).toBeTruthy();
       if (!mem) return;
 
-      const savedSparse = await h.workspace.saveActiveProject('localstorage');
+      const savedSparse = await h.workspace.saveActiveProject();
       expect(savedSparse).toBe(true);
 
       const largeBytes = new Uint8Array(6_000).fill(0x41);
+      const largeB64 = encodeBase64(largeBytes);
       h.workspace.updateComponentProps(mem.id, {
-        params: { initialChunks: [{ offset: 0, dataB64: encodeBase64(largeBytes) }] },
+        params: { initialChunks: [{ offset: 0, dataB64: largeB64 }] },
       });
-      const savedTooBig = await h.workspace.saveActiveProject('localstorage');
-      expect(savedTooBig).toBe(false);
-      expect(h.workspace.activeModal).toBe('quota-exceeded');
-      const saveRes = await h.storageService.saveProject(h.workspace.activeProject, 'localstorage');
-      expect(saveRes.ok).toBe(false);
-      if (!saveRes.ok) {
-        expect(saveRes.error).toBeInstanceOf(QuotaExceededStorageError);
-      }
+      const savedLarge = await h.workspace.saveActiveProject();
+      expect(savedLarge).toBe(true);
+      expect(h.workspace.activeModal).toBe('none');
+      const saveRes = await h.storageService.saveProject(h.workspace.activeProject);
+      expect(saveRes.ok).toBe(true);
+      expect(saveRes.payloadBytes).toBeGreaterThan(6_000);
+
+      const reloaded = await h.storageService.loadProject(h.workspace.activeProject.id);
+      const reloadedMem = reloaded?.schematic.components.find((c) => c.id === mem.id);
+      expect(reloadedMem?.params.initialChunks?.[0]?.dataB64).toBe(largeB64);
     });
   });
 });

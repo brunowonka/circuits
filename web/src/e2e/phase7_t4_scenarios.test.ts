@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tests)', () => {
-  it('T4-P7-01: Full sample explorer journey — manifest error -> retry -> clean browse all 6 samples with zero storage pollution', async () => {
+  it('T4-P7-01: Full sample explorer journey — manifest error -> retry -> clean browse all 7 samples with zero storage pollution', async () => {
     let failManifest = true;
     const baseFetch = createSampleFetchFn();
     const h = await makeHarness({
@@ -105,7 +105,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
     failManifest = false;
     await h.workspace.retryLoadSamplesManifest();
     expect(h.workspace.samplesManifestStatus).toBe('ready');
-    expect(h.workspace.samplesList).toHaveLength(6);
+    expect(h.workspace.samplesList).toHaveLength(7);
 
     for (const slug of SAMPLE_SLUGS) {
       const entry = h.workspace.samplesList.find((s) => s.id === slug);
@@ -122,7 +122,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
       expect(h.workspace.lastSavedAt).toBeNull();
     }
 
-    expect(fitCount).toBe(6);
+    expect(fitCount).toBe(7);
     expect(await h.storageService.listProjects()).toEqual([]);
     const projectKeysAfter = [...h.storage.snapshot().keys()].filter(
       (k) => k !== UI_PREFERENCES_STORAGE_KEY,
@@ -139,7 +139,6 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
     let corruptFirstFetch = true;
     const baseFetch = createSampleFetchFn();
     const h = await makeHarness({
-      defaultBackend: 'indexeddb',
       fetchFn: async (url, init) => {
         if (url === '/samples/8-bit-adder-with-gates.json' && corruptFirstFetch) {
           return new Response('{"not":"a bundle"}', { status: 200 });
@@ -304,7 +303,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
   });
 
   it('T4-P7-05: Sample 3 classroom truth-table verification, Pixi LED colors, annotation edit, save & bundle round-trip', async () => {
-    const h = await makeHarness({ defaultBackend: 'localstorage' });
+    const h = await makeHarness();
     const { renderer } = await createSampleRenderer(h.workspace);
     activeRenderers.push(renderer);
 
@@ -362,7 +361,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
       readLedLevel(h.workspace, findComponentInBox(schematic, 'T Flip-Flop', 'Q', 'io_led').id),
     ).toBe(0);
 
-    // Edit an annotation, save to localStorage, and export bundle
+    // Edit an annotation, save to IndexedDB, and export bundle
     const note = h.workspace.placeComponent('anno_label', pt(20, 90), {
       label: 'Verified Truth Table',
     });
@@ -374,7 +373,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
     if (!exported) return;
 
     const h2 = await makeHarness();
-    await h2.workspace.requestImportBundle(exported.jsonText, 'localstorage');
+    await h2.workspace.requestImportBundle(exported.jsonText);
     expect(
       h2.workspace.activeProject.schematic.components.some(
         (c) => c.label === 'Verified Truth Table',
@@ -456,7 +455,6 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
     });
 
     const h = await makeHarness({
-      defaultBackend: 'indexeddb',
       fetchFn: async (url, init) => {
         if (url === '/samples/8-bit-counter-with-gates.json' && delaySampleFetch) {
           return await createSampleFetchFn({
@@ -496,7 +494,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
     const inA = findComponentByLabel(h.workspace.activeProject.schematic, 'A', 'io_input_8');
     h.workspace.updateComponentProps(inA.id, { label: 'Operand_A' });
     h.workspace.placeComponent('anno_label', pt(10, 50), { label: 'Saved Adder Lab' });
-    expect(await h.workspace.saveActiveProject('indexeddb')).toBe(true);
+    expect(await h.workspace.saveActiveProject()).toBe(true);
     const savedId = h.workspace.activeProject.id;
 
     // 3) Create new blank project, then re-open saved Sample 1 from Saved Projects tab
@@ -506,7 +504,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
     await h.workspace.openProjectManagerModal();
     expect(h.workspace.projectManagerTab).toBe('saved');
     expect(h.workspace.projectsList.some((p) => p.id === savedId)).toBe(true);
-    await h.workspace.requestOpenProject(savedId, 'indexeddb');
+    await h.workspace.requestOpenProject(savedId);
     await h.workspace.waitForWorkerSync();
 
     expect(h.workspace.activeProject.title).toBe('8-Bit Adder with Gates');

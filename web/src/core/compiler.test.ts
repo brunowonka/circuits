@@ -909,4 +909,93 @@ describe('core netlist compiler & custom IC validation', () => {
     expect(compiled.wireNodes.get(asWireId('z1'))).toBe(sw1Out);
     expect(compiled.wireNodes.get(asWireId('cross'))).toBe(sw2Out);
   });
+
+  it('keeps isolatedPins electrically disconnected across wires, co-located pins, and custom ICs without emitting isolatedPins in FlattenedNetlist', () => {
+    const icDef: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-buf-iso'),
+      typeId: 'custom_buf_iso',
+      name: 'BufIso',
+      inputs: [{ name: 'in', direction: 'input', x: asGridX(0), y: asGridY(0), bitWidth: 1 }],
+      outputs: [{ name: 'out', direction: 'output', x: asGridX(4), y: asGridY(0), bitWidth: 1 }],
+      schematic: {
+        components: [comp(1, 'port_input', 0, 0, 'in'), comp(2, 'port_output', 6, 0, 'out')],
+        wires: [wire('iw', 2, 1, 6, 1)],
+      },
+      updatedAt: '2026-11-28T00:00:00Z',
+    };
+    const registry = createCustomIcRegistry([icDef]);
+
+    // SW1 out=(2,1) -> main (2,1)->(5,1) -> LED1 in=(5,1)
+    // SW2 placed with out=(4,1) directly on main, isolatedPins:['out'] -> NO MULTI_DRIVER_CONTENTION!
+    // NOT1 placed at (5,0) with in=(5,1) on main (isolatedPins:['in']) and out=(7,1) -> out_w (7,1)->(12,1) -> LED2 in=(12,1)
+    // custom_buf_iso placed at (2,0) with in=(2,1) overlapping SW1.out (isolatedPins:['in']) and out=(6,1) (not on main or out_w!)
+    const res = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0, 'SW1'),
+          comp(2, 'io_led', 5, 0, 'LED1'),
+          { ...comp(3, 'io_switch', 2, 0, 'SW2'), isolatedPins: ['out'] },
+          { ...comp(4, 'gate_not', 5, 0, 'NOT1'), isolatedPins: ['in'] },
+          comp(5, 'io_led', 12, 0, 'LED2'),
+          { ...comp(6, 'custom_buf_iso', 2, 0, 'IC1'), isolatedPins: ['in'] },
+        ],
+        wires: [wire('main', 2, 1, 5, 1), wire('out_w', 7, 1, 12, 1)],
+      },
+      { netlistGeneration: 7, customIcs: registry },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const mainNode = res.wireNodes.get(asWireId('main'));
+    const outWNode = res.wireNodes.get(asWireId('out_w'));
+    expect(mainNode).toBeDefined();
+    expect(outWNode).toBeDefined();
+    expect(outWNode).not.toBe(mainNode);
+    expect(res.componentNodes.get(asComponentId(1))?.out).toBe(mainNode);
+    expect(res.componentNodes.get(asComponentId(2))?.in).toBe(mainNode);
+
+    const sw2Out = res.componentNodes.get(asComponentId(3))?.out;
+    const not1In = res.componentNodes.get(asComponentId(4))?.in;
+    const not1Out = res.componentNodes.get(asComponentId(4))?.out;
+    const led2In = res.componentNodes.get(asComponentId(5))?.in;
+    const ic1In = res.componentNodes.get(asComponentId(6))?.in;
+    expect(sw2Out).toBeDefined();
+    expect(not1In).toBeDefined();
+    expect(ic1In).toBeDefined();
+    expect(sw2Out).not.toBe(mainNode);
+    expect(not1In).not.toBe(mainNode);
+    expect(sw2Out).not.toBe(not1In);
+    expect(ic1In).not.toBe(mainNode);
+    expect(not1Out).toBe(outWNode);
+    expect(led2In).toBe(outWNode);
+
+    for (const emitted of res.netlist.components) {
+      expect(Object.hasOwn(emitted, 'isolatedPins')).toBe(false);
+    }
+  });
+
+  it('strips visual-only params.pinned from FlattenedNetlist across all 9 pinnable IO types (ARCH-003)', () => {
+    const pinnedSchematic: SchematicDocument = {
+      components: [
+        comp(1, 'io_button', 0, 0, 'BTN', { pinned: true }),
+        comp(2, 'io_switch', 4, 0, 'SW', { defaultState: 1, pinned: true }),
+        comp(3, 'io_input_8', 8, 0, 'IN8', { value: 42, radix: 'hex', pinned: true }),
+        comp(4, 'io_led', 16, 0, 'LED', { color: 'green', pinned: true }),
+        comp(5, 'io_7seg', 20, 0, 'SEG', { color: 'blue', activeLow: true, pinned: true }),
+        comp(6, 'io_color_led', 28, 0, 'RGB', { pinned: true }),
+        comp(7, 'io_scope_8', 36, 0, 'SCOPE', { radix: 'dec', signed: true, pinned: true }),
+        comp(8, 'io_ascii_display', 44, 0, 'ASCII', { pinned: true }),
+        comp(9, 'io_dot_matrix_16', 62, 0, 'DM', { color: 'yellow', pinned: true }),
+      ],
+      wires: [],
+    };
+    const res = compileSchematic(pinnedSchematic, { netlistGeneration: 1 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.netlist.components).toHaveLength(9);
+    for (const netComp of res.netlist.components) {
+      expect(Object.hasOwn(netComp.params, 'pinned')).toBe(false);
+    }
+  });
 });

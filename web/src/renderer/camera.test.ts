@@ -12,8 +12,11 @@ import {
 import {
   type CameraState,
   EMPTY_FIT_CAMERA,
+  FIT_MIN_ZOOM,
   MAX_CAMERA_ZOOM,
+  MAX_CAMERA_ZOOM_PERCENT,
   MIN_CAMERA_ZOOM,
+  MIN_CAMERA_ZOOM_PERCENT,
   clampZoom,
   computeFitCamera,
   computeWheelNextZoomPercent,
@@ -21,12 +24,14 @@ import {
   getClampedHandleWorldSize,
   getClampedWireWorldWidth,
   getViewportWorldBounds,
+  percentToZoom,
   rectsIntersect,
   screenToContinuousGrid,
   screenToGrid,
   screenToWorld,
   worldToScreen,
   zoomAtPoint,
+  zoomToPercent,
 } from './camera';
 import { UNIT_PX } from './theme';
 
@@ -91,12 +96,26 @@ describe('camera.ts', () => {
     expect(continuous.y).toBeCloseTo(2.25, 9);
   });
 
-  it('clamps zoom to [0.25, 4.0] and handles non-finite inputs', () => {
-    expect(clampZoom(0.05)).toBe(MIN_CAMERA_ZOOM);
+  it('clamps zoom to [0.01, 4.0] and handles non-finite inputs', () => {
+    expect(MIN_CAMERA_ZOOM).toBe(0.01);
+    expect(FIT_MIN_ZOOM).toBe(0.01);
+    expect(MIN_CAMERA_ZOOM_PERCENT).toBe(1);
+    expect(MAX_CAMERA_ZOOM_PERCENT).toBe(400);
+
+    expect(clampZoom(0.005)).toBe(MIN_CAMERA_ZOOM);
+    expect(clampZoom(-1)).toBe(MIN_CAMERA_ZOOM);
+    expect(clampZoom(0.05)).toBe(0.05);
     expect(clampZoom(10)).toBe(MAX_CAMERA_ZOOM);
     expect(clampZoom(Number.NaN)).toBe(1.0);
     expect(clampZoom(Number.POSITIVE_INFINITY)).toBe(1.0);
     expect(clampZoom(1.75)).toBe(1.75);
+
+    expect(zoomToPercent(0.001)).toBe(1);
+    expect(zoomToPercent(0.01)).toBe(1);
+    expect(zoomToPercent(4.0)).toBe(400);
+    expect(percentToZoom(1)).toBe(0.01);
+    expect(percentToZoom(0)).toBe(0.01);
+    expect(percentToZoom(400)).toBe(4.0);
   });
 
   it('keeps anchor world coordinate stationary under zoomAtPoint', () => {
@@ -116,12 +135,16 @@ describe('camera.ts', () => {
     expect(afterOutWorld.y).toBeCloseTo(beforeWorld.y, 9);
   });
 
-  it('guarantees >= 1% wheel zoom delta on tiny non-zero deltaY and clamps [25, 400]', () => {
+  it('guarantees >= 1% wheel zoom delta on tiny non-zero deltaY and clamps [1, 400]', () => {
     expect(computeWheelNextZoomPercent(100, 0)).toBe(100);
     expect(computeWheelNextZoomPercent(100, -1)).toBe(101);
     expect(computeWheelNextZoomPercent(100, 1)).toBe(99);
+    expect(computeWheelNextZoomPercent(25, 120)).toBe(21);
+    expect(computeWheelNextZoomPercent(2, 120)).toBe(1);
+    expect(computeWheelNextZoomPercent(1, -1)).toBe(2);
     expect(computeWheelNextZoomPercent(400, -120)).toBe(400);
-    expect(computeWheelNextZoomPercent(25, 120)).toBe(25);
+    expect(computeWheelNextZoomPercent(1, 120)).toBe(1);
+    expect(computeWheelNextZoomPercent(0, 120)).toBe(1);
   });
 
   it('computes empty fit fallback and bounded non-empty fit framing with HUD padding', () => {
@@ -133,8 +156,24 @@ describe('camera.ts', () => {
       wires: [makeWire('w1', 5, 3, 10, 5)],
     };
     const fit = computeFitCamera(doc, { width: 1000, height: 700 });
-    expect(fit.zoom).toBeGreaterThanOrEqual(0.25);
+    expect(fit.zoom).toBeGreaterThanOrEqual(MIN_CAMERA_ZOOM);
     expect(fit.zoom).toBeLessThanOrEqual(1.5);
+
+    // Large circuit fits below 0.25 down to FIT_MIN_ZOOM = 0.01
+    const largeDoc: SchematicDocument = {
+      components: [makeComponent(1, 'io_switch', 0, 0), makeComponent(2, 'io_led', 400, 200)],
+      wires: [],
+    };
+    const largeFit = computeFitCamera(largeDoc, { width: 800, height: 600 });
+    expect(largeFit.zoom).toBeLessThan(0.25);
+    expect(largeFit.zoom).toBeGreaterThan(FIT_MIN_ZOOM);
+
+    const hugeDoc: SchematicDocument = {
+      components: [makeComponent(1, 'io_switch', 0, 0), makeComponent(2, 'io_led', 4500, 3000)],
+      wires: [],
+    };
+    const hugeFit = computeFitCamera(hugeDoc, { width: 800, height: 600 });
+    expect(hugeFit.zoom).toBe(FIT_MIN_ZOOM);
 
     // Every component box with +16px margin fits inside HUD-padded viewport
     const minScreen = worldToScreen(2 * UNIT_PX - 16, 2 * UNIT_PX - 16, fit);
@@ -233,9 +272,21 @@ describe('camera.ts', () => {
       showPrimaryLabels: false,
     });
 
+    expect(getCameraLod(0.01)).toMatchObject({
+      tier: 4,
+      showMinorGridDots: false,
+      minorGridAlpha: 0,
+      showMajorGridLines: true,
+      showMicroLabels: false,
+      showPinDots: false,
+      showPrimaryLabels: false,
+    });
+
     expect(getClampedWireWorldWidth(2, 0.25) * 0.25).toBeCloseTo(1.25, 9);
+    expect(getClampedWireWorldWidth(2, 0.01) * 0.01).toBeCloseTo(1.25, 9);
     expect(getClampedWireWorldWidth(3, 1.0)).toBe(3);
     expect(getClampedHandleWorldSize(6, 0.25) * 0.25).toBeCloseTo(5, 9);
+    expect(getClampedHandleWorldSize(6, 0.01) * 0.01).toBeCloseTo(5, 9);
     expect(getClampedHandleWorldSize(6, 1.0)).toBe(6);
   });
 

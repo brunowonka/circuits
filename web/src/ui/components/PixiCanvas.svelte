@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { getContext, onMount } from 'svelte';
 import {
   type ComponentId,
   type ComponentTypeId,
@@ -11,11 +11,19 @@ import {
 import { PixiSchematicRenderer, type SchematicRendererState } from '../../renderer';
 import type { WorkspaceStore } from '../state/workspace.svelte';
 
+const HUD_TOP_INSET_CONTEXT = Symbol.for('circuits:hud-top-inset');
+
 interface Props {
   workspace: WorkspaceStore;
+  hudTopInset?: number;
 }
 
-const { workspace }: Props = $props();
+const { workspace, hudTopInset }: Props = $props();
+const getContextHudTopInset = getContext<(() => number) | undefined>(HUD_TOP_INSET_CONTEXT);
+
+function resolveHudTopInset(): number {
+  return hudTopInset ?? getContextHudTopInset?.() ?? 16;
+}
 
 const EMPTY_COMP_NODES: ReadonlyMap<ComponentId, Readonly<Record<string, NodeId>>> = new Map();
 const EMPTY_WIRE_NODES: ReadonlyMap<WireId, NodeId> = new Map();
@@ -26,8 +34,10 @@ const NO_PENDING_BYTE = (): undefined => undefined;
 
 let hostEl: HTMLDivElement | undefined = $state(undefined);
 let rendererRef: PixiSchematicRenderer | null = null;
+let syncIfChangedRef: (() => void) | null = null;
 
 function buildRendererState(): SchematicRendererState {
+  const resolvedHudTopInset = resolveHudTopInset();
   const peek = workspace.activePeekIc;
   if (peek !== null) {
     return {
@@ -51,6 +61,8 @@ function buildRendererState(): SchematicRendererState {
       gridVisible: workspace.preferences.gridVisible,
       snapToGrid: workspace.preferences.snapToGrid,
       zoomPercent: workspace.preferences.zoomPercent,
+      pinnedEnabled: false,
+      hudTopInset: resolvedHudTopInset,
       readOnly: true,
     };
   }
@@ -77,6 +89,8 @@ function buildRendererState(): SchematicRendererState {
     gridVisible: workspace.preferences.gridVisible,
     snapToGrid: workspace.preferences.snapToGrid,
     zoomPercent: workspace.preferences.zoomPercent,
+    pinnedEnabled: workspace.preferences.pinnedEnabled,
+    hudTopInset: resolvedHudTopInset,
     readOnly: false,
   };
 }
@@ -136,6 +150,8 @@ onMount(() => {
   let prevGridVisible = workspace.preferences.gridVisible;
   let prevSnapToGrid = workspace.preferences.snapToGrid;
   let prevZoomPercent = workspace.preferences.zoomPercent;
+  let prevPinnedEnabled = workspace.preferences.pinnedEnabled;
+  let prevHudTopInset = resolveHudTopInset();
   let prevPeekStack: readonly CustomComponentTypeId[] = workspace.peekIcStack;
   let hasSyncedOnce = false;
 
@@ -155,6 +171,8 @@ onMount(() => {
     const nextGridVisible = workspace.preferences.gridVisible;
     const nextSnapToGrid = workspace.preferences.snapToGrid;
     const nextZoomPercent = workspace.preferences.zoomPercent;
+    const nextPinnedEnabled = workspace.preferences.pinnedEnabled;
+    const nextHudTopInset = resolveHudTopInset();
     const nextPeekStack = workspace.peekIcStack;
 
     const peekChanged = hasSyncedOnce && prevPeekStack !== nextPeekStack;
@@ -175,6 +193,8 @@ onMount(() => {
       prevGridVisible !== nextGridVisible ||
       prevSnapToGrid !== nextSnapToGrid ||
       prevZoomPercent !== nextZoomPercent ||
+      prevPinnedEnabled !== nextPinnedEnabled ||
+      prevHudTopInset !== nextHudTopInset ||
       peekChanged;
 
     if (!changed) {
@@ -197,6 +217,8 @@ onMount(() => {
     prevGridVisible = nextGridVisible;
     prevSnapToGrid = nextSnapToGrid;
     prevZoomPercent = nextZoomPercent;
+    prevPinnedEnabled = nextPinnedEnabled;
+    prevHudTopInset = nextHudTopInset;
     prevPeekStack = nextPeekStack;
 
     renderer.syncState(buildRendererState());
@@ -205,6 +227,7 @@ onMount(() => {
     }
   };
 
+  syncIfChangedRef = syncIfChanged;
   syncIfChanged();
 
   const unsubscribe = workspace.logic.subscribe(() => {
@@ -244,6 +267,7 @@ onMount(() => {
   });
 
   return () => {
+    syncIfChangedRef = null;
     resizeObserver?.disconnect();
     unsubscribe();
     unregisterFrame();
@@ -251,6 +275,11 @@ onMount(() => {
     rendererRef = null;
     renderer.destroy();
   };
+});
+
+$effect(() => {
+  void resolveHudTopInset();
+  syncIfChangedRef?.();
 });
 
 function handleDragOver(event: DragEvent): void {

@@ -9,6 +9,13 @@ import {
   UNIT_PX,
 } from './theme';
 
+export interface PinnedCardContexts {
+  readonly skirtAndBackdrop: GraphicsContext;
+  readonly border: GraphicsContext;
+  readonly hoverFill: GraphicsContext;
+  readonly selectedBorder: GraphicsContext;
+}
+
 export interface RendererAssets {
   destroyed: boolean;
   readonly ledHaloTexture: Texture;
@@ -132,6 +139,14 @@ export interface RendererAssets {
   readonly scope8Housing: GraphicsContext;
   readonly scopeBitPip: GraphicsContext;
 
+  readonly pinnedInput8Housing: GraphicsContext;
+  readonly pinnedSevenSegHousing: GraphicsContext;
+  readonly pinnedColorLedHousing: GraphicsContext;
+  readonly pinnedScope8Housing: GraphicsContext;
+  readonly pinnedAsciiDisplayHousing: GraphicsContext;
+  readonly pinnedDotMatrixHousing: GraphicsContext;
+  readonly pinnedCardContexts: Map<string, PinnedCardContexts>;
+
   readonly unknownFallback: GraphicsContext;
   readonly customIcBodies: Map<number, GraphicsContext>;
 
@@ -145,6 +160,7 @@ export interface RendererAssets {
   readonly badgeMicroStyle: TextStyle;
   readonly asciiDisplayStyle: TextStyle;
   readonly annoBoxHeaderStyle: TextStyle;
+  readonly pinnedLabelStyle: TextStyle;
   readonly annoLabelStyles: Readonly<Record<AnnotationFontSize, TextStyle>>;
 }
 
@@ -384,6 +400,45 @@ export function getOrCreateCustomIcBodyContext(
   }
   const created = makeCustomIcBodyContext(gridHeight);
   assets.customIcBodies.set(gridHeight, created);
+  return created;
+}
+
+export function getOrCreatePinnedCardContexts(
+  assets: RendererAssets,
+  cardW: number,
+  cardH: number,
+): PinnedCardContexts {
+  const key = `${cardW}x${cardH}`;
+  const existing = assets.pinnedCardContexts.get(key);
+  if (existing !== undefined && !existing.border.destroyed) {
+    return existing;
+  }
+  const hw = cardW / 2;
+  const hh = cardH / 2;
+  const created: PinnedCardContexts = {
+    skirtAndBackdrop: new GraphicsContext()
+      .roundRect(-hw - 2, -hh, cardW + 4, cardH + 5, 10)
+      .fill({
+        color: RENDERER_COLORS.pinnedSkirt,
+        alpha: RENDERER_ALPHAS.pinnedSkirt,
+      })
+      .roundRect(-hw, -hh, cardW, cardH, 8)
+      .fill({
+        color: RENDERER_COLORS.panelSubtle,
+        alpha: RENDERER_ALPHAS.pinnedBackdrop,
+      }),
+    border: new GraphicsContext()
+      .roundRect(-hw, -hh, cardW, cardH, 8)
+      .stroke({ width: 1.5, color: RENDERER_COLORS.white }),
+    hoverFill: new GraphicsContext().roundRect(-hw, -hh, cardW, cardH, 8).fill({
+      color: RENDERER_COLORS.accentBright,
+      alpha: RENDERER_ALPHAS.hoverFrameFill,
+    }),
+    selectedBorder: new GraphicsContext()
+      .roundRect(-hw - 2, -hh - 2, cardW + 4, cardH + 4, 10)
+      .stroke({ width: 2, color: RENDERER_COLORS.accentBright }),
+  };
+  assets.pinnedCardContexts.set(key, created);
   return created;
 }
 
@@ -890,6 +945,68 @@ export function createRendererAssets(): RendererAssets {
       )
       .fill(RENDERER_COLORS.white),
 
+    pinnedInput8Housing: new GraphicsContext()
+      .roundRect(10, 14, 84, 188, 5)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .roundRect(14, 74, 76, 68, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
+      .roundRect(34, 80, 36, 14, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+
+    pinnedSevenSegHousing: new GraphicsContext()
+      .roundRect(28, 14, 80, 188, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel }),
+
+    pinnedColorLedHousing: new GraphicsContext()
+      .roundRect(28, 80, 56, 56, 9)
+      .fill(bodyFill)
+      .stroke({
+        width: RENDERER_METRICS.ledBezelStrokePx,
+        color: RENDERER_COLORS.ledBezel,
+      })
+      .circle(56, 108, RENDERER_METRICS.colorLedBezelRadiusPx)
+      .fill(RENDERER_COLORS.recessWell)
+      .stroke({
+        width: RENDERER_METRICS.ledBezelStrokePx,
+        color: RENDERER_COLORS.ledBezel,
+      }),
+
+    pinnedScope8Housing: new GraphicsContext()
+      .roundRect(28, 16, 80, 184, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
+      .roundRect(70, 22, 32, 14, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+
+    pinnedAsciiDisplayHousing: new GraphicsContext()
+      .roundRect(54, 16, 290, 96, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.panelSubtle)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
+      .roundRect(64, 48, 270, 54, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.asciiWellBorder })
+      .roundRect(284, 24, 48, 16, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+
+    pinnedDotMatrixHousing: new GraphicsContext()
+      .roundRect(54, 16, 266, 274, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.dotMatrixBezelFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel })
+      .roundRect(256, 22, 56, 16, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel })
+      .rect(75, 50, RENDERER_METRICS.dotMatrixViewportPx, RENDERER_METRICS.dotMatrixViewportPx)
+      .fill(RENDERER_COLORS.dotMatrixUnlitCell)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+
+    pinnedCardContexts: new Map<string, PinnedCardContexts>(),
+
     unknownFallback: new GraphicsContext().roundRect(2, 2, 44, 44, 4).fill(bodyFill).stroke({
       width: RENDERER_METRICS.primaryStrokePx,
       color: RENDERER_COLORS.warningBright,
@@ -950,6 +1067,12 @@ export function createRendererAssets(): RendererAssets {
       fontSize: RENDERER_TYPOGRAPHY.annoBoxHeaderSizePx,
       fontWeight: RENDERER_TYPOGRAPHY.annoBoxHeaderWeight,
       fill: RENDERER_COLORS.white,
+    }),
+    pinnedLabelStyle: new TextStyle({
+      fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+      fontSize: RENDERER_TYPOGRAPHY.pinnedLabelSizePx,
+      fontWeight: RENDERER_TYPOGRAPHY.pinnedLabelWeight,
+      fill: RENDERER_COLORS.labelPrimary,
     }),
     annoLabelStyles: {
       sm: new TextStyle({
@@ -1079,8 +1202,20 @@ function getAssetContextsAndStyles(assets: RendererAssets): {
       assets.colorLedSpecular,
       assets.scope8Housing,
       assets.scopeBitPip,
+      assets.pinnedInput8Housing,
+      assets.pinnedSevenSegHousing,
+      assets.pinnedColorLedHousing,
+      assets.pinnedScope8Housing,
+      assets.pinnedAsciiDisplayHousing,
+      assets.pinnedDotMatrixHousing,
       assets.unknownFallback,
       ...assets.customIcBodies.values(),
+      ...Array.from(assets.pinnedCardContexts.values()).flatMap((c) => [
+        c.skirtAndBackdrop,
+        c.border,
+        c.hoverFill,
+        c.selectedBorder,
+      ]),
     ],
     styles: [
       assets.labelStyle,
@@ -1092,6 +1227,7 @@ function getAssetContextsAndStyles(assets: RendererAssets): {
       assets.badgeMicroStyle,
       assets.asciiDisplayStyle,
       assets.annoBoxHeaderStyle,
+      assets.pinnedLabelStyle,
       assets.annoLabelStyles.sm,
       assets.annoLabelStyles.md,
       assets.annoLabelStyles.lg,
@@ -1130,6 +1266,7 @@ export function destroyRendererAssets(assets: RendererAssets): void {
     }
   }
   assets.customIcBodies.clear();
+  assets.pinnedCardContexts.clear();
 
   for (const style of styles) {
     style.destroy();

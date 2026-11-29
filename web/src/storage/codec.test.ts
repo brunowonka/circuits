@@ -31,7 +31,7 @@ describe('storage/codec', () => {
     expect(registry.get('custom_half_adder')?.name).toBe('Half Adder');
     expect(fromCustomIcRegistry(registry)).toEqual(project.customIcs);
 
-    const summary = summarizeProject(parsed, 'indexeddb');
+    const summary = summarizeProject(parsed);
     expect(summary).toEqual({
       id: 'p-roundtrip',
       title: 'Adder Project',
@@ -40,11 +40,10 @@ describe('storage/codec', () => {
       componentCount: 3,
       wireCount: 1,
       customIcCount: 1,
-      backend: 'indexeddb',
     });
   });
 
-  it('strips Proxy wrappers, backend metadata, and undefined optional keys', () => {
+  it('strips Proxy wrappers, transient legacy metadata, and undefined optional keys', () => {
     const base = makeSampleProject('p-proxy', 'Proxy Test');
     const compWithNegZero = makeComponent(10, 'io_clock', -0, -0, 'CLK', {
       halfPeriodTicks: 5,
@@ -54,7 +53,7 @@ describe('storage/codec', () => {
     });
     const rawWithUndefinedParams = {
       ...base,
-      backend: 'localstorage' as const,
+      backend: 'legacy',
       schematic: {
         ...base.schematic,
         components: [
@@ -693,5 +692,184 @@ describe('storage/codec', () => {
         { offset: 0, dataB64: 'Ag==' },
       ],
     });
+  });
+
+  it('round-trips valid isolatedPins, omits empty/undefined isolatedPins, and rejects invalid isolatedPins', () => {
+    const base = createEmptyProject('p-iso', 'Isolated Pins', '2026-11-28T00:00:00.000Z');
+    const doc = {
+      ...base,
+      schematic: {
+        components: [
+          { ...makeComponent(1, 'gate_and', 2, 2, 'AND1'), isolatedPins: ['a', 'out'] },
+          makeComponent(2, 'io_switch', 0, 0, 'SW1'),
+        ],
+        wires: [],
+      },
+    };
+    const parsed = parseProjectDocument(JSON.parse(JSON.stringify(doc)));
+    expect(parsed.schematic.components[0]?.isolatedPins).toEqual(['a', 'out']);
+    expect(Object.hasOwn(parsed.schematic.components[1] ?? {}, 'isolatedPins')).toBe(false);
+
+    const plain = toPlainProjectDocument({
+      ...base,
+      schematic: {
+        components: [
+          new Proxy({ ...makeComponent(1, 'gate_not', 0, 0), isolatedPins: [] }, {}),
+          { ...makeComponent(2, 'gate_not', 6, 0), isolatedPins: undefined },
+        ],
+        wires: [],
+      },
+    } as unknown as Parameters<typeof toPlainProjectDocument>[0]);
+    expect(Object.hasOwn(plain.schematic.components[0] ?? {}, 'isolatedPins')).toBe(false);
+    expect(Object.hasOwn(plain.schematic.components[1] ?? {}, 'isolatedPins')).toBe(false);
+    expect(() => structuredClone(plain)).not.toThrow();
+
+    for (const badIsolatedPins of ['a', 123, null, [''], ['  '], [42], ['in', 'in']]) {
+      try {
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [
+              {
+                id: 1,
+                typeId: 'gate_not',
+                x: 0,
+                y: 0,
+                rotation: 0,
+                label: '',
+                params: {},
+                isolatedPins: badIsolatedPins,
+              },
+            ],
+            wires: [],
+          },
+        });
+        throw new Error(
+          `Expected invalid isolatedPins ${JSON.stringify(badIsolatedPins)} to throw`,
+        );
+      } catch (err) {
+        expect(err).toBeInstanceOf(StorageError);
+        expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+      }
+    }
+  });
+
+  it('round-trips params.pinned across eligible 9 IO types & customIcs, omits false, preserves schemaVersion 1, and rejects invalid/non-pinnable pinned', () => {
+    const base = createEmptyProject('p-pin-codec', 'Pinned Codec', '2026-11-28T00:00:00.000Z');
+    const ic = {
+      id: asSubcircuitId('ic-pin'),
+      typeId: 'custom_pin_ic' as const,
+      name: 'PinIC',
+      inputs: [],
+      outputs: [],
+      schematic: {
+        components: [
+          {
+            ...makeComponent(50, 'io_led', 0, 0, 'IC_LED'),
+            params: { color: 'green', pinned: true },
+          },
+        ],
+        wires: [],
+      },
+      updatedAt: '2026-11-28T00:00:00.000Z',
+    };
+    const doc = {
+      ...base,
+      customIcs: [ic],
+      schematic: {
+        components: [
+          { ...makeComponent(1, 'io_button', 0, 0, 'B'), params: { pinned: true } },
+          {
+            ...makeComponent(2, 'io_switch', 4, 0, 'S'),
+            params: { defaultState: 1, pinned: true },
+          },
+          { ...makeComponent(3, 'io_input_8', 8, 0, 'I'), params: { value: 7, pinned: true } },
+          { ...makeComponent(4, 'io_led', 16, 0, 'L'), params: { color: 'red', pinned: true } },
+          { ...makeComponent(5, 'io_7seg', 20, 0, 'D7'), params: { pinned: true } },
+          { ...makeComponent(6, 'io_color_led', 28, 0, 'RGB'), params: { pinned: true } },
+          { ...makeComponent(7, 'io_scope_8', 36, 0, 'SC'), params: { pinned: true } },
+          { ...makeComponent(8, 'io_ascii_display', 44, 0, 'ASC'), params: { pinned: true } },
+          { ...makeComponent(9, 'io_dot_matrix_16', 62, 0, 'DM'), params: { pinned: true } },
+          {
+            ...makeComponent(10, 'io_switch', 0, 6, 'S_UNPIN'),
+            params: { defaultState: 0, pinned: false },
+          },
+          makeComponent(11, 'io_clock', 4, 6, 'CLK'),
+        ],
+        wires: [],
+      },
+    };
+
+    const parsed = parseProjectDocument(JSON.parse(JSON.stringify(doc)));
+    expect(parsed.schemaVersion).toBe(1);
+    for (let i = 0; i < 9; i++) {
+      expect(parsed.schematic.components[i]?.params.pinned).toBe(true);
+    }
+    expect(Object.hasOwn(parsed.schematic.components[9]?.params ?? {}, 'pinned')).toBe(false);
+    expect(Object.hasOwn(parsed.schematic.components[10]?.params ?? {}, 'pinned')).toBe(false);
+    expect(parsed.customIcs[0]?.schematic.components[0]?.params.pinned).toBe(true);
+
+    const plain = toPlainProjectDocument(parsed);
+    expect(() => structuredClone(plain)).not.toThrow();
+    expect(plain.schematic.components[0]?.params.pinned).toBe(true);
+
+    for (const badType of [
+      'io_clock',
+      'gate_not',
+      'mem_rw_64k',
+      'port_input',
+      'anno_box',
+      'custom_pin_ic',
+    ]) {
+      try {
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [
+              {
+                id: 1,
+                typeId: badType,
+                x: 0,
+                y: 0,
+                rotation: 0,
+                label: '',
+                params: { pinned: true },
+              },
+            ],
+            wires: [],
+          },
+        });
+        throw new Error(`Expected pinned: true on ${badType} to throw`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(StorageError);
+        expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+      }
+    }
+
+    for (const badVal of ['true', 1, null, {}]) {
+      try {
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [
+              {
+                id: 1,
+                typeId: 'io_button',
+                x: 0,
+                y: 0,
+                rotation: 0,
+                label: '',
+                params: { pinned: badVal },
+              },
+            ],
+            wires: [],
+          },
+        });
+        throw new Error(`Expected non-boolean pinned ${JSON.stringify(badVal)} to throw`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(StorageError);
+        expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+      }
+    }
   });
 });

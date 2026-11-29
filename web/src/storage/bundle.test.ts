@@ -293,7 +293,6 @@ describe('storage/bundle', () => {
     });
 
     const imported = importProjectBundle(jsonText, {
-      backend: 'indexeddb',
       existingProjectIds: new Set(['proj-1']),
       existingProjectTitles: new Set(['My Circuit', 'My Circuit (Imported)']),
       existingCustomIcTypeIds: new Set<CustomComponentTypeId>(['custom_b', 'custom_c']),
@@ -308,7 +307,6 @@ describe('storage/bundle', () => {
     expect(imported.id).toBe('generated-1');
     expect(imported.title).toBe('My Circuit (Imported 2)');
     expect(imported.updatedAt).toBe('2026-11-22T03:00:00.000Z');
-    expect(imported.backend).toBe('indexeddb');
 
     const importedTypes = imported.customIcs.map((ic) => ic.typeId);
     expect(importedTypes).toEqual(['custom_a', 'custom_b_2', 'custom_c_2']);

@@ -6,11 +6,12 @@ import {
   type WireIdAllocator,
   commitRubberBandSegments,
 } from './routing';
-import type {
-  CustomIcRegistry,
-  PlacedComponent,
-  SchematicDocument,
-  WireSegment,
+import {
+  type CustomIcRegistry,
+  type PlacedComponent,
+  type SchematicDocument,
+  type WireSegment,
+  withComponentIsolatedPins,
 } from './schematic';
 
 export interface RubberBandPlan {
@@ -1010,6 +1011,44 @@ function routePendingDoglegs(
   return out;
 }
 
+function buildRubberBandResult(
+  originalWires: readonly WireSegment[],
+  nextComponents: readonly PlacedComponent[],
+  nextWires: readonly WireSegment[],
+): RubberBandPlan {
+  const origById = new Map<WireId, WireSegment>();
+  for (const w of originalWires) {
+    origById.set(w.id, w);
+  }
+  const nextIds = new Set<WireId>(nextWires.map((w) => w.id));
+
+  const removedWireIds: WireId[] = [];
+  for (const w of originalWires) {
+    if (!nextIds.has(w.id)) {
+      removedWireIds.push(w.id);
+    }
+  }
+
+  const addedWires: WireSegment[] = [];
+  const updatedWires: WireSegment[] = [];
+  for (const w of nextWires) {
+    const orig = origById.get(w.id);
+    if (orig === undefined) {
+      addedWires.push(w);
+    } else if (orig.x1 !== w.x1 || orig.y1 !== w.y1 || orig.x2 !== w.x2 || orig.y2 !== w.y2) {
+      updatedWires.push(w);
+    }
+  }
+
+  return {
+    nextComponents,
+    nextWires,
+    removedWireIds,
+    addedWires,
+    updatedWires,
+  };
+}
+
 /**
  * Computes an atomic component move + orthogonal wire rubber-banding plan:
  * - Splits wires containing moved pins or affected T-junctions in their interior before moving.
@@ -1046,23 +1085,39 @@ export function computeRubberBandPlan(
 
   const nextComponents: PlacedComponent[] = [];
   const movedPinPoints: GridPoint[] = [];
+  const movedIsolatedPrePins: GridPoint[] = [];
   const stationaryPinPoints: GridPoint[] = [];
 
   for (const comp of schematic.components) {
     const pins = getComponentPinWorldPositions(comp, customIcs);
+    const isolatedSet =
+      comp.isolatedPins !== undefined && comp.isolatedPins.length > 0
+        ? new Set(comp.isolatedPins)
+        : null;
     if (movedSet.has(comp.id)) {
-      nextComponents.push({
-        ...comp,
-        x: asGridX(comp.x + dx),
-        y: asGridY(comp.y + dy),
-      });
+      nextComponents.push(
+        withComponentIsolatedPins(
+          {
+            ...comp,
+            x: asGridX(comp.x + dx),
+            y: asGridY(comp.y + dy),
+          },
+          undefined,
+        ),
+      );
       for (const pin of pins) {
-        movedPinPoints.push({ x: pin.x, y: pin.y });
+        if (isolatedSet?.has(pin.name)) {
+          movedIsolatedPrePins.push({ x: pin.x, y: pin.y });
+        } else {
+          movedPinPoints.push({ x: pin.x, y: pin.y });
+        }
       }
     } else {
       nextComponents.push(comp);
       for (const pin of pins) {
-        stationaryPinPoints.push({ x: pin.x, y: pin.y });
+        if (isolatedSet === null || !isolatedSet.has(pin.name)) {
+          stationaryPinPoints.push({ x: pin.x, y: pin.y });
+        }
       }
     }
   }
@@ -1078,7 +1133,10 @@ export function computeRubberBandPlan(
     }
   }
 
-  if (schematic.wires.length === 0 || movedOnlyPins.length === 0) {
+  if (
+    schematic.wires.length === 0 ||
+    (movedOnlyPins.length === 0 && movedIsolatedPrePins.length === 0)
+  ) {
     return {
       nextComponents,
       nextWires: schematic.wires,
@@ -1115,13 +1173,26 @@ export function computeRubberBandPlan(
       x: asGridX(p.x + dx),
       y: asGridY(p.y + dy),
     })),
+    ...movedIsolatedPrePins.map((p) => ({
+      x: asGridX(p.x + dx),
+      y: asGridY(p.y + dy),
+    })),
   ];
+
+  if (movedOnlyPins.length === 0) {
+    const nextWires = commitRubberBandSegments(validatedWires, [], createWireId, {
+      pinPoints: postMovePinPoints,
+    });
+    return buildRubberBandResult(schematic.wires, nextComponents, nextWires);
+  }
 
   // Identify connected wire clusters attached to at least one moved-only pin,
   // and build electrical net clusters across wires + pins for collision-free dogleg routing.
   const wireCount = validatedWires.length;
   const wireUf = new DisjointSet(wireCount);
-  const netUf = new DisjointSet(wireCount + stationaryPinPoints.length + movedPinPoints.length);
+  const netUf = new DisjointSet(
+    wireCount + stationaryPinPoints.length + movedPinPoints.length + movedIsolatedPrePins.length,
+  );
   for (let i = 0; i < wireCount; i++) {
     const a = validatedWires[i];
     if (a === undefined || (a.x1 === a.x2 && a.y1 === a.y2)) continue;
@@ -1415,6 +1486,15 @@ export function computeRubberBandPlan(
       netUf.find(wireCount + stationaryPinPoints.length + idx),
     );
   }
+  for (let idx = 0; idx < movedIsolatedPrePins.length; idx++) {
+    const pt = movedIsolatedPrePins[idx];
+    if (pt === undefined) continue;
+    addOccupiedPoint(
+      asGridX(pt.x + dx),
+      asGridY(pt.y + dy),
+      netUf.find(wireCount + stationaryPinPoints.length + movedPinPoints.length + idx),
+    );
+  }
 
   for (const ww of workingWires) {
     const m1 = movedVertices.has(`${ww.x1},${ww.y1}`);
@@ -1533,36 +1613,5 @@ export function computeRubberBandPlan(
   const nextWires = commitRubberBandSegments(preservedOriginals, rawNewSegments, createWireId, {
     pinPoints: postMovePinPoints,
   });
-
-  const origById = new Map<WireId, WireSegment>();
-  for (const w of schematic.wires) {
-    origById.set(w.id, w);
-  }
-  const nextIds = new Set<WireId>(nextWires.map((w) => w.id));
-
-  const removedWireIds: WireId[] = [];
-  for (const w of schematic.wires) {
-    if (!nextIds.has(w.id)) {
-      removedWireIds.push(w.id);
-    }
-  }
-
-  const addedWires: WireSegment[] = [];
-  const updatedWires: WireSegment[] = [];
-  for (const w of nextWires) {
-    const orig = origById.get(w.id);
-    if (orig === undefined) {
-      addedWires.push(w);
-    } else if (orig.x1 !== w.x1 || orig.y1 !== w.y1 || orig.x2 !== w.x2 || orig.y2 !== w.y2) {
-      updatedWires.push(w);
-    }
-  }
-
-  return {
-    nextComponents,
-    nextWires,
-    removedWireIds,
-    addedWires,
-    updatedWires,
-  };
+  return buildRubberBandResult(schematic.wires, nextComponents, nextWires);
 }

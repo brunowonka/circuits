@@ -989,13 +989,13 @@ describe('Phase 6 Tier 1: Clock Sync & Visual Annotations Feature Coverage (18 T
       expect(updated?.label).toBe('ALU Stage');
       expect(updated?.params).toEqual({ width: 12, height: 8, lineStyle: 'solid' });
 
-      expect(await h.workspace.saveActiveProject('indexeddb')).toBe(true);
+      expect(await h.workspace.saveActiveProject()).toBe(true);
       const bundle = await h.workspace.exportProjectBundle();
       expect(bundle).not.toBeNull();
       if (!bundle) return;
 
       const h2 = await makeHarness({ manualStepping: true, autoStartPolling: false });
-      await h2.workspace.requestImportBundle(bundle.jsonText, 'localstorage');
+      await h2.workspace.requestImportBundle(bundle.jsonText);
       const restored = h2.workspace.activeProject.schematic.components.find(
         (c) => c.typeId === 'anno_box',
       );
@@ -1275,7 +1275,7 @@ describe('Phase 6 Tier 1: Clock Sync & Visual Annotations Feature Coverage (18 T
       if (!bundle) return;
 
       const h2 = await makeHarness({ manualStepping: true, autoStartPolling: false });
-      await h2.workspace.requestImportBundle(bundle.jsonText, 'indexeddb');
+      await h2.workspace.requestImportBundle(bundle.jsonText);
       const restored = h2.workspace.activeProject.schematic.components.find(
         (c) => c.typeId === 'anno_label',
       );

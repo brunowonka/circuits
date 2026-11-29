@@ -12,11 +12,9 @@ import type {
   WireSegment,
 } from '../core';
 import {
-  DEFAULT_UI_PREFERENCES,
   type ProjectInput,
   type ProjectStorageService,
   type SampleFetchFn,
-  type StorageBackend,
   UI_PREFERENCES_STORAGE_KEY,
   createProjectStorageService,
 } from '../storage';
@@ -51,9 +49,7 @@ export interface E2EHarnessOptions {
    * Pass `true` to verify `SimulationClient.init()` throws `SimulationBridgeError('CROSS_ORIGIN_ISOLATION_MISSING')`.
    */
   readonly strictIsolation?: boolean;
-  readonly localStorageQuotaBytes?: number;
   readonly preseedPreferencesJson?: string;
-  readonly defaultBackend?: StorageBackend;
   readonly initialMaxNodes?: number;
   readonly ringCapacity?: number;
   readonly manualStepping?: boolean;
@@ -107,26 +103,9 @@ export async function createE2EWorkspaceHarness(
   const isSecureContext = options.isSecureContext ?? true;
   const strictIsolation = options.strictIsolation ?? false;
 
-  const storage =
-    options.sharedStorage ??
-    new MemoryStorage(
-      options.localStorageQuotaBytes !== undefined
-        ? { maxBytes: options.localStorageQuotaBytes }
-        : {},
-    );
-  if (options.sharedStorage !== undefined && options.localStorageQuotaBytes !== undefined) {
-    storage.setQuotaLimitBytes(options.localStorageQuotaBytes);
-  }
+  const storage = options.sharedStorage ?? new MemoryStorage();
   if (options.preseedPreferencesJson !== undefined) {
     storage.setItem(UI_PREFERENCES_STORAGE_KEY, options.preseedPreferencesJson);
-  } else if (options.defaultBackend !== undefined) {
-    storage.setItem(
-      UI_PREFERENCES_STORAGE_KEY,
-      JSON.stringify({
-        ...DEFAULT_UI_PREFERENCES,
-        defaultBackend: options.defaultBackend,
-      }),
-    );
   }
 
   const idbFactory = options.sharedIdbFactory ?? new MemoryIDBFactory();
@@ -153,10 +132,6 @@ export async function createE2EWorkspaceHarness(
   const storageService = createProjectStorageService({
     localStorage: storage,
     idbFactory,
-    ...(options.defaultBackend !== undefined ? { defaultBackend: options.defaultBackend } : {}),
-    ...(options.localStorageQuotaBytes !== undefined
-      ? { localStorageLimitBytes: options.localStorageQuotaBytes }
-      : {}),
     now,
     generateId,
   });

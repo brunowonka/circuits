@@ -439,10 +439,9 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
     const { project, customIcs } = buildNestedSubcircuitChain(alloc);
     const h1 = await makeHarness({
       initialProject: { ...project, title: 'System_Top' },
-      defaultBackend: 'indexeddb',
     });
 
-    expect(await h1.workspace.saveActiveProject('indexeddb')).toBe(true);
+    expect(await h1.workspace.saveActiveProject()).toBe(true);
     expect(h1.workspace.isDirty).toBe(false);
 
     const topSwitch = h1.workspace.activeProject.schematic.components.find(
@@ -458,18 +457,14 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
     expect(h1.workspace.pendingUnsavedAction?.type).toBe('new-blank');
     await h1.workspace.resolvePendingUnsavedAction('cancel');
 
-    expect(await h1.workspace.saveActiveProject('indexeddb')).toBe(true);
-    expect(
-      await h1.workspace.duplicateStoredProject(h1.workspace.activeProject.id, 'indexeddb'),
-    ).toBe(true);
+    expect(await h1.workspace.saveActiveProject()).toBe(true);
+    expect(await h1.workspace.duplicateStoredProject(h1.workspace.activeProject.id)).toBe(true);
     const copy = h1.workspace.projectsList.find((p) => p.title.includes('(Copy)'));
     expect(copy).toBeDefined();
     if (!copy) return;
 
-    expect(await h1.workspace.renameStoredProject(copy.id, 'indexeddb', 'System_Top_V2')).toBe(
-      true,
-    );
-    const exported = await h1.workspace.exportProjectBundle(copy.id, 'indexeddb');
+    expect(await h1.workspace.renameStoredProject(copy.id, 'System_Top_V2')).toBe(true);
+    const exported = await h1.workspace.exportProjectBundle(copy.id);
     expect(exported).not.toBeNull();
     if (!exported) return;
 
@@ -483,7 +478,7 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
     // Fresh workspace with wiped storage imports bundle
     const h2 = await makeHarness();
     await h2.workspace.openProjectManagerModal();
-    await h2.workspace.requestImportBundle(exported.jsonText, 'indexeddb');
+    await h2.workspace.requestImportBundle(exported.jsonText);
     await h2.workspace.waitForWorkerSync();
     expect(h2.workspace.isDirty).toBe(false);
     expect(h2.workspace.hasCompileErrors).toBe(false);
@@ -502,15 +497,12 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
     expect(customIcs.size).toBe(2);
   });
 
-  it('T4-06: localStorage quota overflow recovery via Modal 03C -> IndexedDB', async () => {
-    const h = await makeHarness({
-      localStorageQuotaBytes: 16_384,
-      defaultBackend: 'localstorage',
-    });
+  it('T4-06: Large-project IndexedDB save, reload, and portable .json bundle export/import without localStorage project writes', async () => {
+    const h = await makeHarness();
     h.workspace.renameProject('Small_Gate_Test');
     h.workspace.placeComponent('gate_not', { x: 2, y: 2 });
-    expect(await h.workspace.saveActiveProject('localstorage')).toBe(true);
-    const safeSnap = h.storage.snapshot();
+    expect(await h.workspace.saveActiveProject()).toBe(true);
+    const smallId = h.workspace.activeProject.id;
 
     await h.workspace.openProjectManagerModal();
     await h.workspace.requestNewBlankProject();
@@ -524,25 +516,30 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
 
     h.dispatchKeydown({ key: 's', ctrlKey: true, targetTagName: 'BODY' });
     await vi.waitFor(() => {
-      expect(h.workspace.activeModal).toBe('quota-exceeded');
+      expect(h.workspace.isDirty).toBe(false);
     });
-    expect(h.storage.snapshot()).toEqual(safeSnap);
+    expect(h.storage.length).toBe(0);
 
-    const fallback = h.workspace.exportQuotaFallbackBundle();
-    expect(JSON.parse(fallback.jsonText)).toMatchObject({
+    const exported = await h.workspace.exportProjectBundle();
+    expect(exported).not.toBeNull();
+    expect(JSON.parse(exported?.jsonText ?? '{}')).toMatchObject({
       format: 'circuits-project-bundle',
       schemaVersion: 1,
     });
 
-    expect(await h.workspace.switchAndSaveToIndexedDb()).toBe(true);
-    expect(h.workspace.preferences.defaultBackend).toBe('indexeddb');
-    expect(h.workspace.isDirty).toBe(false);
+    const largeId = h.workspace.activeProject.id;
     expect(h.workspace.activeProject.schematic.components).toHaveLength(
       big.schematic.components.length,
     );
-    expect(
-      await h.storageService.loadProject(h.workspace.activeProject.id, 'indexeddb'),
-    ).not.toBeNull();
+    expect(await h.storageService.loadProject(largeId)).not.toBeNull();
+    expect(await h.storageService.loadProject(smallId)).not.toBeNull();
+
+    await h.workspace.requestOpenProject(smallId);
+    expect(h.workspace.activeProject.title).toBe('Small_Gate_Test');
+    await h.workspace.requestOpenProject(largeId);
+    expect(h.workspace.activeProject.schematic.components).toHaveLength(
+      big.schematic.components.length,
+    );
   });
 
   it('T4-07: Multi-driver contention blocking & non-blocking editor recovery via Undo', async () => {
@@ -619,7 +616,7 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
     hSecure.workspace.updateComponentProps(comp.id, { label: 'DEGRADED_OK' });
     expect(hSecure.workspace.undo()).toBe(true);
     expect(hSecure.workspace.redo()).toBe(true);
-    expect(await hSecure.workspace.saveActiveProject('indexeddb')).toBe(true);
+    expect(await hSecure.workspace.saveActiveProject()).toBe(true);
     hSecure.dispose();
 
     const hInsecure = await makeHarness({
@@ -727,6 +724,7 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
       './phase8_t4_scenarios.test.ts',
       './phase8_t5_adversarial.test.ts',
       './phase9_samples.test.ts',
+      './phase10_r1_r5.test.ts',
     ]);
     const actualTestFiles = Object.keys(e2eTestSources).sort();
     for (const file of actualTestFiles) {

@@ -18,13 +18,11 @@ import {
   toPlainProjectDocument,
 } from './codec';
 import {
-  DEFAULT_STORAGE_BACKEND,
   PROJECT_BUNDLE_FORMAT,
   type ProjectBundleV1,
   type ProjectInput,
   type ProjectRecord,
   STORAGE_SCHEMA_VERSION,
-  type StorageBackend,
   StorageError,
 } from './types';
 
@@ -34,7 +32,6 @@ export interface ExportBundleOptions {
 }
 
 export interface ImportBundleOptions {
-  readonly backend?: StorageBackend;
   readonly preserveId?: boolean;
   readonly existingProjectIds?: ReadonlySet<string>;
   readonly existingProjectTitles?: ReadonlySet<string>;
@@ -356,6 +353,5 @@ export function importProjectBundle(
     customIcs: remappedCustomIcs,
     createdAt: validatedProject.createdAt,
     updatedAt: resolvedUpdatedAt,
-    backend: options?.backend ?? DEFAULT_STORAGE_BACKEND,
   };
 }

@@ -19,6 +19,7 @@ import {
 } from '../core';
 import {
   EMPTY_FIT_CAMERA,
+  FIT_MIN_ZOOM,
   FIT_PADDING,
   type PixiApplicationLike,
   PixiSchematicRenderer,
@@ -29,6 +30,7 @@ import {
   SchematicScene,
   UNIT_PX,
   computeFitCamera,
+  computeGridLod,
   createRendererAssets,
   destroyRendererAssets,
   getCameraLod,
@@ -404,7 +406,7 @@ describe('Phase 3 E2E Tier 4: Real-World Application Scenarios', () => {
     }
   });
 
-  it('T4-P3-02: Live Running Hot-Reload — Marquee + Ctrl/Cmd+D Duplicate Wired Clock Cluster + Contention Recovery via Undo', async () => {
+  it('T4-P3-02: Live Running Hot-Reload — Marquee + Ctrl/Cmd+D Duplicate Clock Cluster Without Wire Cloning (R4) + Contention Recovery via Undo', async () => {
     const h = await createE2EWorkspaceHarness({ manualStepping: true });
     const fake = createFakePixiApp();
     const coupled = mountCoupledRenderer(h, fake);
@@ -434,7 +436,7 @@ describe('Phase 3 E2E Tier 4: Real-World Application Scenarios', () => {
       h.workerTransport.stepScheduledSlice(50);
       h.tickFrame(16);
 
-      // Marquee select the entire cluster and Ctrl+D duplicate with internal wires
+      // Marquee select the entire cluster and Ctrl+D duplicate without cloning wires (R4)
       const selection = marqueeSelect(
         { minX: -10, minY: -10, maxX: 16 * UNIT_PX, maxY: 4 * UNIT_PX },
         h.workspace.activeProject.schematic,
@@ -448,20 +450,27 @@ describe('Phase 3 E2E Tier 4: Real-World Application Scenarios', () => {
       await h.workspace.waitForWorkerSync();
 
       expect(h.workspace.activeProject.schematic.components).toHaveLength(6);
-      expect(h.workspace.activeProject.schematic.wires).toHaveLength(4);
+      expect(h.workspace.activeProject.schematic.wires).toHaveLength(2);
+      expect(h.workspace.selectedWireIds).toEqual([]);
       const clonedLed = h.workspace.activeProject.schematic.components.find(
         (c) => c.typeId === 'io_led' && c.id !== led.id,
       );
-      expect(clonedLed).toBeDefined();
-      if (!clonedLed) return;
+      const clonedInv = h.workspace.activeProject.schematic.components.find(
+        (c) => c.typeId === 'gate_not' && c.id !== inv.id,
+      );
+      expect(clonedLed && clonedInv).toBeTruthy();
+      if (!clonedLed || !clonedInv) return;
+      expect(h.workspace.getComponentPinNodes(clonedLed.id)?.in).not.toBe(
+        h.workspace.getComponentPinNodes(clonedInv.id)?.out,
+      );
 
-      // Both independent circuits tick live without breaking clock phase
+      // Original circuit keeps ticking live while cloned cluster stays unconnected
       const tickBefore = h.workspace.telemetry.tick;
       h.workerTransport.stepScheduledSlice(100);
       h.tickFrame(32);
       expect(h.workspace.telemetry.tick).toBeGreaterThan(tickBefore);
       expect(h.workspace.simStatus).toBe(SIM_STATUS_RUNNING);
-      expect(h.workspace.lastValidWireNodes.size).toBe(4);
+      expect(h.workspace.lastValidWireNodes.size).toBe(2);
 
       // Short an extra io_switch output onto LED_1's driven net -> contention blocks upload while worker keeps running
       const validGenBeforeContention = h.simClient.readTelemetry().appliedNetlistGen;
@@ -925,17 +934,17 @@ describe('Phase 3 E2E Tier 4: Real-World Application Scenarios', () => {
         width: 1280,
         height: 800,
       });
-      expect(fitCam.zoom).toBeGreaterThanOrEqual(0.25);
+      expect(fitCam.zoom).toBeGreaterThanOrEqual(FIT_MIN_ZOOM);
       expect(fitCam.zoom).toBeLessThanOrEqual(1.5);
       // Top-left component at (0,0) maps within padded viewport
       const topLeftScreen = worldToScreen(0, 0, fitCam);
       expect(topLeftScreen.x).toBeGreaterThanOrEqual(FIT_PADDING.left - 1);
       expect(topLeftScreen.y).toBeGreaterThanOrEqual(FIT_PADDING.top - 1);
 
-      // Sweep zoom across 0.25 -> 0.35 -> 0.45 -> 0.50 -> 0.75 -> 4.0 keeping cursor anchor invariant
+      // Sweep zoom across 0.01 -> 0.04 -> 0.20 -> 0.25 -> 0.35 -> 0.45 -> 0.50 -> 0.75 -> 4.0 keeping cursor anchor invariant
       const anchor = { x: 640, y: 400 };
       let cam = fitCam;
-      const zoomSteps = [0.25, 0.35, 0.45, 0.5, 0.75, 4.0] as const;
+      const zoomSteps = [0.01, 0.04, 0.2, 0.25, 0.35, 0.45, 0.5, 0.75, 4.0] as const;
       for (const targetZoom of zoomSteps) {
         const beforeWorld = screenToWorld(anchor.x, anchor.y, cam);
         cam = zoomAtPoint(cam, targetZoom, anchor.x, anchor.y);
@@ -948,6 +957,11 @@ describe('Phase 3 E2E Tier 4: Real-World Application Scenarios', () => {
         expect(lod.showPinDots).toBe(targetZoom >= 0.45);
         expect(lod.showMicroLabels).toBe(targetZoom >= 0.5);
         expect(lod.showMinorGridDots).toBe(targetZoom > 0.5);
+
+        const gridLod = computeGridLod(targetZoom, true);
+        expect(gridLod.majorGridStepUnits).toBe(
+          targetZoom >= 0.2 ? 5 : targetZoom >= 0.04 ? 25 : 125,
+        );
       }
 
       // Exercise off-screen frustum culling on a zoomed-in top-left viewport

@@ -1,4 +1,4 @@
-/** Browser persistence (`IndexedDB`, `localStorage`, portable `.json` bundles) boundary (Phase 2). */
+/** Browser persistence (`IndexedDB`, UI preferences in `localStorage`, portable `.json` bundles) boundary. */
 export {
   collectTransitiveCustomIcs,
   exportProjectBundle,
@@ -10,6 +10,7 @@ export {
   createDefaultId,
   deriveCopyTitle,
   fromCustomIcRegistry,
+  measureUtf8Bytes,
   parseProjectDocument,
   parseSchematicDocument,
   parseSubcircuitDefinition,
@@ -17,7 +18,6 @@ export {
   summarizeProject,
   toCustomIcRegistry,
   toPlainProjectDocument,
-  toProjectRecord,
 } from './codec';
 export {
   INDEXED_DB_NAME,
@@ -28,15 +28,6 @@ export {
   type IndexedDbProjectStoreOptions,
 } from './indexedDbStore';
 export {
-  LOCAL_STORAGE_INDEX_KEY,
-  LOCAL_STORAGE_PROJECT_KEY_PREFIX,
-  LocalStorageProjectStore,
-  isQuotaExceededError,
-  measureUtf8Bytes,
-  type LocalStorageProjectStoreOptions,
-  type LocalStorageWriteResult,
-} from './localStorageStore';
-export {
   ProjectStorageService,
   createProjectStorageService,
   type ProjectStorageServiceOptions,
@@ -44,11 +35,13 @@ export {
 export {
   PreferencesStore,
   UI_PREFERENCES_STORAGE_KEY,
+  ZOOM_STOPS,
   getDefaultLocalStorage,
   loadPreferences,
   normalizeZoomPercent,
   parseUIPreferences,
   savePreferences,
+  stepZoomPercent,
 } from './preferences';
 export {
   SampleCatalogService,
@@ -60,14 +53,11 @@ export {
 } from './sampleCatalog';
 export {
   DEFAULT_SAMPLE_MANIFEST_PATH,
-  DEFAULT_STORAGE_BACKEND,
   DEFAULT_UI_PREFERENCES,
   DEFAULT_ZOOM_PERCENT,
-  LOCAL_STORAGE_ESTIMATED_LIMIT_BYTES,
   MAX_ZOOM_PERCENT,
   MIN_ZOOM_PERCENT,
   PROJECT_BUNDLE_FORMAT,
-  QuotaExceededStorageError,
   SAMPLE_MANIFEST_SCHEMA_VERSION,
   STORAGE_SCHEMA_VERSION,
   StorageError,
@@ -81,7 +71,6 @@ export {
   type SampleManifestV1,
   type SampleProjectManifestEntry,
   type SaveResult,
-  type StorageBackend,
   type StorageErrorCode,
   type StorageLike,
   type UIPreferences,

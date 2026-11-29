@@ -9,7 +9,7 @@
 - `web/src/core/` — Pure headless TypeScript domain (branded IDs, schematic graph, Manhattan router, subcircuit flattener, netlist compiler, Undo/Redo). **Must never** import Svelte, PixiJS, Worker, UI, Renderer, or DOM APIs.
 - `web/src/worker/` — Dedicated Simulation Web Worker, `SharedArrayBuffer` arena, `Atomics` SPSC input ring buffer, and Main-Thread RPC/telemetry client.
 - `web/src/renderer/` — PixiJS v8 cached-geometry schematic renderer (60fps updates mutate GPU `.tint`/alpha and dirty VRAM textures rather than rebuilding geometry).
-- `web/src/ui/` & `web/src/storage/` — Svelte 5 CAD chrome (palette, transport bar, inspector, modals) and `IndexedDB` / `localStorage` / `.json` bundle persistence.
+- `web/src/ui/` & `web/src/storage/` — Svelte 5 CAD chrome (palette, transport bar, inspector, modals), `IndexedDB` + `.json` bundle project persistence, and `localStorage` UI preferences.
 - `scripts/` — Portable shell and Python scripts for Wasm builds, dev servers, and verification gates.
 - `decision-log/` — Monotonically numbered architectural & implementation decision logs indexed across project phases.
 
@@ -20,7 +20,7 @@ Do not load every specification upfront; read only the documents relevant to you
 | Task or Topic | Document to Read |
 | :--- | :--- |
 | Active phase, roadmap & next actionable slice | [PLAN.md](PLAN.md) |
-| Live requirement checklist & test evidence (`86` IDs) | [STATUS.md](STATUS.md) |
+| Live requirement checklist & test evidence (`120` IDs) | [STATUS.md](STATUS.md) |
 | Chronological decision log, phase-by-phase trade-offs & resolved ambiguities | [decision-log/README.md](decision-log/README.md) |
 | Build, test, lint & dev server commands | [DEVELOPMENT.md](DEVELOPMENT.md) |
 | UI/UX low-fidelity wireframes, modal flows & component spec sheets | [docs/wireframes/README.md](docs/wireframes/README.md) |

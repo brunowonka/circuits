@@ -11,6 +11,7 @@ import {
   type LedColor,
   type PlacedComponent,
   type PortMarkerTypeId,
+  type SchematicDocument,
   type SubcircuitDefinition,
   isCustomComponentTypeId,
 } from './schematic';
@@ -988,6 +989,59 @@ export function getComponentPinWorldPositions(
       y: asGridY(comp.y + ry),
     };
   });
+}
+
+export function findOverlappingPinNames(
+  schematic: SchematicDocument,
+  comp: PlacedComponent,
+  customIcs?: CustomIcRegistry,
+  extraComponents: readonly PlacedComponent[] = [],
+): readonly string[] {
+  const pins = getComponentPinWorldPositions(comp, customIcs);
+  if (pins.length === 0) {
+    return [];
+  }
+
+  const otherPinCoords = new Set<string>();
+  for (const other of schematic.components) {
+    if (other.id === comp.id) {
+      continue;
+    }
+    for (const otherPin of getComponentPinWorldPositions(other, customIcs)) {
+      otherPinCoords.add(`${otherPin.x},${otherPin.y}`);
+    }
+  }
+  for (const other of extraComponents) {
+    if (other.id === comp.id) {
+      continue;
+    }
+    for (const otherPin of getComponentPinWorldPositions(other, customIcs)) {
+      otherPinCoords.add(`${otherPin.x},${otherPin.y}`);
+    }
+  }
+
+  const overlapping = new Set<string>();
+  for (const pin of pins) {
+    if (otherPinCoords.has(`${pin.x},${pin.y}`)) {
+      overlapping.add(pin.name);
+      continue;
+    }
+    for (const wire of schematic.wires) {
+      const hitsWire =
+        wire.x1 === wire.x2 || wire.y1 === wire.y2
+          ? pin.x >= Math.min(wire.x1, wire.x2) &&
+            pin.x <= Math.max(wire.x1, wire.x2) &&
+            pin.y >= Math.min(wire.y1, wire.y2) &&
+            pin.y <= Math.max(wire.y1, wire.y2)
+          : (pin.x === wire.x1 && pin.y === wire.y1) || (pin.x === wire.x2 && pin.y === wire.y2);
+      if (hitsWire) {
+        overlapping.add(pin.name);
+        break;
+      }
+    }
+  }
+
+  return Array.from(overlapping);
 }
 
 export function normalizeCustomIcTypeId(displayName: string): CustomComponentTypeId {

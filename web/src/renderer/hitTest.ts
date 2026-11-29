@@ -15,25 +15,64 @@ import {
   isAnnotationTypeId,
 } from '../core';
 import {
+  type ActuatorHitZone,
+  type ActuatorZoneId,
+  type PinnedDisplaySpec,
+  type PinnedHudCardLayout,
+  type PinnedHudHitResult,
+  type PinnedHudLayout,
   type WorldPoint,
   type WorldRect,
   clampAnnotationBoxDim,
+  computePinnedHudLayout,
   estimateAnnotationLabelWidthPx,
   getAnnotationBoxGridSize,
   getAnnotationBoxHeaderRect,
   getComponentWorldBounds,
+  getEffectiveComponentWorldBounds,
+  getPinnedDisplaySpec,
   getRotatedFootprint,
+  hitTestPinnedHudPoint,
+  isPinnedComponentActive,
+  pointInActuatorZone,
+  worldToPinnedLocal,
 } from './bounds';
-import { clampZoom, getClampedHandleWorldSize, rectsIntersect } from './camera';
-import { RENDERER_METRICS, RENDERER_STROKES, RENDERER_TYPOGRAPHY, UNIT_PX } from './theme';
+import {
+  type CameraState,
+  type ViewportSize,
+  clampZoom,
+  getClampedHandleWorldSize,
+  rectsIntersect,
+  worldToScreen,
+} from './camera';
+import {
+  PINNED_HUD_LAYOUT,
+  RENDERER_METRICS,
+  RENDERER_STROKES,
+  RENDERER_TYPOGRAPHY,
+  UNIT_PX,
+} from './theme';
 
 export {
+  type ActuatorHitZone,
+  type ActuatorZoneId,
+  type PinnedDisplaySpec,
+  type PinnedHudCardLayout,
+  type PinnedHudHitResult,
+  type PinnedHudLayout,
   clampAnnotationBoxDim,
+  computePinnedHudLayout,
   estimateAnnotationLabelWidthPx,
   getAnnotationBoxGridSize,
   getAnnotationBoxHeaderRect,
   getComponentWorldBounds,
+  getEffectiveComponentWorldBounds,
+  getPinnedDisplaySpec,
   getRotatedFootprint,
+  hitTestPinnedHudPoint,
+  isPinnedComponentActive,
+  pointInActuatorZone,
+  worldToPinnedLocal,
 };
 
 export function transformLocalPoint(
@@ -54,22 +93,6 @@ export function transformLocalPoint(
       return { x: localY, y: baseW - localX };
   }
 }
-
-export type ActuatorHitZone =
-  | {
-      readonly kind: 'circle';
-      readonly cx: number;
-      readonly cy: number;
-      readonly r: number;
-      readonly bounds: WorldRect;
-    }
-  | {
-      readonly kind: 'rounded-rect';
-      readonly bounds: WorldRect;
-      readonly rx: number;
-    };
-
-export type ActuatorZoneId = 'button' | 'switch' | 'input8-inc' | 'input8-dec';
 
 export interface TaggedActuatorHitZone {
   readonly id: ActuatorZoneId;
@@ -201,41 +224,6 @@ export function getInnerActuatorBounds(
   );
 }
 
-export function pointInActuatorZone(
-  worldX: number,
-  worldY: number,
-  zone: ActuatorHitZone,
-): boolean {
-  if (zone.kind === 'circle') {
-    const dx = worldX - zone.cx;
-    const dy = worldY - zone.cy;
-    return dx * dx + dy * dy <= zone.r * zone.r;
-  }
-
-  const { minX, minY, maxX, maxY } = zone.bounds;
-  if (worldX < minX || worldX > maxX || worldY < minY || worldY > maxY) {
-    return false;
-  }
-  const rx = Math.min(zone.rx, (maxX - minX) / 2, (maxY - minY) / 2);
-  const innerMinX = minX + rx;
-  const innerMaxX = maxX - rx;
-  const innerMinY = minY + rx;
-  const innerMaxY = maxY - rx;
-
-  if (
-    (worldX >= innerMinX && worldX <= innerMaxX) ||
-    (worldY >= innerMinY && worldY <= innerMaxY)
-  ) {
-    return true;
-  }
-
-  const cornerX = worldX < innerMinX ? innerMinX : innerMaxX;
-  const cornerY = worldY < innerMinY ? innerMinY : innerMaxY;
-  const dx = worldX - cornerX;
-  const dy = worldY - cornerY;
-  return dx * dx + dy * dy <= rx * rx;
-}
-
 export function getPinHitRadiusWorld(zoom: number): number {
   const z = clampZoom(zoom);
   return Math.max(
@@ -351,6 +339,12 @@ export interface AnnotationResizeHandle {
 export interface HitTestOptions {
   readonly selectedComponentIds?: readonly ComponentId[];
   readonly readOnly?: boolean;
+  readonly hud?: {
+    readonly camera: CameraState;
+    readonly viewport: ViewportSize;
+    readonly pinnedEnabled?: boolean;
+    readonly hudTopInset?: number;
+  };
 }
 
 export function getAnnotationResizeHandles(
@@ -401,6 +395,12 @@ export type CanvasHitResult =
       readonly bounds: WorldRect;
     }
   | {
+      readonly kind: 'hud-component';
+      readonly component: PlacedComponent;
+      readonly bounds: WorldRect;
+      readonly card: PinnedHudCardLayout;
+    }
+  | {
       readonly kind: 'wire';
       readonly wire: WireSegment;
       readonly distance: number;
@@ -416,6 +416,36 @@ export function hitTestCanvasPoint(
   customIcs?: CustomIcRegistry,
   options?: HitTestOptions,
 ): CanvasHitResult | null {
+  // -1. Screen-space corner-anchored pinned HUD priority
+  if (options?.hud !== undefined) {
+    const screen = worldToScreen(worldX, worldY, options.hud.camera);
+    const hudHit = hitTestPinnedHudPoint(
+      screen.x,
+      screen.y,
+      schematic,
+      options.hud.viewport,
+      options.hud.pinnedEnabled ?? true,
+      options.selectedComponentIds,
+      options.hud.hudTopInset ?? PINNED_HUD_LAYOUT.marginTop,
+    );
+    if (hudHit !== null) {
+      if (hudHit.kind === 'inner-actuator') {
+        return {
+          kind: 'inner-actuator',
+          component: hudHit.component,
+          actuator: hudHit.actuator,
+          actuatorId: hudHit.actuatorId,
+        };
+      }
+      return {
+        kind: 'hud-component',
+        component: hudHit.component,
+        bounds: hudHit.bounds,
+        card: hudHit.card,
+      };
+    }
+  }
+
   // 0. Resize handle (single selected anno_box when editable)
   if (options?.readOnly !== true && options?.selectedComponentIds?.length === 1) {
     const selectedId = options.selectedComponentIds[0];
@@ -447,7 +477,7 @@ export function hitTestCanvasPoint(
     }
   }
 
-  // 1. Inner actuator zone (highest priority, top-most first)
+  // 1. Inner actuator zone (highest world priority, top-most first)
   for (let i = schematic.components.length - 1; i >= 0; i--) {
     const comp = schematic.components[i];
     if (comp === undefined) continue;

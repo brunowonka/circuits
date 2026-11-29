@@ -8,7 +8,6 @@ import TopBar from './components/TopBar.svelte';
 import MemoryDetailModal from './modals/MemoryDetailModal.svelte';
 import PackageIcModal from './modals/PackageIcModal.svelte';
 import ProjectManagerModal from './modals/ProjectManagerModal.svelte';
-import QuotaExceededModal from './modals/QuotaExceededModal.svelte';
 import { createWorkspaceStore } from './state/workspace.svelte';
 import type { ShortcutKeyEvent } from './state/workspaceLogic';
 
@@ -79,8 +78,6 @@ function handleBeforeUnload(event: BeforeUnloadEvent): void {
     <ProjectManagerModal {workspace} />
   {:else if workspace.activeModal === 'package-ic'}
     <PackageIcModal {workspace} />
-  {:else if workspace.activeModal === 'quota-exceeded'}
-    <QuotaExceededModal {workspace} />
   {:else if workspace.activeModal === 'memory-detail'}
     <MemoryDetailModal {workspace} />
   {/if}

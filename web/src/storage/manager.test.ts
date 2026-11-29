@@ -2,12 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEmptyProject } from '../core';
 import {
   DEFAULT_UI_PREFERENCES,
-  LOCAL_STORAGE_ESTIMATED_LIMIT_BYTES,
-  LOCAL_STORAGE_INDEX_KEY,
-  LOCAL_STORAGE_PROJECT_KEY_PREFIX,
   ProjectStorageService,
-  QuotaExceededStorageError,
-  StorageError,
   createProjectStorageService,
 } from './index';
 import {
@@ -19,7 +14,7 @@ import {
 } from './storageTestHelpers';
 
 describe('storage/manager (ProjectStorageService)', () => {
-  it('defaults to indexeddb, aggregates listProjects across both backends, and routes load/rename/duplicate/delete', async () => {
+  it('persists projects exclusively in IndexedDB and supports CRUD, listProjects, rename, duplicate, delete, and UI preferences', async () => {
     let seq = 1;
     let tick = 1;
     const memLs = new MemoryStorage();
@@ -32,50 +27,55 @@ describe('storage/manager (ProjectStorageService)', () => {
     });
 
     expect(service.loadPreferences()).toEqual(DEFAULT_UI_PREFERENCES);
-    expect(service.getLocalStorageQuotaBytes()).toBe(LOCAL_STORAGE_ESTIMATED_LIMIT_BYTES);
 
-    const pIdb = makeSampleProject('p-idb', 'IDB Circuit');
-    const saveIdb = await service.saveProject(pIdb);
-    expect(saveIdb.ok).toBe(true);
-    if (saveIdb.ok) {
-      expect(saveIdb.backend).toBe('indexeddb');
-      expect(saveIdb.project.backend).toBe('indexeddb');
-    }
+    const p1 = makeSampleProject('p-idb-1', 'IDB Circuit 1');
+    const save1 = await service.saveProject(p1);
+    expect(save1.ok).toBe(true);
+    expect(save1.project.id).toBe('p-idb-1');
+    expect(save1.summary.id).toBe('p-idb-1');
+    expect(save1.payloadBytes).toBeGreaterThan(0);
 
-    const pLs = makeSampleProject('p-ls', 'LS Circuit');
-    const saveLs = await service.saveProject(pLs, 'localstorage');
-    expect(saveLs.ok).toBe(true);
-    if (saveLs.ok) {
-      expect(saveLs.backend).toBe('localstorage');
-      expect(saveLs.estimatedUsedBytes).toBeGreaterThan(0);
-    }
-    expect(service.estimateLocalStorageUsageBytes()).toBeGreaterThan(0);
+    const p2 = makeSampleProject('p-idb-2', 'IDB Circuit 2');
+    const save2 = await service.saveProject(p2);
+    expect(save2.ok).toBe(true);
+
+    // Saving projects must never write project keys into localStorage.
+    expect(memLs.length).toBe(0);
 
     const listed = await service.listProjects();
-    expect(listed.map((s) => `${s.id}:${s.backend}`)).toEqual([
-      'p-ls:localstorage',
-      'p-idb:indexeddb',
-    ]);
+    expect(listed.map((s) => s.id)).toEqual(['p-idb-2', 'p-idb-1']);
 
-    // loadProject without backend falls back across backends
-    expect((await service.loadProject('p-ls'))?.backend).toBe('localstorage');
-    expect(await service.loadProject('p-ls', 'indexeddb')).toBeNull();
+    expect((await service.loadProject('p-idb-1'))?.title).toBe('IDB Circuit 1');
+    expect(await service.loadProject('missing')).toBeNull();
 
     // rename & duplicate
-    const renamed = await service.renameProject('p-idb', 'indexeddb', 'IDB Renamed');
+    const renamed = await service.renameProject('p-idb-1', 'IDB Renamed');
     expect(renamed.title).toBe('IDB Renamed');
-    const duplicated = await service.duplicateProject('p-ls', 'localstorage');
+    const duplicated = await service.duplicateProject('p-idb-2');
     expect(duplicated.id).toBe('gen-1');
-    expect(duplicated.title).toBe('LS Circuit (Copy)');
+    expect(duplicated.title).toBe('IDB Circuit 2 (Copy)');
 
-    await service.deleteProject('gen-1', 'localstorage');
-    expect(await service.loadProject('gen-1', 'localstorage')).toBeNull();
+    await service.deleteProject('gen-1');
+    expect(await service.loadProject('gen-1')).toBeNull();
+
+    service.savePreferences({
+      ...DEFAULT_UI_PREFERENCES,
+      gridVisible: false,
+      zoomPercent: 150,
+    });
+    expect(service.loadPreferences()).toEqual({
+      gridVisible: false,
+      snapToGrid: true,
+      paletteCollapsed: false,
+      zoomPercent: 150,
+      pinnedEnabled: true,
+    });
 
     service.close();
   });
 
-  it('recovers from localStorage ~5MB quota overflow into IndexedDB and updates preferences (Modal 03C flow)', async () => {
-    const memLs = new MemoryStorage({ maxBytes: LOCAL_STORAGE_ESTIMATED_LIMIT_BYTES });
+  it('saves multi-megabyte projects directly in IndexedDB and round-trips .json bundles', async () => {
+    const memLs = new MemoryStorage({ maxBytes: 1024 });
     const memIdb = new MemoryIDBFactory();
     const service = new ProjectStorageService({
       localStorage: memLs,
@@ -83,54 +83,29 @@ describe('storage/manager (ProjectStorageService)', () => {
       now: () => '2026-11-22T12:00:00.000Z',
     });
 
-    // User switches default backend to localStorage
-    service.savePreferences({
-      ...DEFAULT_UI_PREFERENCES,
-      defaultBackend: 'localstorage',
-    });
-
-    const existing = makeSampleProject('existing-ls', 'Existing Safe');
-    const existingRes = await service.saveProject(existing);
-    expect(existingRes.ok).toBe(true);
-
-    // Oversized project fails saveProject with { ok: false, error: QuotaExceededStorageError }
-    const hugeBase = createEmptyProject('huge-ls', 'Huge Circuit');
-    const huge = {
-      ...hugeBase,
+    const largeBase = createEmptyProject('large-idb', 'Large Circuit');
+    const large = {
+      ...largeBase,
       schematic: {
-        components: [makeComponent(1, 'io_led', 0, 0, 'L'.repeat(5_300_000))],
+        components: [makeComponent(1, 'io_led', 0, 0, 'L'.repeat(250_000))],
         wires: [],
       },
     };
 
-    const failRes = await service.saveProject(huge);
-    expect(failRes.ok).toBe(false);
-    if (!failRes.ok) {
-      expect(failRes.error).toBeInstanceOf(QuotaExceededStorageError);
-      expect(failRes.error.rollbackConfirmed).toBe(true);
-    }
+    const saveRes = await service.saveProject(large);
+    expect(saveRes.ok).toBe(true);
+    expect(saveRes.payloadBytes).toBeGreaterThan(250_000);
+    expect((await service.loadProject('large-idb'))?.title).toBe('Large Circuit');
 
-    // Existing project in localStorage remains intact
-    expect((await service.loadProject('existing-ls', 'localstorage'))?.title).toBe('Existing Safe');
-
-    // Modal 03C Option 1: Switch & Save to IndexedDB + update defaultBackend preference
-    const fallbackSave = await service.saveProject(huge, 'indexeddb');
-    expect(fallbackSave.ok).toBe(true);
-    service.savePreferences({
-      ...service.loadPreferences(),
-      defaultBackend: 'indexeddb',
-    });
-    expect(service.loadPreferences().defaultBackend).toBe('indexeddb');
-
-    // Modal 03C Option 2: Export .json bundle
-    const bundleJson = service.exportBundle(huge, () => undefined);
+    const bundleJson = service.exportBundle(large, () => undefined);
     const reimported = service.importBundle(bundleJson);
-    expect(reimported.title).toBe('Huge Circuit');
+    expect(reimported.title).toBe('Large Circuit');
+    expect(reimported.schematic.components[0]?.label.length).toBe(250_000);
 
     service.close();
   });
 
-  it('supports importBundleToBackend with automatic conflict resolution across stored projects', async () => {
+  it('supports importBundleToIndexedDb with automatic conflict resolution across stored projects', async () => {
     let seq = 1;
     const memLs = new MemoryStorage();
     const memIdb = new MemoryIDBFactory();
@@ -152,12 +127,12 @@ describe('storage/manager (ProjectStorageService)', () => {
       customIcs: [halfAdder],
     };
 
-    await service.saveProject(orig, 'indexeddb');
+    await service.saveProject(orig);
     const bundleText = service.exportBundle(orig, (t) =>
       t === halfAdder.typeId ? halfAdder : undefined,
     );
 
-    const imported = await service.importBundleToBackend(bundleText, 'indexeddb');
+    const imported = await service.importBundleToIndexedDb(bundleText);
     expect(imported.id).not.toBe('proj-ha');
     expect(imported.title).toBe('Half Adder Demo (Imported)');
     expect(imported.customIcs[0]?.typeId).toBe('custom_half_adder_2');
@@ -169,7 +144,7 @@ describe('storage/manager (ProjectStorageService)', () => {
     service.close();
   });
 
-  it('degrades gracefully on INDEXEDDB_ERROR (SecurityError) for listProjects, omitted-backend loadProject, and importBundleToBackend', async () => {
+  it('surfaces INDEXEDDB_ERROR cleanly without falling back to localStorage', async () => {
     const memLs = new MemoryStorage();
     const blockedIdb = {
       open: () => {
@@ -177,76 +152,40 @@ describe('storage/manager (ProjectStorageService)', () => {
       },
     } as unknown as IDBFactory;
 
-    let seq = 1;
     const service = new ProjectStorageService({
       localStorage: memLs,
       idbFactory: blockedIdb,
-      generateId: () => `ls-imp-${seq++}`,
       now: () => '2026-11-22T18:00:00.000Z',
     });
 
-    const baseProject = makeSampleProject('ls-only', 'LocalStorage Project');
-    const lsProject = {
-      ...baseProject,
-      schematic: {
-        ...baseProject.schematic,
-        components: [
-          ...baseProject.schematic.components,
-          makeComponent(4, 'custom_half_adder', 14, 2),
-        ],
-      },
-    };
-    const saveRes = await service.saveProject(lsProject, 'localstorage');
-    expect(saveRes.ok).toBe(true);
-
-    // listProjects() returns localStorage projects instead of rejecting with INDEXEDDB_ERROR
-    const listed = await service.listProjects();
-    expect(listed.map((s) => s.id)).toEqual(['ls-only']);
-
-    // loadProject(id) with omitted backend falls back to localStorage
-    const loadedFallback = await service.loadProject('ls-only');
-    expect(loadedFallback?.id).toBe('ls-only');
-    expect(loadedFallback?.backend).toBe('localstorage');
-    expect(await service.loadProject('missing-id')).toBeNull();
-
-    // Explicit backend: 'indexeddb' still surfaces INDEXEDDB_ERROR
-    await expect(service.loadProject('ls-only', 'indexeddb')).rejects.toMatchObject({
+    const proj = makeSampleProject('blocked-proj', 'Blocked Project');
+    await expect(service.listProjects()).rejects.toMatchObject({
+      name: 'StorageError',
+      code: 'INDEXEDDB_ERROR',
+    });
+    await expect(service.loadProject('blocked-proj')).rejects.toMatchObject({
+      name: 'StorageError',
+      code: 'INDEXEDDB_ERROR',
+    });
+    await expect(service.saveProject(proj)).rejects.toMatchObject({
+      name: 'StorageError',
+      code: 'INDEXEDDB_ERROR',
+    });
+    const bundleJson = service.exportBundle(proj, (t) =>
+      t === 'custom_half_adder' ? makeHalfAdderIc() : undefined,
+    );
+    await expect(service.importBundleToIndexedDb(bundleJson)).rejects.toMatchObject({
       name: 'StorageError',
       code: 'INDEXEDDB_ERROR',
     });
 
-    // Seed a corrupt project entry with customIcCount: 1 in localStorage index
-    const currentIndex = JSON.parse(memLs.getItem(LOCAL_STORAGE_INDEX_KEY) ?? '[]') as Record<
-      string,
-      unknown
-    >[];
-    currentIndex.push({
-      id: 'corrupt-ic-proj',
-      title: 'Corrupt IC Project',
-      createdAt: '2026-11-22T00:00:00.000Z',
-      updatedAt: '2026-11-22T00:00:00.000Z',
-      componentCount: 0,
-      wireCount: 0,
-      customIcCount: 1,
-    });
-    memLs.setItem(LOCAL_STORAGE_INDEX_KEY, JSON.stringify(currentIndex));
-    memLs.setItem(`${LOCAL_STORAGE_PROJECT_KEY_PREFIX}corrupt-ic-proj`, '{corrupt-payload');
-
-    // Exporting and importing a bundle into localStorage must ignore both blocked IDB and the corrupt entry
-    const bundleJson = service.exportBundle(lsProject, (t) =>
-      t === 'custom_half_adder' ? makeHalfAdderIc() : undefined,
-    );
-    const imported = await service.importBundleToBackend(bundleJson, 'localstorage');
-    expect(imported.backend).toBe('localstorage');
-    expect(imported.title).toBe('LocalStorage Project (Imported)');
-    expect(imported.customIcs[0]?.typeId).toBe('custom_half_adder_2');
-
     service.close();
   });
 
-  it('imports bundle into indexeddb even when secondary localStorage has a corrupt index', async () => {
+  it('imports bundle into IndexedDB cleanly even when unrelated localStorage keys are corrupt', async () => {
     const memLs = new MemoryStorage();
-    memLs.setItem(LOCAL_STORAGE_INDEX_KEY, '{corrupt-ls-index');
+    memLs.setItem('circuits:ui-preferences:v1', '{corrupt-prefs');
+    memLs.setItem('unrelated-legacy-key', '{corrupt-json');
     const memIdb = new MemoryIDBFactory();
 
     const service = new ProjectStorageService({
@@ -255,13 +194,15 @@ describe('storage/manager (ProjectStorageService)', () => {
       now: () => '2026-11-22T19:00:00.000Z',
     });
 
+    expect(service.loadPreferences()).toEqual(DEFAULT_UI_PREFERENCES);
+
     const proj = makeSampleProject('p-idb-target', 'IDB Target');
     const bundleJson = service.exportBundle(proj, (t) =>
       t === 'custom_half_adder' ? makeHalfAdderIc() : undefined,
     );
-    const imported = await service.importBundleToBackend(bundleJson, 'indexeddb');
-    expect(imported.backend).toBe('indexeddb');
-    expect((await service.loadProject(imported.id, 'indexeddb'))?.title).toBe('IDB Target');
+    const imported = await service.importBundleToIndexedDb(bundleJson);
+    expect(imported.id).toBe('p-idb-target');
+    expect((await service.loadProject(imported.id))?.title).toBe('IDB Target');
 
     service.close();
   });

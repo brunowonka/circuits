@@ -562,6 +562,10 @@ export function compileSchematic(
         continue;
       }
       const pins = getComponentPinWorldPositions(comp, customIcs);
+      const isolatedSet =
+        comp.isolatedPins !== undefined && comp.isolatedPins.length > 0
+          ? new Set(comp.isolatedPins)
+          : null;
 
       const compInputTokens: number[] = [];
       const compOutputTokens: number[] = [];
@@ -569,26 +573,28 @@ export function compileSchematic(
 
       for (const pin of pins) {
         const token = uf.makeSet();
-        const coordKey = `${pin.x},${pin.y}`;
-        const existingPinToken = pinCoordLookup.get(coordKey);
-        if (existingPinToken !== undefined) {
-          uf.union(token, existingPinToken);
-        } else {
-          pinCoordLookup.set(coordKey, token);
-        }
+        if (isolatedSet === null || !isolatedSet.has(pin.name)) {
+          const coordKey = `${pin.x},${pin.y}`;
+          const existingPinToken = pinCoordLookup.get(coordKey);
+          if (existingPinToken !== undefined) {
+            uf.union(token, existingPinToken);
+          } else {
+            pinCoordLookup.set(coordKey, token);
+          }
 
-        const hTok = findMergedIntervalToken(horizByY.get(pin.y), pin.x);
-        if (hTok !== undefined) {
-          uf.union(token, hTok);
-        }
-        const vTok = findMergedIntervalToken(vertByX.get(pin.x), pin.y);
-        if (vTok !== undefined) {
-          uf.union(token, vTok);
-        }
-        if (nonOrthogonalFallback.length > 0) {
-          for (const wt of nonOrthogonalFallback) {
-            if (isPointOnOrthogonalSegment(pin.x, pin.y, wt.wire)) {
-              uf.union(token, wt.token);
+          const hTok = findMergedIntervalToken(horizByY.get(pin.y), pin.x);
+          if (hTok !== undefined) {
+            uf.union(token, hTok);
+          }
+          const vTok = findMergedIntervalToken(vertByX.get(pin.x), pin.y);
+          if (vTok !== undefined) {
+            uf.union(token, vTok);
+          }
+          if (nonOrthogonalFallback.length > 0) {
+            for (const wt of nonOrthogonalFallback) {
+              if (isPointOnOrthogonalSegment(pin.x, pin.y, wt.wire)) {
+                uf.union(token, wt.token);
+              }
             }
           }
         }

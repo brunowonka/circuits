@@ -793,7 +793,7 @@ describe('Phase 8 Tier 4: Real-World Application Scenarios (9 Tests)', () => {
     expect(searchCatalog('alu').map((d) => d.typeId)).toContain('arith_alu_8');
     expect(propertyInspectorSvelteRaw).toContain('arith_alu_8');
 
-    const h1 = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h1 = await makeHarness();
     h1.workspace.renameProject('Phase 8 Authoring Bench');
 
     const inA = h1.workspace.placeComponent('io_input_8', pt(0, 10), { params: { value: 0x41 } });
@@ -838,14 +838,14 @@ describe('Phase 8 Tier 4: Real-World Application Scenarios (9 Tests)', () => {
     expect(vram1[1]?.bytes[0x43]).toBe(0xff);
 
     // Save to IndexedDB & export ProjectBundleV1
-    expect(await h1.workspace.saveActiveProject('indexeddb')).toBe(true);
+    expect(await h1.workspace.saveActiveProject()).toBe(true);
     const bundle = await h1.workspace.exportProjectBundle();
     expect(bundle).not.toBeNull();
     if (bundle === null) return;
 
     // Import into fresh harness h2 & re-simulate
-    const h2 = await makeHarness({ defaultBackend: 'indexeddb' });
-    await h2.workspace.requestImportBundle(bundle.jsonText, 'indexeddb');
+    const h2 = await makeHarness();
+    await h2.workspace.requestImportBundle(bundle.jsonText);
     await h2.workspace.waitForWorkerSync();
     const clk2 = h2.workspace.activeProject.schematic.components.find(
       (c) => c.typeId === 'io_switch',

@@ -8,6 +8,7 @@ import {
   asGridY,
   asWireId,
 } from '../core';
+import { computePinnedHudLayout } from './hitTest';
 import { type InteractionContext, createCanvasInteractionController } from './interaction';
 import { UNIT_PX } from './theme';
 
@@ -669,18 +670,29 @@ describe('interaction.ts', () => {
     expect(ctrl.getSnapshot().mode).toBe('idle');
   });
 
-  it('emits camera-changed on handleWheel when zoom clamps within same rounded percent (0.251 -> 0.25)', () => {
+  it('emits camera-changed on handleWheel when zoom clamps within same rounded percent (0.014 -> 0.01) and allows scrolling below 0.25', () => {
+    const ctrlSub25 = createCanvasInteractionController(
+      makeCtx({ camera: { panX: 10, panY: 20, zoom: 0.25 } }),
+    );
+    const sub25Effs = ctrlSub25.handleWheel({ screenX: 400, screenY: 300, deltaY: 120 });
+    expect(sub25Effs).toHaveLength(1);
+    expect(sub25Effs[0]?.type).toBe('zoom-percent-changed');
+    if (sub25Effs[0]?.type === 'zoom-percent-changed') {
+      expect(sub25Effs[0].zoomPercent).toBe(21);
+      expect(sub25Effs[0].camera.zoom).toBeCloseTo(0.21, 9);
+    }
+
     const ctrl = createCanvasInteractionController(
-      makeCtx({ camera: { panX: 10, panY: 20, zoom: 0.251 } }),
+      makeCtx({ camera: { panX: 10, panY: 20, zoom: 0.014 } }),
     );
     const effs = ctrl.handleWheel({ screenX: 400, screenY: 300, deltaY: 120 });
     expect(effs).toHaveLength(1);
     expect(effs[0]?.type).toBe('camera-changed');
     if (effs[0]?.type === 'camera-changed') {
-      expect(effs[0].camera.zoom).toBe(0.25);
+      expect(effs[0].camera.zoom).toBe(0.01);
     }
 
-    // Already clamped at 0.25 -> further scroll down emits no effects
+    // Already clamped at 0.01 -> further scroll down emits no effects
     expect(ctrl.handleWheel({ screenX: 400, screenY: 300, deltaY: 120 })).toEqual([]);
   });
 
@@ -2060,5 +2072,296 @@ describe('interaction.ts', () => {
         detail: 2,
       }),
     ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
+  });
+
+  it('supports corner HUD actuators, select-without-drag, double-click pan, wire/placement blocking, and safe button release on mid-press pinnedEnabled toggle', () => {
+    const btn: PlacedComponent = { ...makeComp(1, 'io_button', 10, 10), params: { pinned: true } };
+    const sw: PlacedComponent = { ...makeComp(2, 'io_switch', 20, 10), params: { pinned: true } };
+    const in8: PlacedComponent = {
+      ...makeComp(3, 'io_input_8', 30, 10, 90),
+      params: { pinned: true },
+    };
+    const led: PlacedComponent = { ...makeComp(4, 'io_led', 50, 10), params: { pinned: true } };
+    const schematic: SchematicDocument = { components: [btn, sw, in8, led], wires: [] };
+
+    const viewport = { width: 1200, height: 800 };
+    const cam = { panX: 0, panY: 0, zoom: 0.25 };
+    const layout = computePinnedHudLayout(schematic.components, viewport, true);
+    const btnCard = layout.cards[0];
+    const swCard = layout.cards[1];
+    const in8Card = layout.cards[2];
+    const ledCard = layout.cards[3];
+    expect(btnCard && swCard && in8Card && ledCard).toBeDefined();
+    if (!btnCard || !swCard || !in8Card || !ledCard) return;
+
+    const ctrl = createCanvasInteractionController(
+      makeCtx({ schematic, camera: cam, viewport, pinnedEnabled: true }),
+    );
+
+    // 1. HUD io_switch click toggles live
+    ctrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: swCard.cardCenterX + 10,
+      screenY: swCard.cardCenterY,
+    });
+    expect(ctrl.getSnapshot().cursor).toBe('pointer');
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 1,
+        button: 0,
+        screenX: swCard.cardCenterX + 10,
+        screenY: swCard.cardCenterY,
+      }),
+    ).toEqual([{ type: 'toggle-switch', componentId: sw.id }]);
+    expect(
+      ctrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: swCard.cardCenterX + 10,
+        screenY: swCard.cardCenterY,
+      }),
+    ).toEqual([]);
+
+    // 2. Rotated HUD io_input_8 (90°) has upright ▲/▼ zones in screen-space HUD
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 2,
+        button: 0,
+        screenX: in8Card.cardCenterX,
+        screenY: in8Card.cardCenterY - 65,
+      }),
+    ).toEqual([{ type: 'step-byte-input', componentId: in8.id, delta: 1 }]);
+    expect(
+      ctrl.handlePointerUp({
+        pointerId: 2,
+        button: 0,
+        screenX: in8Card.cardCenterX,
+        screenY: in8Card.cardCenterY - 65,
+      }),
+    ).toEqual([]);
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 3,
+        button: 0,
+        screenX: in8Card.cardCenterX,
+        screenY: in8Card.cardCenterY + 65,
+      }),
+    ).toEqual([{ type: 'step-byte-input', componentId: in8.id, delta: -1 }]);
+    expect(
+      ctrl.handlePointerUp({
+        pointerId: 3,
+        button: 0,
+        screenX: in8Card.cardCenterX,
+        screenY: in8Card.cardCenterY + 65,
+      }),
+    ).toEqual([]);
+
+    // 3. HUD card body single-click selects (and Shift+click multi-selects) without dragging or marquee
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 4,
+        button: 0,
+        screenX: ledCard.cardCenterX,
+        screenY: ledCard.cardCenterY,
+        detail: 1,
+      }),
+    ).toEqual([{ type: 'select', componentIds: [led.id], wireIds: [] }]);
+    ctrl.handlePointerMove({
+      pointerId: 4,
+      button: 0,
+      screenX: ledCard.cardCenterX + 30,
+      screenY: ledCard.cardCenterY + 30,
+    });
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+    expect(ctrl.getSnapshot().marqueeRect).toBeNull();
+    expect(ctrl.getSnapshot().dragPreview).toBeNull();
+    expect(
+      ctrl.handlePointerUp({
+        pointerId: 4,
+        button: 0,
+        screenX: ledCard.cardCenterX,
+        screenY: ledCard.cardCenterY,
+        detail: 1,
+      }),
+    ).toEqual([]);
+
+    // Shift+click on sw card outer edge toggles multi-select cleanly
+    ctrl.updateContext(
+      makeCtx({
+        schematic,
+        camera: cam,
+        viewport,
+        pinnedEnabled: true,
+        selectedComponentIds: [led.id],
+      }),
+    );
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 40,
+        button: 0,
+        screenX: swCard.screenRect.minX + 2,
+        screenY: swCard.screenRect.minY + 2,
+        shiftKey: true,
+      }),
+    ).toEqual([{ type: 'select', componentIds: [led.id, sw.id], wireIds: [] }]);
+    ctrl.handlePointerUp({
+      pointerId: 40,
+      button: 0,
+      screenX: swCard.screenRect.minX + 2,
+      screenY: swCard.screenRect.minY + 2,
+      shiftKey: true,
+    });
+
+    // 4. Double-click on HUD card body pans camera to center component world bounds
+    ctrl.updateContext(
+      makeCtx({
+        schematic,
+        camera: cam,
+        viewport,
+        pinnedEnabled: true,
+        selectedComponentIds: [led.id],
+      }),
+    );
+    ctrl.handlePointerDown({
+      pointerId: 41,
+      button: 0,
+      screenX: ledCard.cardCenterX,
+      screenY: ledCard.cardCenterY,
+      detail: 1,
+    });
+    ctrl.handlePointerUp({
+      pointerId: 41,
+      button: 0,
+      screenX: ledCard.cardCenterX,
+      screenY: ledCard.cardCenterY,
+      detail: 1,
+    });
+    const dblEffects = ctrl.handleDoubleClick({
+      pointerId: 0,
+      button: 0,
+      screenX: ledCard.cardCenterX,
+      screenY: ledCard.cardCenterY,
+      detail: 2,
+    });
+    // led at (50, 10) -> 2x2u -> world center (51*24, 11*24) = (1224, 264)
+    expect(dblEffects).toEqual([
+      {
+        type: 'camera-changed',
+        camera: {
+          panX: viewport.width / 2 - 1224 * cam.zoom,
+          panY: viewport.height / 2 - 264 * cam.zoom,
+          zoom: cam.zoom,
+        },
+      },
+    ]);
+
+    // 5. Block wire start & armed placement behind HUD cards, while allowing HUD actuator poke in wire mode
+    ctrl.updateContext(
+      makeCtx({ schematic, camera: cam, viewport, pinnedEnabled: true, toolMode: 'wire' }),
+    );
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 50,
+        button: 0,
+        screenX: ledCard.cardCenterX,
+        screenY: ledCard.cardCenterY,
+      }),
+    ).toEqual([]);
+    expect(ctrl.getSnapshot().mode).toBe('idle');
+    expect(ctrl.getSnapshot().wiringPreview).toBeNull();
+    ctrl.handlePointerUp({
+      pointerId: 50,
+      button: 0,
+      screenX: ledCard.cardCenterX,
+      screenY: ledCard.cardCenterY,
+    });
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 51,
+        button: 0,
+        screenX: swCard.cardCenterX + 10,
+        screenY: swCard.cardCenterY,
+      }),
+    ).toEqual([{ type: 'toggle-switch', componentId: sw.id }]);
+    ctrl.handlePointerUp({
+      pointerId: 51,
+      button: 0,
+      screenX: swCard.cardCenterX + 10,
+      screenY: swCard.cardCenterY,
+    });
+
+    ctrl.updateContext(
+      makeCtx({
+        schematic,
+        camera: cam,
+        viewport,
+        pinnedEnabled: true,
+        toolMode: 'select',
+        armedComponentTypeId: 'gate_not',
+      }),
+    );
+    ctrl.handlePointerMove({
+      pointerId: 52,
+      button: 0,
+      screenX: ledCard.cardCenterX,
+      screenY: ledCard.cardCenterY,
+    });
+    expect(ctrl.getSnapshot().ghostPreview).toBeNull();
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 52,
+        button: 0,
+        screenX: ledCard.cardCenterX,
+        screenY: ledCard.cardCenterY,
+      }),
+    ).toEqual([]);
+    ctrl.handlePointerUp({
+      pointerId: 52,
+      button: 0,
+      screenX: ledCard.cardCenterX,
+      screenY: ledCard.cardCenterY,
+    });
+
+    // 6. Mid-press release safety on HUD io_button across pinnedEnabled: false, pointerupoutside, pointercancel, and window.blur
+    ctrl.updateContext(makeCtx({ schematic, camera: cam, viewport, pinnedEnabled: true }));
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 60,
+        button: 0,
+        screenX: btnCard.cardCenterX,
+        screenY: btnCard.cardCenterY,
+      }),
+    ).toEqual([{ type: 'press-button', componentId: btn.id }]);
+    // Toggling global Pinned OFF mid-press immediately releases the button safely!
+    expect(
+      ctrl.updateContext(makeCtx({ schematic, camera: cam, viewport, pinnedEnabled: false })),
+    ).toEqual([{ type: 'release-button', componentId: btn.id }]);
+    expect(
+      ctrl.handlePointerUp({ pointerId: 60, button: 0, screenX: 0, screenY: 0 }, true),
+    ).toEqual([]);
+
+    ctrl.updateContext(makeCtx({ schematic, camera: cam, viewport, pinnedEnabled: true }));
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 61,
+        button: 0,
+        screenX: btnCard.cardCenterX,
+        screenY: btnCard.cardCenterY,
+      }),
+    ).toEqual([{ type: 'press-button', componentId: btn.id }]);
+    expect(ctrl.handlePointerCancel({ pointerId: 61, button: 0, screenX: 0, screenY: 0 })).toEqual([
+      { type: 'release-button', componentId: btn.id },
+    ]);
+
+    expect(
+      ctrl.handlePointerDown({
+        pointerId: 62,
+        button: 0,
+        screenX: btnCard.cardCenterX,
+        screenY: btnCard.cardCenterY,
+      }),
+    ).toEqual([{ type: 'press-button', componentId: btn.id }]);
+    expect(ctrl.handleWindowBlur()).toEqual([{ type: 'release-button', componentId: btn.id }]);
   });
 });

@@ -7,13 +7,18 @@ import {
 } from '../core';
 import {
   type PixiSchematicRenderer,
+  RENDERER_TYPOGRAPHY,
+  UNIT_PX,
   computeFitCamera,
+  getComponentLabelAnchor,
+  getComponentWorldBounds,
   getInnerActuatorZones,
   hitTestCanvasPoint,
 } from '../renderer';
 import schematicSceneRaw from '../renderer/SchematicScene.ts?raw';
 import { importProjectBundle, parseSampleManifest } from '../storage';
 import {
+  INPUT_KIND_BYTE_SET,
   INPUT_KIND_SWITCH_SET,
   MockSimBackend,
   type SimBackend,
@@ -34,6 +39,8 @@ import {
   createSampleFetchFn,
   createSampleRenderer,
   findComponentByLabel,
+  readLedLevel,
+  readScopeByte,
 } from './sampleFixtures';
 
 const activeHarnesses: E2EWorkspaceHarness[] = [];
@@ -206,15 +213,17 @@ afterEach(() => {
 });
 
 describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-STOR-008)', () => {
-  it('T1-P9-01: manifest lists SAMPLE-05 and SAMPLE-06 at indices 4 and 5 with clean picker isolation & annotations', async () => {
+  it('T1-P9-01: manifest lists SAMPLE-05, SAMPLE-06, and SAMPLE-07 at indices 4, 5, and 6 with clean picker isolation & annotations', async () => {
     const manifest = parseSampleManifest(SAMPLE_MANIFEST_RAW);
-    expect(manifest.samples).toHaveLength(6);
+    expect(manifest.samples).toHaveLength(7);
     expect(manifest.samples[4]?.id).toBe('hello-world-memory-display');
     expect(manifest.samples[4]?.docPath).toBe('docs/samples/hello-world-memory-display.md');
     expect(manifest.samples[5]?.id).toBe('dot-matrix-switch-scanner');
     expect(manifest.samples[5]?.docPath).toBe('docs/samples/dot-matrix-switch-scanner.md');
+    expect(manifest.samples[6]?.id).toBe('simple-8-bit-alu');
+    expect(manifest.samples[6]?.docPath).toBe('docs/samples/simple-8-bit-alu.md');
 
-    const h = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h = await makeHarness();
     const storageBefore = new Map(h.storage.snapshot());
     let fitCalls = 0;
     h.workspace.registerFitHandler(() => {
@@ -396,8 +405,16 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
       }
     }
 
-    // Verify REQ-EDIT-007 inner actuator clickability at fit zoom across corners & center
+    // Verify corner HUD pinning solely on io_dot_matrix_16 (256 io_switch + io_clock remain unpinned)
+    const pinnedComponents = schematic.components.filter((c) => c.params.pinned === true);
+    expect(switches.every((sw) => sw.params.pinned !== true)).toBe(true);
+    expect(matrices[0]?.params.pinned).toBe(true);
+    expect(clocks[0]?.params.pinned).toBeUndefined();
+    expect(pinnedComponents.map((c) => c.id)).toEqual(matrices[0] ? [matrices[0].id] : []);
+
+    // Verify unobstructed world-space switch actuator clickability at >= 50% zoom and Fit zoom
     const cam = computeFitCamera(schematic, { width: 1000, height: 700 });
+    const unobstructedZoom = Math.max(0.5, cam.zoom);
     for (const idx of [0, 15, (5 << 4) | 10, (10 << 4) | 5, 240, 255]) {
       const sw = switches[idx];
       expect(sw).toBeDefined();
@@ -409,10 +426,23 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
       if (!z) return;
       const cx = (z.zone.bounds.minX + z.zone.bounds.maxX) / 2;
       const cy = (z.zone.bounds.minY + z.zone.bounds.maxY) / 2;
-      const hit = hitTestCanvasPoint(cx, cy, schematic, cam.zoom);
-      expect(hit?.kind).toBe('inner-actuator');
-      if (hit?.kind === 'inner-actuator') {
-        expect(hit.component.id).toBe(sw.id);
+      for (const zoomToCheck of [unobstructedZoom, cam.zoom]) {
+        const hit = hitTestCanvasPoint(cx, cy, schematic, zoomToCheck);
+        expect(hit?.kind).toBe('inner-actuator');
+        if (hit?.kind === 'inner-actuator') {
+          expect(hit.component.id).toBe(sw.id);
+        }
+      }
+    }
+
+    const dotMatrix = matrices[0];
+    if (dotMatrix) {
+      const dmx = dotMatrix.x * UNIT_PX + 187;
+      const dmy = dotMatrix.y * UNIT_PX + 153;
+      const fitMatrixHit = hitTestCanvasPoint(dmx, dmy, schematic, cam.zoom);
+      expect(fitMatrixHit?.kind).toBe('component');
+      if (fitMatrixHit?.kind === 'component') {
+        expect(fitMatrixHit.component.id).toBe(dotMatrix.id);
       }
     }
 
@@ -533,6 +563,223 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
     expect(Array.from(wVram)).toEqual(Array.from(mVram));
     for (let idx = 0; idx < 256; idx++) {
       expect(wVram[idx]).toBe(litSet.has(idx) ? 0xff : 0x00);
+    }
+  });
+
+  it('T1-P9-07: SAMPLE-07 (Simple 8-Bit ALU) inventory, annotations, zero crossings/overlaps, all 8 opcodes, flags & reset', async () => {
+    const h = await makeHarness();
+    await loadSampleViaPicker(h, 'simple-8-bit-alu');
+
+    expect(h.workspace.isDirty).toBe(false);
+    expect(h.workspace.lastSavedAt).toBeNull();
+    expect(h.workspace.activeProject.customIcs).toEqual([]);
+    expect(h.workspace.compileDiagnostics).toEqual([]);
+    assertZeroPinCrossingsAndOverlaps(h);
+
+    const schematic = h.workspace.activeProject.schematic;
+    expect(schematic.components.filter((c) => c.typeId === 'io_input_8')).toHaveLength(3);
+    expect(schematic.components.filter((c) => c.typeId === 'arith_alu_8')).toHaveLength(1);
+    expect(schematic.components.filter((c) => c.typeId === 'io_scope_8')).toHaveLength(1);
+    expect(schematic.components.filter((c) => c.typeId === 'io_led')).toHaveLength(4);
+    expect(
+      schematic.components.filter((c) => c.typeId === 'port_input' || c.typeId === 'port_output'),
+    ).toHaveLength(0);
+    const boxes = schematic.components.filter((c) => c.typeId === 'anno_box');
+    const labels = schematic.components.filter((c) => c.typeId === 'anno_label');
+    expect(boxes).toHaveLength(4);
+    expect(labels).toHaveLength(9);
+
+    const opA = findComponentByLabel(schematic, 'Operand A', 'io_input_8');
+    const opB = findComponentByLabel(schematic, 'Operand B', 'io_input_8');
+    const opcode = findComponentByLabel(schematic, 'Opcode [2:0]', 'io_input_8');
+    const alu = findComponentByLabel(schematic, 'ALU', 'arith_alu_8');
+    const resultScope = findComponentByLabel(schematic, 'Result', 'io_scope_8');
+    const ledZero = findComponentByLabel(schematic, 'ZERO', 'io_led');
+    const ledCarry = findComponentByLabel(schematic, 'CARRY', 'io_led');
+    const ledNeg = findComponentByLabel(schematic, 'NEG', 'io_led');
+    const ledOvf = findComponentByLabel(schematic, 'OVF', 'io_led');
+
+    expect(opA.params.value).toBe(5);
+    expect(opA.params.radix).toBe('dec');
+    expect(opB.params.value).toBe(3);
+    expect(opB.params.radix).toBe('dec');
+    expect(opcode.params.value).toBe(0);
+    expect(opcode.params.radix).toBe('bin');
+    expect(resultScope.params.radix).toBe('dec');
+    expect(resultScope.params.signed).toBe(false);
+    expect(ledZero.params.color).toBe('green');
+    expect(ledCarry.params.color).toBe('yellow');
+    expect(ledNeg.params.color).toBe('blue');
+    expect(ledOvf.params.color).toBe('red');
+    expect(alu.typeId).toBe('arith_alu_8');
+
+    // Verify status LED 4u pitch and >= 20px vertical label clearance below Result & adjacent LEDs
+    const statusLeds = [ledZero, ledCarry, ledNeg, ledOvf] as const;
+    expect(statusLeds.map((led) => ({ x: led.x, y: led.y }))).toEqual([
+      { x: 32, y: 19 },
+      { x: 32, y: 23 },
+      { x: 32, y: 27 },
+      { x: 32, y: 31 },
+    ]);
+    const outputBox = findComponentByLabel(schematic, 'Output & Status Flags', 'anno_box');
+    const outputBoxBounds = getComponentWorldBounds(outputBox);
+    const ovfBounds = getComponentWorldBounds(ledOvf);
+    expect(ovfBounds.maxY).toBeLessThan(outputBoxBounds.maxY);
+
+    // 11px primary label renders ~14px tall upward from anchorY = 1.0
+    const maxRenderedLabelHeightPx = RENDERER_TYPOGRAPHY.primaryLabelSizePx + 3;
+    let prevUpperBounds = getComponentWorldBounds(resultScope);
+    for (const led of statusLeds) {
+      const anchor = getComponentLabelAnchor(led, false);
+      expect(anchor.anchorY).toBe(1.0);
+      const labelTopPx = anchor.y - maxRenderedLabelHeightPx;
+      expect(labelTopPx - prevUpperBounds.maxY).toBeGreaterThanOrEqual(20);
+      prevUpperBounds = getComponentWorldBounds(led);
+    }
+
+    // Opcode[7:3] (out3..out7) are intentionally unconnected (distinct single-pin nets)
+    const aluPins = h.workspace.lastValidComponentNodes.get(alu.id);
+    const opcodePins = h.workspace.lastValidComponentNodes.get(opcode.id);
+    const aluOpNodes = new Set([aluPins?.op0, aluPins?.op1, aluPins?.op2]);
+    for (let bit = 3; bit < 8; bit++) {
+      const nodeId = opcodePins?.[`out${bit}`];
+      expect(nodeId).toBeDefined();
+      expect(aluOpNodes.has(nodeId)).toBe(false);
+    }
+
+    // Default load vector: A=5, B=3, OP=0 -> Result=8, all flags 0
+    await runWorkerTicksAndPoll(h, 1);
+    expect(readScopeByte(h.workspace, resultScope.id)).toBe(8);
+    expect(readLedLevel(h.workspace, ledZero.id)).toBe(0);
+    expect(readLedLevel(h.workspace, ledCarry.id)).toBe(0);
+    expect(readLedLevel(h.workspace, ledNeg.id)).toBe(0);
+    expect(readLedLevel(h.workspace, ledOvf.id)).toBe(0);
+
+    const vectors: ReadonlyArray<{
+      readonly op: number;
+      readonly a: number;
+      readonly b: number;
+      readonly result: number;
+      readonly zero: 0 | 1;
+      readonly carry: 0 | 1;
+      readonly neg: 0 | 1;
+      readonly ovf: 0 | 1;
+    }> = [
+      { op: 1, a: 5, b: 5, result: 0, zero: 1, carry: 0, neg: 0, ovf: 0 },
+      { op: 0, a: 200, b: 100, result: 44, zero: 0, carry: 1, neg: 0, ovf: 0 },
+      { op: 0, a: 127, b: 1, result: 128, zero: 0, carry: 0, neg: 1, ovf: 1 },
+      { op: 2, a: 0x81, b: 0, result: 0x03, zero: 0, carry: 1, neg: 0, ovf: 0 },
+      { op: 3, a: 0x81, b: 0, result: 0xc0, zero: 0, carry: 1, neg: 1, ovf: 0 },
+      { op: 4, a: 0xaa, b: 0x55, result: 0x00, zero: 1, carry: 0, neg: 0, ovf: 0 },
+      { op: 5, a: 0xaa, b: 0x55, result: 0xff, zero: 0, carry: 0, neg: 1, ovf: 0 },
+      { op: 6, a: 0xaa, b: 0x55, result: 0xff, zero: 0, carry: 0, neg: 1, ovf: 0 },
+      { op: 7, a: 0x80, b: 0, result: 0x80, zero: 0, carry: 1, neg: 1, ovf: 1 },
+      { op: 8, a: 5, b: 3, result: 8, zero: 0, carry: 0, neg: 0, ovf: 0 },
+    ];
+
+    for (const v of vectors) {
+      h.workspace.pokeByteInput(opcode.id, v.op);
+      h.workspace.pokeByteInput(opA.id, v.a);
+      h.workspace.pokeByteInput(opB.id, v.b);
+      await runWorkerTicksAndPoll(h, 1);
+      expect(readScopeByte(h.workspace, resultScope.id)).toBe(v.result);
+      expect(readLedLevel(h.workspace, ledZero.id)).toBe(v.zero);
+      expect(readLedLevel(h.workspace, ledCarry.id)).toBe(v.carry);
+      expect(readLedLevel(h.workspace, ledNeg.id)).toBe(v.neg);
+      expect(readLedLevel(h.workspace, ledOvf.id)).toBe(v.ovf);
+    }
+
+    await h.workspace.reset();
+    await h.workspace.waitForWorkerSync();
+    await runWorkerTicksAndPoll(h, 1);
+    expect(readScopeByte(h.workspace, resultScope.id)).toBe(8);
+    expect(readLedLevel(h.workspace, ledZero.id)).toBe(0);
+    expect(readLedLevel(h.workspace, ledCarry.id)).toBe(0);
+    expect(readLedLevel(h.workspace, ledNeg.id)).toBe(0);
+    expect(readLedLevel(h.workspace, ledOvf.id)).toBe(0);
+  });
+
+  it('T3-P9-08: SAMPLE-07 WasmSimBackend vs MockSimBackend parity across all 8 opcodes and bit-3 ignore', async () => {
+    const imported = importProjectBundle(SAMPLE_BUNDLE_RAW_BY_SLUG['simple-8-bit-alu'], {
+      preserveId: false,
+    });
+    const compiled = compileSchematic(imported.schematic, {
+      netlistGeneration: 1,
+      customIcs: createCustomIcRegistry(imported.customIcs),
+    });
+    expect(compiled.ok).toBe(true);
+    if (!compiled.ok) return;
+
+    const opA = findComponentByLabel(imported.schematic, 'Operand A', 'io_input_8');
+    const opB = findComponentByLabel(imported.schematic, 'Operand B', 'io_input_8');
+    const opcode = findComponentByLabel(imported.schematic, 'Opcode [2:0]', 'io_input_8');
+    const resultScope = findComponentByLabel(imported.schematic, 'Result', 'io_scope_8');
+    const ledZero = findComponentByLabel(imported.schematic, 'ZERO', 'io_led');
+    const ledCarry = findComponentByLabel(imported.schematic, 'CARRY', 'io_led');
+    const ledNeg = findComponentByLabel(imported.schematic, 'NEG', 'io_led');
+    const ledOvf = findComponentByLabel(imported.schematic, 'OVF', 'io_led');
+
+    const wasm = await createDefaultSimBackend();
+    const mock = new MockSimBackend();
+    activeBackends.push(wasm, mock);
+    const nlJson = JSON.stringify(compiled.netlist);
+    expect(wasm.loadNetlist(nlJson, 'coldReset', [], compiled.netlist.nodeCount).ok).toBe(true);
+    expect(mock.loadNetlist(nlJson, 'coldReset', [], compiled.netlist.nodeCount).ok).toBe(true);
+
+    const readNodes = (backend: SimBackend): Uint8Array => {
+      const buf = new Uint8Array(compiled.netlist.nodeCount);
+      backend.copyNodeStatesTo(buf);
+      return buf;
+    };
+    const readScopeFromBackend = (nodes: Uint8Array): number => {
+      const scopePins = compiled.componentNodes.get(resultScope.id);
+      let val = 0;
+      for (let bit = 0; bit < 8; bit++) {
+        const nodeId = scopePins?.[`in${bit}`];
+        if (nodeId !== undefined && nodes[nodeId] === 1) {
+          val |= 1 << bit;
+        }
+      }
+      return val;
+    };
+    const readLedFromBackend = (nodes: Uint8Array, compId: ComponentId): number => {
+      const nodeId = compiled.componentNodes.get(compId)?.in;
+      return nodeId !== undefined && nodes[nodeId] === 1 ? 1 : 0;
+    };
+
+    const vectors: ReadonlyArray<{ readonly op: number; readonly a: number; readonly b: number }> =
+      [
+        { op: 0, a: 5, b: 3 },
+        { op: 1, a: 5, b: 5 },
+        { op: 0, a: 200, b: 100 },
+        { op: 0, a: 127, b: 1 },
+        { op: 2, a: 0x81, b: 0 },
+        { op: 3, a: 0x81, b: 0 },
+        { op: 4, a: 0xaa, b: 0x55 },
+        { op: 5, a: 0xaa, b: 0x55 },
+        { op: 6, a: 0xaa, b: 0x55 },
+        { op: 7, a: 0x80, b: 0 },
+        { op: 8, a: 5, b: 3 },
+      ];
+
+    for (const v of vectors) {
+      wasm.applyInputPoke(opcode.id, INPUT_KIND_BYTE_SET, v.op);
+      wasm.applyInputPoke(opA.id, INPUT_KIND_BYTE_SET, v.a);
+      wasm.applyInputPoke(opB.id, INPUT_KIND_BYTE_SET, v.b);
+      mock.applyInputPoke(opcode.id, INPUT_KIND_BYTE_SET, v.op);
+      mock.applyInputPoke(opA.id, INPUT_KIND_BYTE_SET, v.a);
+      mock.applyInputPoke(opB.id, INPUT_KIND_BYTE_SET, v.b);
+
+      wasm.advanceTicks(1n);
+      mock.advanceTicks(1n);
+
+      const wNodes = readNodes(wasm);
+      const mNodes = readNodes(mock);
+      expect(readScopeFromBackend(wNodes)).toBe(readScopeFromBackend(mNodes));
+      expect(readLedFromBackend(wNodes, ledZero.id)).toBe(readLedFromBackend(mNodes, ledZero.id));
+      expect(readLedFromBackend(wNodes, ledCarry.id)).toBe(readLedFromBackend(mNodes, ledCarry.id));
+      expect(readLedFromBackend(wNodes, ledNeg.id)).toBe(readLedFromBackend(mNodes, ledNeg.id));
+      expect(readLedFromBackend(wNodes, ledOvf.id)).toBe(readLedFromBackend(mNodes, ledOvf.id));
     }
   });
 });

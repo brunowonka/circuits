@@ -6,6 +6,7 @@ import dotMatrixSampleRaw from '../../public/samples/dot-matrix-switch-scanner.j
 import flipFlopsSampleRaw from '../../public/samples/flip-flops-with-gates.json?raw';
 import helloWorldSampleRaw from '../../public/samples/hello-world-memory-display.json?raw';
 import manifestRaw from '../../public/samples/manifest.json?raw';
+import aluSampleRaw from '../../public/samples/simple-8-bit-alu.json?raw';
 import type { ComponentTypeId, LogicLevel, PlacedComponent, SchematicDocument } from '../core';
 import {
   type PixiApplicationLike,
@@ -23,6 +24,7 @@ export const SAMPLE_SLUGS = [
   '7-segment-encoder',
   'hello-world-memory-display',
   'dot-matrix-switch-scanner',
+  'simple-8-bit-alu',
 ] as const;
 
 export type SampleSlug = (typeof SAMPLE_SLUGS)[number];
@@ -36,6 +38,7 @@ export const SAMPLE_BUNDLE_RAW_BY_SLUG: Readonly<Record<SampleSlug, string>> = {
   '7-segment-encoder': sevenSegSampleRaw,
   'hello-world-memory-display': helloWorldSampleRaw,
   'dot-matrix-switch-scanner': dotMatrixSampleRaw,
+  'simple-8-bit-alu': aluSampleRaw,
 };
 
 export interface SevenSegPinVector {

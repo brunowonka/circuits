@@ -10,6 +10,29 @@ import {
 
 export const UI_PREFERENCES_STORAGE_KEY = 'circuits:ui-preferences:v1' as const;
 
+export const ZOOM_STOPS = [
+  1, 2, 5, 10, 15, 20, 25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300, 325, 350, 375, 400,
+] as const;
+
+export function stepZoomPercent(currentPercent: number, direction: 1 | -1): number {
+  const current = normalizeZoomPercent(currentPercent);
+  if (direction === 1) {
+    for (const stop of ZOOM_STOPS) {
+      if (stop > current) {
+        return stop;
+      }
+    }
+    return MAX_ZOOM_PERCENT;
+  }
+  for (let i = ZOOM_STOPS.length - 1; i >= 0; i -= 1) {
+    const stop = ZOOM_STOPS[i];
+    if (stop !== undefined && stop < current) {
+      return stop;
+    }
+  }
+  return MIN_ZOOM_PERCENT;
+}
+
 export function getDefaultLocalStorage(): StorageLike | null {
   try {
     const candidate = (globalThis as { readonly localStorage?: unknown }).localStorage;
@@ -40,20 +63,21 @@ export function parseUIPreferences(raw: unknown): UIPreferences {
     return { ...DEFAULT_UI_PREFERENCES };
   }
 
+  // Safely ignore legacy fields (such as `defaultBackend` from dual-backend versions).
   return {
     gridVisible:
       typeof raw.gridVisible === 'boolean' ? raw.gridVisible : DEFAULT_UI_PREFERENCES.gridVisible,
     snapToGrid:
       typeof raw.snapToGrid === 'boolean' ? raw.snapToGrid : DEFAULT_UI_PREFERENCES.snapToGrid,
-    defaultBackend:
-      raw.defaultBackend === 'indexeddb' || raw.defaultBackend === 'localstorage'
-        ? raw.defaultBackend
-        : DEFAULT_UI_PREFERENCES.defaultBackend,
     paletteCollapsed:
       typeof raw.paletteCollapsed === 'boolean'
         ? raw.paletteCollapsed
         : DEFAULT_UI_PREFERENCES.paletteCollapsed,
     zoomPercent: normalizeZoomPercent(raw.zoomPercent),
+    pinnedEnabled:
+      typeof raw.pinnedEnabled === 'boolean'
+        ? raw.pinnedEnabled
+        : DEFAULT_UI_PREFERENCES.pinnedEnabled,
   };
 }
 
@@ -116,11 +140,11 @@ export class PreferencesStore {
     const merged: UIPreferences = parseUIPreferences({
       gridVisible: patch.gridVisible !== undefined ? patch.gridVisible : current.gridVisible,
       snapToGrid: patch.snapToGrid !== undefined ? patch.snapToGrid : current.snapToGrid,
-      defaultBackend:
-        patch.defaultBackend !== undefined ? patch.defaultBackend : current.defaultBackend,
       paletteCollapsed:
         patch.paletteCollapsed !== undefined ? patch.paletteCollapsed : current.paletteCollapsed,
       zoomPercent: patch.zoomPercent !== undefined ? patch.zoomPercent : current.zoomPercent,
+      pinnedEnabled:
+        patch.pinnedEnabled !== undefined ? patch.pinnedEnabled : current.pinnedEnabled,
     });
     this.save(merged);
     return merged;

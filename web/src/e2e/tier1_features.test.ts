@@ -31,8 +31,9 @@ import {
   getComponentPinWorldPositions,
 } from '../core';
 import {
-  LocalStorageProjectStore,
-  QuotaExceededStorageError,
+  IndexedDbProjectStore,
+  StorageError,
+  UI_PREFERENCES_STORAGE_KEY,
   createProjectStorageService,
   loadPreferences,
   savePreferences,
@@ -767,185 +768,172 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // F6: Dual Persistence & Preferences
+  // F6: IndexedDB Persistence & Preferences
   // ---------------------------------------------------------------------------
-  describe('F6: Dual Persistence & UIPreferences', () => {
+  describe('F6: IndexedDB Persistence & UIPreferences', () => {
     it('T1-F6-01: ProjectStorageService saves and loads ProjectRecord identically via IndexedDB', async () => {
       const storage = new MemoryStorage();
       const idb = new MemoryIDBFactory();
       const svc = createProjectStorageService({ localStorage: storage, idbFactory: idb });
       const project = createEmptyProject('idb-proj-1', 'IDB Circuit');
-      const res = await svc.saveProject(project, 'indexeddb');
+      const res = await svc.saveProject(project);
       expect(res.ok).toBe(true);
 
-      const loaded = await svc.loadProject('idb-proj-1', 'indexeddb');
+      const loaded = await svc.loadProject('idb-proj-1');
       expect(loaded?.id).toBe('idb-proj-1');
       expect(loaded?.title).toBe('IDB Circuit');
-      expect(loaded?.backend).toBe('indexeddb');
       svc.close();
     });
 
-    it('T1-F6-02: ProjectStorageService saves and loads ProjectRecord identically via localStorage', async () => {
+    it('T1-F6-02: ProjectStorageService writes zero project keys to localStorage when saving to IndexedDB', async () => {
       const storage = new MemoryStorage();
       const idb = new MemoryIDBFactory();
       const svc = createProjectStorageService({ localStorage: storage, idbFactory: idb });
-      const project = createEmptyProject('ls-proj-1', 'LS Circuit');
-      const res = await svc.saveProject(project, 'localstorage');
+      const project = createEmptyProject('idb-only-1', 'IndexedDB Only Circuit');
+      const res = await svc.saveProject(project);
       expect(res.ok).toBe(true);
+      expect(storage.length).toBe(0);
 
-      const loaded = await svc.loadProject('ls-proj-1', 'localstorage');
-      expect(loaded?.id).toBe('ls-proj-1');
-      expect(loaded?.title).toBe('LS Circuit');
-      expect(loaded?.backend).toBe('localstorage');
+      const loaded = await svc.loadProject('idb-only-1');
+      expect(loaded?.id).toBe('idb-only-1');
+      expect(loaded?.title).toBe('IndexedDB Only Circuit');
+      expect(storage.length).toBe(0);
       svc.close();
     });
 
-    it('T1-F6-03: listProjects merges summaries across both IndexedDB and localStorage', async () => {
+    it('T1-F6-03: listProjects returns deterministic sorted summaries from IndexedDB', async () => {
+      let tick = 1;
       const storage = new MemoryStorage();
       const idb = new MemoryIDBFactory();
-      const svc = createProjectStorageService({ localStorage: storage, idbFactory: idb });
-      await svc.saveProject(createEmptyProject('p-idb', 'Alpha'), 'indexeddb');
-      await svc.saveProject(createEmptyProject('p-ls', 'Beta'), 'localstorage');
+      const svc = createProjectStorageService({
+        localStorage: storage,
+        idbFactory: idb,
+        now: () => `2026-11-22T00:00:0${tick++}.000Z`,
+      });
+      await svc.saveProject(createEmptyProject('p-idb-1', 'Alpha'));
+      await svc.saveProject(createEmptyProject('p-idb-2', 'Beta'));
 
       const list = await svc.listProjects();
-      expect(list.map((s) => `${s.id}:${s.backend}`).sort()).toEqual([
-        'p-idb:indexeddb',
-        'p-ls:localstorage',
-      ]);
+      expect(list.map((s) => s.id)).toEqual(['p-idb-2', 'p-idb-1']);
       svc.close();
     });
 
-    it('T1-F6-04: renameProject, duplicateProject, and deleteProject target only the chosen backend', async () => {
+    it('T1-F6-04: renameProject, duplicateProject, and deleteProject operate cleanly in IndexedDB', async () => {
       const storage = new MemoryStorage();
       const idb = new MemoryIDBFactory();
       const svc = createProjectStorageService({ localStorage: storage, idbFactory: idb });
-      await svc.saveProject(createEmptyProject('p1', 'Original'), 'indexeddb');
-      await svc.saveProject(createEmptyProject('p2', 'KeepMe'), 'localstorage');
+      await svc.saveProject(createEmptyProject('p1', 'Original'));
+      await svc.saveProject(createEmptyProject('p2', 'KeepMe'));
 
-      const renamed = await svc.renameProject('p1', 'indexeddb', 'Renamed');
+      const renamed = await svc.renameProject('p1', 'Renamed');
       expect(renamed.title).toBe('Renamed');
 
-      const dup = await svc.duplicateProject('p1', 'indexeddb');
+      const dup = await svc.duplicateProject('p1');
       expect(dup.id).not.toBe('p1');
       expect(dup.title).toBe('Renamed (Copy)');
 
-      await svc.deleteProject('p1', 'indexeddb');
-      expect(await svc.loadProject('p1', 'indexeddb')).toBeNull();
-      expect(await svc.loadProject(dup.id, 'indexeddb')).not.toBeNull();
-      expect(await svc.loadProject('p2', 'localstorage')).not.toBeNull();
+      await svc.deleteProject('p1');
+      expect(await svc.loadProject('p1')).toBeNull();
+      expect(await svc.loadProject(dup.id)).not.toBeNull();
+      expect(await svc.loadProject('p2')).not.toBeNull();
       svc.close();
     });
 
-    it('T1-F6-05: savePreferences and loadPreferences persist and restore UIPreferences', () => {
+    it('T1-F6-05: savePreferences and loadPreferences persist UIPreferences and ignore legacy defaultBackend', () => {
       const storage = new MemoryStorage();
       const customPrefs = {
         gridVisible: false,
         snapToGrid: false,
-        defaultBackend: 'localstorage' as const,
         paletteCollapsed: true,
         zoomPercent: 175,
+        pinnedEnabled: false,
       };
       savePreferences(customPrefs, storage);
       const loaded = loadPreferences(storage);
       expect(loaded).toEqual(customPrefs);
+
+      storage.setItem(
+        UI_PREFERENCES_STORAGE_KEY,
+        JSON.stringify({ ...customPrefs, defaultBackend: 'localstorage' }),
+      );
+      const migrated = loadPreferences(storage);
+      expect(migrated).toEqual(customPrefs);
+      expect('defaultBackend' in migrated).toBe(false);
     });
   });
 
   // ---------------------------------------------------------------------------
-  // F7: Atomic QuotaExceededError Rollback
+  // F7: IndexedDB Persistence Capacity & Error Resilience
   // ---------------------------------------------------------------------------
-  describe('F7: Atomic QuotaExceededError Rollback', () => {
-    it('T1-F7-01: saving small project within localStorage quota succeeds with byte metrics', async () => {
-      const storage = new MemoryStorage({ maxBytes: 32_768 });
+  describe('F7: IndexedDB Capacity & Error Resilience', () => {
+    it('T1-F7-01: saving large project directly to IndexedDB succeeds with payloadBytes metric', async () => {
+      const storage = new MemoryStorage({ maxBytes: 512 });
       const svc = createProjectStorageService({
         localStorage: storage,
         idbFactory: new MemoryIDBFactory(),
-        localStorageLimitBytes: 32_768,
       });
-      const res = await svc.saveProject(createEmptyProject('small-1', 'Small'), 'localstorage');
+      const alloc = new ComponentIdAllocator();
+      const large = buildOversizedProject(alloc, 8_192);
+      const res = await svc.saveProject(large);
       expect(res.ok).toBe(true);
-      if (res.ok) {
-        expect(res.payloadBytes).toBeGreaterThan(0);
-        expect(res.estimatedUsedBytes).toBeGreaterThan(0);
-      }
+      expect(res.payloadBytes).toBeGreaterThan(8_192);
+      expect(storage.length).toBe(0);
       svc.close();
     });
 
-    it('T1-F7-02: LocalStorageProjectStore rolls back atomically on QuotaExceededError', () => {
-      const storage = new MemoryStorage({ maxBytes: 4_096 });
-      const store = new LocalStorageProjectStore({ storage, estimatedLimitBytes: 4_096 });
-      store.put(createEmptyProject('safe-1', 'Safe'));
-      const beforeSnapshot = storage.snapshot();
-
-      const alloc = new ComponentIdAllocator();
-      const oversized = buildOversizedProject(alloc, 8_192);
-      expect(() => store.put(oversized)).toThrow(QuotaExceededStorageError);
-      expect(storage.snapshot()).toEqual(beforeSnapshot);
-      expect(store.get('safe-1')?.title).toBe('Safe');
+    it('T1-F7-02: IndexedDbProjectStore surfaces INDEXEDDB_UNAVAILABLE cleanly without touching localStorage', async () => {
+      const store = new IndexedDbProjectStore({ idbFactory: null });
+      await expect(store.list()).rejects.toMatchObject({
+        name: 'StorageError',
+        code: 'INDEXEDDB_UNAVAILABLE',
+      });
+      await expect(store.put(createEmptyProject('safe-1', 'Safe'))).rejects.toMatchObject({
+        name: 'StorageError',
+        code: 'INDEXEDDB_UNAVAILABLE',
+      });
     });
 
-    it('T1-F7-03: ProjectStorageService.saveProject returns typed QuotaExceededStorageError on overflow', async () => {
-      const storage = new MemoryStorage({ maxBytes: 4_096 });
-      const svc = createProjectStorageService({
-        localStorage: storage,
-        idbFactory: new MemoryIDBFactory(),
-        localStorageLimitBytes: 4_096,
-      });
-      const alloc = new ComponentIdAllocator();
-      const oversized = buildOversizedProject(alloc, 8_192);
-      const res = await svc.saveProject(oversized, 'localstorage');
-      expect(res.ok).toBe(false);
-      if (!res.ok) {
-        expect(res.error).toBeInstanceOf(QuotaExceededStorageError);
-        expect(res.error.backend).toBe('localstorage');
-        expect(res.error.payloadBytes).toBeGreaterThan(4_096);
-        expect(res.error.rollbackConfirmed).toBe(true);
-      }
+    it('T1-F7-03: saveActiveProject surfaces INDEXEDDB_ERROR via modalError while preserving unsaved edits', async () => {
+      const h = await makeHarness();
+      h.workspace.placeComponent('gate_and', { x: 2, y: 2 });
+      h.idbFactory.setAbortNextTransaction(new DOMException('Write aborted', 'AbortError'));
+
+      const ok = await h.workspace.saveActiveProject();
+      expect(ok).toBe(false);
+      expect(h.workspace.modalError).toBeTruthy();
+      expect(h.workspace.isDirty).toBe(true);
+      expect(h.workspace.activeProject.schematic.components).toHaveLength(1);
+    });
+
+    it('T1-F7-04: importing invalid bundle or failing IndexedDB write leaves existing store uncorrupted', async () => {
+      const storage = new MemoryStorage();
+      const idb = new MemoryIDBFactory();
+      const svc = createProjectStorageService({ localStorage: storage, idbFactory: idb });
+      await svc.saveProject(createEmptyProject('base', 'Base'));
+
+      await expect(svc.importBundleToIndexedDb('{invalid-json')).rejects.toThrow(StorageError);
+      idb.setFailNextRequest(new DOMException('Import write failed', 'AbortError'));
+      const validJson = svc.exportBundle(createEmptyProject('other', 'Other'), () => undefined);
+      await expect(svc.importBundleToIndexedDb(validJson)).rejects.toThrow(StorageError);
+
+      const list = await svc.listProjects();
+      expect(list.map((s) => s.id)).toEqual(['base']);
       svc.close();
     });
 
-    it('T1-F7-04: importing oversized bundle into localStorage throws QuotaExceededStorageError without corrupting index', async () => {
-      const storage = new MemoryStorage({ maxBytes: 4_096 });
-      const svc = createProjectStorageService({
-        localStorage: storage,
-        idbFactory: new MemoryIDBFactory(),
-        localStorageLimitBytes: 4_096,
-      });
-      await svc.saveProject(createEmptyProject('base', 'Base'), 'localstorage');
-      const preSnap = storage.snapshot();
+    it('T1-F7-05: UI templates enforce IndexedDB-only persistence without localStorage project-save controls', () => {
+      const statusStrip = uiSvelteSources['../ui/components/StatusStrip.svelte'] ?? '';
+      const pmModal = uiSvelteSources['../ui/modals/ProjectManagerModal.svelte'] ?? '';
+      const inspector = uiSvelteSources['../ui/components/PropertyInspector.svelte'] ?? '';
+      const app = uiSvelteSources['../ui/App.svelte'] ?? '';
 
-      const alloc = new ComponentIdAllocator();
-      const big = buildOversizedProject(alloc, 8_192);
-      const json = svc.exportBundle(big, () => undefined);
-      await expect(svc.importBundleToBackend(json, 'localstorage')).rejects.toThrow(
-        QuotaExceededStorageError,
-      );
-      expect(storage.snapshot()).toEqual(preSnap);
-      svc.close();
-    });
-
-    it('T1-F7-05: after QuotaExceededStorageError, switching save target to indexeddb succeeds preserving edits', async () => {
-      const h = await makeHarness({
-        localStorageQuotaBytes: 4_096,
-        defaultBackend: 'localstorage',
-      });
-      const alloc = new ComponentIdAllocator();
-      const big = buildOversizedProject(alloc, 8_192);
-      for (const comp of big.schematic.components) {
-        h.workspace.placeComponent(comp.typeId, { x: comp.x, y: comp.y }, { label: comp.label });
-      }
-      const savedLs = await h.workspace.saveActiveProject('localstorage');
-      expect(savedLs).toBe(false);
-      expect(h.workspace.activeModal).toBe('quota-exceeded');
-
-      const switched = await h.workspace.switchAndSaveToIndexedDb();
-      expect(switched).toBe(true);
-      expect(h.workspace.activeModal).toBe('none');
-      expect(h.workspace.activeBackend).toBe('indexeddb');
-      expect(h.workspace.isDirty).toBe(false);
-      expect(h.workspace.activeProject.schematic.components).toHaveLength(
-        big.schematic.components.length,
-      );
+      expect(statusStrip).toContain('Storage: IndexedDB');
+      expect(pmModal).toContain('IndexedDB');
+      expect(pmModal).not.toContain('ACTIVE STORAGE BACKEND');
+      expect(pmModal).not.toContain('<th>BACKEND</th>');
+      expect(inspector).not.toContain('STORAGE PREFERENCE');
+      expect(app).not.toContain('QuotaExceededModal');
+      expect(uiSvelteSources['../ui/modals/QuotaExceededModal.svelte']).toBeUndefined();
     });
   });
 
@@ -1440,7 +1428,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
   // F13: Contextual 3-Mode Property Inspector
   // ---------------------------------------------------------------------------
   describe('F13: Contextual 3-Mode Property Inspector', () => {
-    it('T1-F13-01: Mode A1 (empty) exposes project title, counts, ports, and storage backend pref', async () => {
+    it('T1-F13-01: Mode A1 (empty) exposes project title, counts, and ports', async () => {
       const alloc = new ComponentIdAllocator();
       const { schematic } = buildHalfAdderSubcircuit(alloc);
       const h = await makeHarness({
@@ -1453,9 +1441,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       expect(h.workspace.extractedPorts.inputs.map((p) => p.name)).toEqual(['a', 'b']);
 
       h.workspace.renameProject('AdderV2');
-      h.workspace.setPreferredBackend('localstorage');
       expect(h.workspace.activeProject.title).toBe('AdderV2');
-      expect(h.workspace.preferences.defaultBackend).toBe('localstorage');
     });
 
     it('T1-F13-02: Mode A2 (single) exposes identity, label edit, rotation, live pins, duplicate, delete', async () => {
@@ -1558,7 +1544,6 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       expect(h.workspace.lastValidPrimitiveCount).toBe(1);
       expect(h.workspace.netlistGeneration).toBe(2);
       expect(h.workspace.hasCompileErrors).toBe(false);
-      expect(h.workspace.activeBackend).toBe('indexeddb');
       expect(h.workspace.isDirty).toBe(true);
       expect(h.workspace.isSabIsolated).toBe(true);
     });
@@ -1632,18 +1617,15 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // F15: 3 Wireframed Modals
+  // F15: Wireframed Modals
   // ---------------------------------------------------------------------------
-  describe('F15: Wireframed Modals (03A, 03B, 03C)', () => {
-    it('T1-F15-01: Modal 03A opens, lists projects across backends, switches backend, and creates blank project', async () => {
+  describe('F15: Wireframed Modals (03A, 03B)', () => {
+    it('T1-F15-01: Modal 03A opens, lists IndexedDB projects, and creates blank project', async () => {
       const h = await makeHarness();
-      await h.workspace.saveActiveProject('indexeddb');
+      await h.workspace.saveActiveProject();
       await h.workspace.openProjectManagerModal();
       expect(h.workspace.activeModal).toBe('project-manager');
       expect(h.workspace.projectsList).toHaveLength(1);
-
-      h.workspace.setPreferredBackend('localstorage');
-      expect(h.workspace.preferences.defaultBackend).toBe('localstorage');
 
       await h.workspace.requestNewBlankProject();
       expect(h.workspace.activeModal).toBe('none');
@@ -1653,15 +1635,15 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
     it('T1-F15-02: Modal 03A row actions execute Open, Rename, Duplicate, Export, Import, and Delete', async () => {
       const h = await makeHarness();
       h.workspace.renameProject('Alpha');
-      await h.workspace.saveActiveProject('indexeddb');
+      await h.workspace.saveActiveProject();
       const alphaId = h.workspace.activeProject.id;
 
       await h.workspace.openProjectManagerModal();
-      expect(await h.workspace.renameStoredProject(alphaId, 'indexeddb', 'AlphaV2')).toBe(true);
-      expect(await h.workspace.duplicateStoredProject(alphaId, 'indexeddb')).toBe(true);
+      expect(await h.workspace.renameStoredProject(alphaId, 'AlphaV2')).toBe(true);
+      expect(await h.workspace.duplicateStoredProject(alphaId)).toBe(true);
       expect(h.workspace.projectsList).toHaveLength(2);
 
-      const exported = await h.workspace.exportProjectBundle(alphaId, 'indexeddb');
+      const exported = await h.workspace.exportProjectBundle(alphaId);
       expect(exported?.filename).toBe('alphav2.circuits.json');
       expect(exported?.jsonText).toBeTruthy();
 
@@ -1674,10 +1656,10 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       }
 
       if (exported) {
-        await h.workspace.requestImportBundle(exported.jsonText, 'indexeddb');
+        await h.workspace.requestImportBundle(exported.jsonText);
         expect(h.workspace.activeModal).toBe('none');
       }
-      await h.workspace.requestOpenProject(alphaId, 'indexeddb');
+      await h.workspace.requestOpenProject(alphaId);
       expect(h.workspace.activeProject.title).toBe('AlphaV2');
     });
 
@@ -1698,44 +1680,45 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       expect(h.workspace.customIcRegistry.has('custom_half_adder')).toBe(true);
     });
 
-    it('T1-F15-04: Modal 03C opens on QuotaExceededStorageError and executes Switch & Save to IndexedDB', async () => {
-      const h = await makeHarness({
-        localStorageQuotaBytes: 4_096,
-        defaultBackend: 'localstorage',
-      });
-      const alloc = new ComponentIdAllocator();
-      const big = buildOversizedProject(alloc, 8_192);
-      for (const c of big.schematic.components) {
-        h.workspace.placeComponent(c.typeId, { x: c.x, y: c.y }, { label: c.label });
-      }
-      expect(await h.workspace.saveActiveProject()).toBe(false);
-      expect(h.workspace.activeModal).toBe('quota-exceeded');
-      expect(h.workspace.quotaError?.rollbackConfirmed).toBe(true);
+    it('T1-F15-04: Modal 03A Delete confirmation cancels cleanly via Cancel or Escape without deleting project', async () => {
+      const h = await makeHarness();
+      h.workspace.renameProject('KeepProject');
+      await h.workspace.saveActiveProject();
+      await h.workspace.openProjectManagerModal();
+      const summary = h.workspace.projectsList[0];
+      expect(summary).toBeDefined();
+      if (!summary) return;
 
-      expect(await h.workspace.switchAndSaveToIndexedDb()).toBe(true);
-      expect(h.workspace.activeModal).toBe('none');
-      expect(h.workspace.activeBackend).toBe('indexeddb');
+      h.workspace.requestDeleteProject(summary);
+      expect(h.workspace.pendingDeleteTarget?.id).toBe(summary.id);
+      h.workspace.cancelDeleteProject();
+      expect(h.workspace.pendingDeleteTarget).toBeNull();
+      expect(h.workspace.projectsList).toHaveLength(1);
+
+      h.workspace.requestDeleteProject(summary);
+      h.dispatchKeydown({ key: 'Escape', targetTagName: 'BODY' });
+      expect(h.workspace.pendingDeleteTarget).toBeNull();
+      expect(h.workspace.activeModal).toBe('project-manager');
+      expect(await h.storageService.loadProject(summary.id)).not.toBeNull();
     });
 
-    it('T1-F15-05: Modal 03C Export Self-Contained .json and Dismiss preserve unsaved edits', async () => {
-      const h = await makeHarness({
-        localStorageQuotaBytes: 4_096,
-        defaultBackend: 'localstorage',
-      });
+    it('T1-F15-05: IndexedDB save failure surfaces modalError and portable .json export preserves unsaved edits', async () => {
+      const h = await makeHarness();
       const alloc = new ComponentIdAllocator();
       const big = buildOversizedProject(alloc, 8_192);
       for (const c of big.schematic.components) {
         h.workspace.placeComponent(c.typeId, { x: c.x, y: c.y }, { label: c.label });
       }
-      await h.workspace.saveActiveProject();
-      expect(h.workspace.activeModal).toBe('quota-exceeded');
+      h.idbFactory.setAbortNextTransaction(new DOMException('Disk error', 'AbortError'));
+      expect(await h.workspace.saveActiveProject()).toBe(false);
+      expect(h.workspace.modalError).toBeTruthy();
 
-      const fallback = h.workspace.exportQuotaFallbackBundle();
-      expect(fallback.jsonText).toContain('circuits-project-bundle');
+      const fallback = await h.workspace.exportProjectBundle();
+      expect(fallback?.jsonText).toContain('circuits-project-bundle');
       expect(h.downloadedBundles).toHaveLength(1);
 
-      h.workspace.closeModal();
-      expect(h.workspace.activeModal).toBe('none');
+      h.workspace.clearModalError();
+      expect(h.workspace.modalError).toBeNull();
       expect(h.workspace.isDirty).toBe(true);
       expect(h.workspace.activeProject.schematic.components).toHaveLength(
         big.schematic.components.length,
@@ -1842,6 +1825,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
         './phase8_t4_scenarios.test.ts',
         './phase8_t5_adversarial.test.ts',
         './phase9_samples.test.ts',
+        './phase10_r1_r5.test.ts',
       ]);
       const actualE2eSources = Object.keys(allE2eSources).sort();
       for (const file of actualE2eSources) {
@@ -1864,7 +1848,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       const allE2eSources = { ...e2eSources, ...e2eTestSources };
       const fileCount = Object.keys(allE2eSources).length;
       expect(fileCount).toBeGreaterThanOrEqual(16);
-      expect(fileCount).toBeLessThanOrEqual(39);
+      expect(fileCount).toBeLessThanOrEqual(40);
       for (const [path, src] of Object.entries(allE2eSources)) {
         const importLines = src.match(/from\s+['"]\.\.\/[^'"]+['"]/g) ?? [];
         for (const imp of importLines) {

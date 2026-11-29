@@ -1,13 +1,72 @@
 <script lang="ts">
+import { setContext } from 'svelte';
 import { getComponentDescriptor } from '../../core';
 import type { WorkspaceStore } from '../state/workspace.svelte';
 import PixiCanvas from './PixiCanvas.svelte';
+
+const HUD_TOP_INSET_CONTEXT = Symbol.for('circuits:hud-top-inset');
 
 interface Props {
   workspace: WorkspaceStore;
 }
 
 const { workspace }: Props = $props();
+
+let viewportEl: HTMLElement | undefined = $state(undefined);
+let hudTopLeftEl: HTMLDivElement | undefined = $state(undefined);
+let errorBannerEl: HTMLDivElement | undefined = $state(undefined);
+let hudTopInset = $state(16);
+
+setContext(HUD_TOP_INSET_CONTEXT, () => hudTopInset);
+
+function measureHudTopInset(): void {
+  if (!viewportEl) {
+    hudTopInset = 16;
+    return;
+  }
+  const vpRect = viewportEl.getBoundingClientRect();
+  const hasBanner = workspace.hasCompileErrors || workspace.workerError !== null;
+  if (hasBanner && errorBannerEl) {
+    const bannerRect = errorBannerEl.getBoundingClientRect();
+    const bannerBottom = Math.ceil(bannerRect.bottom - vpRect.top);
+    hudTopInset = Math.max(16, bannerBottom + 8);
+    return;
+  }
+  if (hudTopLeftEl && vpRect.width > 0) {
+    const topLeftRect = hudTopLeftEl.getBoundingClientRect();
+    const topLeftRight = topLeftRect.right - vpRect.left;
+    const topLeftBottom = Math.ceil(topLeftRect.bottom - vpRect.top);
+    if (topLeftRight + 300 >= vpRect.width) {
+      hudTopInset = Math.max(16, topLeftBottom + 8);
+      return;
+    }
+  }
+  hudTopInset = 16;
+}
+
+$effect(() => {
+  void workspace.hasCompileErrors;
+  void workspace.workerError;
+  void workspace.compileDiagnostics;
+  void workspace.armedComponentTypeId;
+  void workspace.activePeekIc;
+  void workspace.peekIcStack;
+
+  measureHudTopInset();
+
+  if (typeof ResizeObserver === 'undefined') {
+    return;
+  }
+  const observer = new ResizeObserver(() => {
+    measureHudTopInset();
+  });
+  if (viewportEl) observer.observe(viewportEl);
+  if (hudTopLeftEl) observer.observe(hudTopLeftEl);
+  if (errorBannerEl) observer.observe(errorBannerEl);
+  return () => {
+    observer.disconnect();
+  };
+});
 
 const armedDescriptor = $derived(
   workspace.armedComponentTypeId !== null
@@ -21,11 +80,12 @@ const peekBreadcrumb = $derived(
 </script>
 
 <main
+  bind:this={viewportEl}
   class="viewport"
   class:pan-cursor={workspace.effectiveToolMode === 'pan' || workspace.activePeekIc !== null}
   aria-label="Schematic Viewport"
 >
-  <div class="hud-top-left">
+  <div class="hud-top-left" bind:this={hudTopLeftEl}>
     <div class="tool-pill" role="toolbar" aria-label="Canvas Tool Modes">
       <button
         type="button"
@@ -61,6 +121,20 @@ const peekBreadcrumb = $derived(
         onclick={() => workspace.rotateSelectedOrGhost(90)}
       >
         Rot: R ({workspace.ghostRotation}°)
+      </button>
+    </div>
+
+    <div class="pinned-pill" role="group" aria-label="Corner Pinned HUD Toggle">
+      <button
+        type="button"
+        class="pill-btn"
+        class:active={workspace.preferences.pinnedEnabled}
+        aria-pressed={workspace.preferences.pinnedEnabled}
+        disabled={workspace.activePeekIc !== null}
+        title="Toggle Corner Pinned IO HUD (P)"
+        onclick={() => workspace.togglePinnedEnabled()}
+      >
+        Pinned: {workspace.preferences.pinnedEnabled ? 'ON' : 'OFF'}
       </button>
     </div>
 
@@ -108,7 +182,7 @@ const peekBreadcrumb = $derived(
   </div>
 
   {#if workspace.hasCompileErrors || workspace.workerError !== null}
-    <div class="error-banner" role="alert">
+    <div class="error-banner" role="alert" bind:this={errorBannerEl}>
       {#if workspace.hasCompileErrors}
         {@const firstDiag = workspace.compileDiagnostics[0]}
         <div class="error-banner-head">
@@ -226,6 +300,7 @@ const peekBreadcrumb = $derived(
   }
 
   .tool-pill,
+  .pinned-pill,
   .viewport-hud-pill,
   .armed-pill,
   .peek-pill {

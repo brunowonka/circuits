@@ -30,17 +30,22 @@ import {
   isBuiltinComponentTypeId,
   isCustomComponentTypeId,
   isLogicLevel,
+  isPinnableIoType,
   isPortMarkerTypeId,
   validateMemoryChunks,
 } from '../core';
 import {
   type ProjectInput,
-  type ProjectRecord,
   type ProjectSummary,
   STORAGE_SCHEMA_VERSION,
-  type StorageBackend,
   StorageError,
 } from './types';
+
+const UTF8_ENCODER = new TextEncoder();
+
+export function measureUtf8Bytes(text: string): number {
+  return UTF8_ENCODER.encode(text).byteLength;
+}
 
 const LED_COLORS: ReadonlySet<string> = new Set<LedColor>(['red', 'green', 'yellow', 'blue']);
 const RADICES: ReadonlySet<string> = new Set<DisplayRadix>(['bin', 'dec', 'hex']);
@@ -82,7 +87,11 @@ function parseComponentTypeId(raw: unknown, context: string): ComponentTypeId {
   failInvalidData(`${context}: invalid component typeId ${String(raw)}.`);
 }
 
-function parseComponentParams(raw: unknown, context: string): ComponentParams {
+function parseComponentParams(
+  raw: unknown,
+  context: string,
+  typeId: ComponentTypeId,
+): ComponentParams {
   if (!isPlainObject(raw)) {
     failInvalidData(`${context}: params must be an object.`);
   }
@@ -100,6 +109,7 @@ function parseComponentParams(raw: unknown, context: string): ComponentParams {
     height?: number;
     lineStyle?: AnnotationLineStyle;
     fontSize?: AnnotationFontSize;
+    pinned?: boolean;
   } = {};
 
   if ('defaultState' in raw && raw.defaultState !== undefined) {
@@ -225,6 +235,20 @@ function parseComponentParams(raw: unknown, context: string): ComponentParams {
     clean.fontSize = raw.fontSize as AnnotationFontSize;
   }
 
+  if ('pinned' in raw && raw.pinned !== undefined) {
+    if (typeof raw.pinned !== 'boolean') {
+      failInvalidData(`${context}: params.pinned must be a boolean.`);
+    }
+    if (raw.pinned === true) {
+      if (!isPinnableIoType(typeId)) {
+        failInvalidData(
+          `${context}: params.pinned is only supported on eligible interactive IO components (got "${typeId}").`,
+        );
+      }
+      clean.pinned = true;
+    }
+  }
+
   return clean;
 }
 
@@ -271,7 +295,29 @@ function parsePlacedComponent(
   if (typeof raw.label !== 'string') {
     failInvalidData(`${context}: component label must be a string.`);
   }
-  const params = parseComponentParams(raw.params, context);
+  const params = parseComponentParams(raw.params, context, typeId);
+
+  let isolatedPins: readonly string[] | undefined;
+  if ('isolatedPins' in raw && raw.isolatedPins !== undefined) {
+    if (!Array.isArray(raw.isolatedPins)) {
+      failInvalidData(`${context}: component isolatedPins must be an array of strings.`);
+    }
+    const seenPins = new Set<string>();
+    const cleanPins: string[] = [];
+    for (const item of raw.isolatedPins) {
+      if (typeof item !== 'string' || item.trim().length === 0) {
+        failInvalidData(`${context}: component isolatedPins entries must be non-empty strings.`);
+      }
+      if (seenPins.has(item)) {
+        failInvalidData(`${context}: duplicate isolatedPins entry "${item}".`);
+      }
+      seenPins.add(item);
+      cleanPins.push(item);
+    }
+    if (cleanPins.length > 0) {
+      isolatedPins = cleanPins;
+    }
+  }
 
   return {
     id,
@@ -281,6 +327,7 @@ function parsePlacedComponent(
     rotation,
     label: raw.label,
     params,
+    ...(isolatedPins !== undefined ? { isolatedPins } : {}),
   };
 }
 
@@ -570,22 +617,14 @@ export function parseProjectDocument(raw: unknown): ProjectDocument {
 }
 
 /**
- * Strips any reactive Proxy wrappers (e.g., Svelte 5 `$state`), omits transient `backend` metadata,
+ * Strips any reactive Proxy wrappers (e.g., Svelte 5 `$state`), omits unknown/transient properties,
  * omits `undefined` optional properties, and validates all `core/` branded invariants.
  */
 export function toPlainProjectDocument(project: ProjectInput): ProjectDocument {
   return parseProjectDocument(project);
 }
 
-export function toProjectRecord(project: ProjectDocument, backend?: StorageBackend): ProjectRecord {
-  const plain = toPlainProjectDocument(project);
-  return backend !== undefined ? { ...plain, backend } : plain;
-}
-
-export function summarizeProject(
-  project: ProjectDocument,
-  backend: StorageBackend,
-): ProjectSummary {
+export function summarizeProject(project: ProjectDocument): ProjectSummary {
   return {
     id: project.id,
     title: project.title,
@@ -594,7 +633,6 @@ export function summarizeProject(
     componentCount: project.schematic.components.length,
     wireCount: project.schematic.wires.length,
     customIcCount: project.customIcs.length,
-    backend,
   };
 }
 

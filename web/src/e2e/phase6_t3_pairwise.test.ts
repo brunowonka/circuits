@@ -477,7 +477,7 @@ describe('Phase 6 Tier 3: Pairwise Cross-Feature Combinations (6 Tests)', () => 
     expect(h.workspace.activeProject.schematic.components.find((c) => c.id === sw.id)?.x).toBe(2);
   });
 
-  it('T3-P6-06 (F1 x F2 x F3 x Persistence): full project round-trips via localStorage, IndexedDB, and .json bundle with clock reset parity', async () => {
+  it('T3-P6-06 (F1 x F2 x F3 x Persistence): full project round-trips via IndexedDB and .json bundle with clock reset parity', async () => {
     const h = await makeHarness({ manualStepping: true, autoStartPolling: false });
     const box = h.workspace.placeComponent('anno_box', pt(1, 1), {
       label: 'Sync Domain',
@@ -505,14 +505,13 @@ describe('Phase 6 Tier 3: Pairwise Cross-Feature Combinations (6 Tests)', () => 
     wirePinToPin(h, clk2, 'out', led2, 'in');
     await h.workspace.waitForWorkerSync();
 
-    expect(await h.workspace.saveActiveProject('localstorage')).toBe(true);
-    expect(await h.workspace.saveActiveProject('indexeddb')).toBe(true);
+    expect(await h.workspace.saveActiveProject()).toBe(true);
     const bundle = await h.workspace.exportProjectBundle();
     expect(bundle).not.toBeNull();
     if (!bundle) return;
 
     const hClean = await makeHarness({ manualStepping: true, autoStartPolling: false });
-    await hClean.workspace.requestImportBundle(bundle.jsonText, 'indexeddb');
+    await hClean.workspace.requestImportBundle(bundle.jsonText);
     await hClean.workspace.waitForWorkerSync();
     hClean.workspace.pollTelemetryNow();
 

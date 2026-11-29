@@ -45,12 +45,15 @@ import {
   type ValidatedMemoryChunk,
   type WireId,
   type WireSegment,
+  asComponentId,
   asGridX,
   asGridY,
   asNodeId,
   asSubcircuitId,
   asWireId,
+  collectClearedIsolatedPinsForEndpoints,
   collectInternalWireIds,
+  collectPinPointsForWireRoute,
   compileSchematic,
   computeJunctionPoints,
   createCustomIcRegistry,
@@ -59,13 +62,14 @@ import {
   createMoveWithRubberBandCommand,
   createPlaceComponentCommand,
   extractSortedPorts,
+  findOverlappingPinNames,
   getComponentDescriptor,
-  getComponentPinWorldPositions,
   getDefaultParams,
   getMaxComponentId,
   isAnnotationTypeId,
   isCustomComponentTypeId,
   isLogicLevel,
+  isPinnableIoType,
   normalizeCustomIcTypeId,
   planWireSplitCommit,
   pointsToWireSegments,
@@ -77,24 +81,19 @@ import {
 import {
   DEFAULT_ZOOM_PERCENT,
   type ProjectInput,
-  type ProjectRecord,
   type ProjectStorageService,
   type ProjectSummary,
-  QuotaExceededStorageError,
   type SampleCatalogEntry,
   type SampleCatalogService,
   type SampleFetchFn,
-  type SaveResult,
-  type StorageBackend,
   StorageError,
   type UIPreferences,
   createDefaultId,
   createProjectStorageService,
   createSampleCatalogService,
-  deriveCopyTitle,
   normalizeZoomPercent,
+  stepZoomPercent,
   toPlainProjectDocument,
-  toProjectRecord,
 } from '../../storage';
 import {
   type LoadNetlistMode,
@@ -116,12 +115,7 @@ import {
 export { parseAnnotationDimension } from './inspectorHelpers';
 
 export type ToolMode = 'select' | 'wire' | 'pan';
-export type ModalKind =
-  | 'none'
-  | 'project-manager'
-  | 'package-ic'
-  | 'quota-exceeded'
-  | 'memory-detail';
+export type ModalKind = 'none' | 'project-manager' | 'package-ic' | 'memory-detail';
 export type ProjectManagerTab = 'saved' | 'samples';
 export type SamplesManifestStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type InspectorMode = 'empty' | 'single' | 'multi';
@@ -138,12 +132,10 @@ export type PendingUnsavedAction =
   | {
       readonly type: 'open-project';
       readonly projectId: string;
-      readonly backend: StorageBackend;
     }
   | {
       readonly type: 'import-bundle';
       readonly jsonText: string;
-      readonly targetBackend?: StorageBackend;
     }
   | {
       readonly type: 'load-sample';
@@ -153,7 +145,6 @@ export type PendingUnsavedAction =
 export interface PendingDeleteTarget {
   readonly id: string;
   readonly title: string;
-  readonly backend: StorageBackend;
 }
 
 export interface PackageValidationUiState extends PackageValidationResult {
@@ -393,7 +384,6 @@ export interface WorkspaceLogic {
 
   // Read-only state getters
   readonly activeProject: ProjectDocument;
-  readonly activeBackend: StorageBackend;
   readonly lastSavedAt: string | null;
   readonly isDirty: boolean;
   readonly canUndo: boolean;
@@ -435,15 +425,11 @@ export interface WorkspaceLogic {
   readonly samplesError: string | null;
   readonly loadingSampleId: string | null;
   readonly modalError: string | null;
-  readonly localStorageUsageBytes: number;
-  readonly localStorageQuotaBytes: number;
   readonly pendingUnsavedAction: PendingUnsavedAction | null;
   readonly isResolvingUnsavedAction: boolean;
   readonly pendingDeleteTarget: PendingDeleteTarget | null;
   readonly packageIcName: string;
   readonly packageValidation: PackageValidationUiState;
-  readonly quotaError: QuotaExceededStorageError | null;
-  readonly pendingQuotaProject: ProjectRecord | null;
 
   // Derived getters
   readonly customIcRegistry: CustomIcRegistry;
@@ -520,6 +506,7 @@ export interface WorkspaceLogic {
   togglePaletteCollapsed(): void;
   toggleGridVisible(): void;
   toggleSnapToGrid(): void;
+  togglePinnedEnabled(): void;
   setZoomPercent(zoomPercent: number): void;
   zoomIn(): void;
   zoomOut(): void;
@@ -540,7 +527,7 @@ export interface WorkspaceLogic {
   stepByteInput(componentId: ComponentId, delta: 1 | -1): void;
 
   // Persistence & Modals
-  saveActiveProject(overrideBackend?: StorageBackend): Promise<boolean>;
+  saveActiveProject(): Promise<boolean>;
   openProjectManagerModal(): Promise<void>;
   openPackageIcModal(): void;
   openMemoryDetail(componentId: ComponentId): void;
@@ -551,21 +538,18 @@ export interface WorkspaceLogic {
   retryLoadSamplesManifest(): Promise<void>;
   requestLoadSample(sample: SampleCatalogEntry): Promise<void>;
   refreshProjectsList(): Promise<void>;
-  setPreferredBackend(backend: StorageBackend): void;
   requestNewBlankProject(): Promise<void>;
-  requestOpenProject(id: string, backend: StorageBackend): Promise<void>;
-  requestImportBundle(jsonText: string, targetBackend?: StorageBackend): Promise<void>;
+  requestOpenProject(id: string): Promise<void>;
+  requestImportBundle(jsonText: string): Promise<void>;
   resolvePendingUnsavedAction(choice: 'save' | 'discard' | 'cancel'): Promise<void>;
-  renameStoredProject(id: string, backend: StorageBackend, title: string): Promise<boolean>;
-  duplicateStoredProject(id: string, backend: StorageBackend): Promise<boolean>;
+  renameStoredProject(id: string, title: string): Promise<boolean>;
+  duplicateStoredProject(id: string): Promise<boolean>;
   requestDeleteProject(summary: ProjectSummary): void;
   confirmDeleteProject(): Promise<void>;
   cancelDeleteProject(): void;
-  exportProjectBundle(id?: string, backend?: StorageBackend): Promise<ExportDownloadPayload | null>;
+  exportProjectBundle(id?: string): Promise<ExportDownloadPayload | null>;
   setPackageIcName(name: string): void;
   confirmPackageIc(): boolean;
-  switchAndSaveToIndexedDb(): Promise<boolean>;
-  exportQuotaFallbackBundle(): ExportDownloadPayload;
 
   // Keyboard & blur handlers
   handleKeyDown(ev: ShortcutKeyEvent): ShortcutHandleResult;
@@ -593,24 +577,13 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   );
 
   let preferences: UIPreferences = storageService.loadPreferences();
-  let activeBackend: StorageBackend =
-    options.initialProject !== undefined &&
-    'backend' in options.initialProject &&
-    options.initialProject.backend !== undefined
-      ? options.initialProject.backend
-      : preferences.defaultBackend;
 
   let activeProject: ProjectDocument =
     options.initialProject !== undefined
       ? toPlainProjectDocument(options.initialProject)
       : createEmptyProject(generateId(), 'Untitled Circuit', now());
 
-  let lastSavedAt: string | null =
-    options.initialProject !== undefined &&
-    'backend' in options.initialProject &&
-    options.initialProject.backend !== undefined
-      ? activeProject.updatedAt
-      : null;
+  let lastSavedAt: string | null = null;
 
   const commandHistory: CommandHistory = new CommandHistoryImpl(maxHistoryEntries);
   const allocator = new ComponentIdAllocator();
@@ -710,19 +683,12 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   let sampleRequestToken = 0;
   let sampleAbortController: AbortController | null = null;
   let modalError: string | null = null;
-  let localStorageUsageBytes = storageService.estimateLocalStorageUsageBytes();
-  const localStorageQuotaBytes = storageService.getLocalStorageQuotaBytes();
   let pendingUnsavedAction: PendingUnsavedAction | null = null;
   let resolvingUnsavedAction = false;
   let unsavedActionResolveToken = 0;
   let projectsListToken = 0;
   let pendingDeleteTarget: PendingDeleteTarget | null = null;
   let packageIcName = '';
-  let quotaError: QuotaExceededStorageError | null = null;
-  let pendingQuotaProject: ProjectRecord | null = null;
-  let pendingQuotaImportJson: string | null = null;
-  let pendingQuotaOrigin: 'save-active' | 'rename' | 'duplicate' | null = null;
-  let pendingQuotaSourceBackend: StorageBackend | null = null;
 
   // Lifecycle / async serialization
   let disposed = false;
@@ -742,6 +708,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       listener();
     }
   };
+
+  const SAVE_FAILED_NOTICE_TEXT = 'Save failed (IndexedDB error)';
+  const EXPORT_FAILED_NOTICE_TEXT = 'Export failed';
 
   const clearStatusNotice = (shouldNotify = true): void => {
     if (statusNoticeTimer !== null) {
@@ -1410,21 +1379,12 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
   };
 
-  const resetSessionForLoadedProject = (
-    project: ProjectDocument,
-    backend: StorageBackend,
-    savedAt: string | null,
-  ): void => {
+  const resetSessionForLoadedProject = (project: ProjectDocument, savedAt: string | null): void => {
     sessionEpoch += 1;
     resolvingUnsavedAction = false;
     unsavedActionResolveToken += 1;
     cancelInFlightSampleFetch(false);
-    quotaError = null;
-    pendingQuotaProject = null;
-    pendingQuotaImportJson = null;
-    pendingQuotaOrigin = null;
-    pendingQuotaSourceBackend = null;
-    if (activeModal === 'quota-exceeded' || activeModal === 'memory-detail') {
+    if (activeModal === 'memory-detail') {
       activeModal = 'none';
     }
     activeMemoryComponentId = null;
@@ -1443,7 +1403,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     commandHistory.clear();
     internedPaths.clear();
     activeProject = toPlainProjectDocument(project);
-    activeBackend = backend;
     lastSavedAt = savedAt;
     revCounter = 0;
     currentStateRev = 0;
@@ -1491,7 +1450,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       const list = await storageService.listProjects();
       if (!disposed && token === projectsListToken) {
         projectsList = list;
-        localStorageUsageBytes = storageService.estimateLocalStorageUsageBytes();
       }
     } catch (err) {
       if (!disposed && token === projectsListToken) {
@@ -1503,34 +1461,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         notify();
       }
     }
-  };
-
-  const openQuotaExceededModal = (
-    err: QuotaExceededStorageError,
-    projectRecord: ProjectRecord | null,
-    importJson: string | null = null,
-    origin: 'save-active' | 'rename' | 'duplicate' | null = null,
-    sourceBackend: StorageBackend | null = null,
-  ): void => {
-    if (disposed) return;
-    modalSessionToken += 1;
-    projectsListToken += 1;
-    projectsLoading = false;
-    resolvingUnsavedAction = false;
-    unsavedActionResolveToken += 1;
-    cancelInFlightManifestFetch(false);
-    cancelInFlightSampleFetch(false);
-    pendingUnsavedAction = null;
-    pendingDeleteTarget = null;
-    quotaError = err;
-    pendingQuotaProject = projectRecord;
-    pendingQuotaImportJson = importJson;
-    pendingQuotaOrigin = origin;
-    pendingQuotaSourceBackend = sourceBackend;
-    activeMemoryComponentId = null;
-    activeModal = 'quota-exceeded';
-    modalError = null;
-    notify();
   };
 
   const findNextFreeGridPosition = (desc: ComponentDescriptor): { x: GridX; y: GridY } => {
@@ -1647,33 +1577,24 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     return true;
   };
 
-  const saveActiveProject = async (overrideBackend?: StorageBackend): Promise<boolean> => {
+  const saveActiveProject = async (): Promise<boolean> => {
     if (disposed) return false;
     const capturedEpoch = sessionEpoch;
-    const targetBackend = overrideBackend ?? activeBackend;
     const savedProjectSnapshot = activeProject;
     const savedRevSnapshot = currentStateRev;
     try {
-      const saveResult = await storageService.saveProject(savedProjectSnapshot, targetBackend);
+      const saveResult = await storageService.saveProject(savedProjectSnapshot);
       if (disposed || sessionEpoch !== capturedEpoch) return false;
-      if (!saveResult.ok) {
-        openQuotaExceededModal(
-          saveResult.error,
-          toProjectRecord(savedProjectSnapshot, targetBackend),
-          null,
-          'save-active',
-          targetBackend,
-        );
-        return false;
-      }
 
       if (currentStateRev === savedRevSnapshot) {
         activeProject = toPlainProjectDocument(saveResult.project);
       }
-      activeBackend = saveResult.backend;
       lastSavedAt = saveResult.project.updatedAt;
       savedStateRev = savedRevSnapshot;
-      localStorageUsageBytes = storageService.estimateLocalStorageUsageBytes();
+      modalError = null;
+      if (statusNotice?.text === SAVE_FAILED_NOTICE_TEXT) {
+        clearStatusNotice(false);
+      }
       if (activeModal === 'project-manager') {
         await refreshProjectsList();
         if (disposed || sessionEpoch !== capturedEpoch) return false;
@@ -1683,39 +1604,38 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       return true;
     } catch (err) {
       if (disposed || sessionEpoch !== capturedEpoch) return false;
-      if (err instanceof QuotaExceededStorageError) {
-        openQuotaExceededModal(
-          err,
-          toProjectRecord(savedProjectSnapshot, targetBackend),
-          null,
-          'save-active',
-          targetBackend,
-        );
-        return false;
+      const message = err instanceof Error ? err.message : String(err);
+      modalError = message;
+      if (activeModal !== 'project-manager') {
+        setStatusNotice({
+          tone: 'warn',
+          text: SAVE_FAILED_NOTICE_TEXT,
+          title: message.trim().length > 0 ? message : 'Failed to save project to IndexedDB.',
+        });
+      } else {
+        notify();
       }
-      modalError = err instanceof Error ? err.message : String(err);
-      notify();
       return false;
     }
   };
 
   const createNewBlankProjectNow = (): void => {
     const fresh = createEmptyProject(generateId(), 'Untitled Circuit', now());
-    resetSessionForLoadedProject(fresh, preferences.defaultBackend, null);
+    resetSessionForLoadedProject(fresh, null);
   };
 
-  const openProjectNow = async (id: string, backend: StorageBackend): Promise<void> => {
+  const openProjectNow = async (id: string): Promise<void> => {
     if (disposed) return;
     const capturedEpoch = sessionEpoch;
     try {
-      const loaded = await storageService.loadProject(id, backend);
+      const loaded = await storageService.loadProject(id);
       if (disposed || sessionEpoch !== capturedEpoch) return;
       if (loaded === null) {
-        modalError = `Project "${id}" could not be found in ${backend}.`;
+        modalError = `Project "${id}" could not be found in IndexedDB.`;
         notify();
         return;
       }
-      resetSessionForLoadedProject(loaded, loaded.backend ?? backend, loaded.updatedAt);
+      resetSessionForLoadedProject(loaded, loaded.updatedAt);
       activeModal = 'none';
       modalError = null;
       notify();
@@ -1726,27 +1646,18 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
   };
 
-  const importBundleNow = async (
-    jsonText: string,
-    targetBackend?: StorageBackend,
-  ): Promise<void> => {
+  const importBundleNow = async (jsonText: string): Promise<void> => {
     if (disposed) return;
     const capturedEpoch = sessionEpoch;
-    const backend = targetBackend ?? preferences.defaultBackend;
     try {
-      const imported = await storageService.importBundleToBackend(jsonText, backend);
+      const imported = await storageService.importBundleToIndexedDb(jsonText);
       if (disposed || sessionEpoch !== capturedEpoch) return;
-      resetSessionForLoadedProject(imported, imported.backend ?? backend, imported.updatedAt);
-      localStorageUsageBytes = storageService.estimateLocalStorageUsageBytes();
+      resetSessionForLoadedProject(imported, imported.updatedAt);
       activeModal = 'none';
       modalError = null;
       notify();
     } catch (err) {
       if (disposed || sessionEpoch !== capturedEpoch) return;
-      if (err instanceof QuotaExceededStorageError) {
-        openQuotaExceededModal(err, null, jsonText, null, backend);
-        return;
-      }
       modalError = err instanceof Error ? err.message : String(err);
       notify();
     }
@@ -1832,7 +1743,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         sampleAbortController = null;
       }
       loadingSampleId = null;
-      resetSessionForLoadedProject(imported, preferences.defaultBackend, null);
+      resetSessionForLoadedProject(imported, null);
       activeModal = 'none';
       modalError = null;
       pendingUnsavedAction = null;
@@ -1995,11 +1906,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     modalError = null;
     pendingUnsavedAction = null;
     pendingDeleteTarget = null;
-    quotaError = null;
-    pendingQuotaProject = null;
-    pendingQuotaImportJson = null;
-    pendingQuotaOrigin = null;
-    pendingQuotaSourceBackend = null;
     notify();
   };
 
@@ -2081,9 +1987,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     // Read-only state getters
     get activeProject() {
       return activeProject;
-    },
-    get activeBackend() {
-      return activeBackend;
     },
     get lastSavedAt() {
       return lastSavedAt;
@@ -2205,12 +2108,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     get modalError() {
       return modalError;
     },
-    get localStorageUsageBytes() {
-      return localStorageUsageBytes;
-    },
-    get localStorageQuotaBytes() {
-      return localStorageQuotaBytes;
-    },
     get pendingUnsavedAction() {
       return pendingUnsavedAction;
     },
@@ -2225,12 +2122,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
     get packageValidation() {
       return computePackageValidation();
-    },
-    get quotaError() {
-      return quotaError;
-    },
-    get pendingQuotaProject() {
-      return pendingQuotaProject;
     },
 
     // Derived getters
@@ -2377,6 +2268,20 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         ...placeOptions?.params,
       };
 
+      const rotation = isAnnotationTypeId(typeId) ? 0 : (placeOptions?.rotation ?? ghostRotation);
+      const candidate: PlacedComponent = {
+        id: asComponentId(allocator.peekNextRaw()),
+        typeId,
+        x: slot.x,
+        y: slot.y,
+        rotation,
+        label: placeOptions?.label ?? '',
+        params: mergedParams,
+      };
+      const overlapping = isAnnotationTypeId(typeId)
+        ? []
+        : findOverlappingPinNames(activeProject.schematic, candidate, registry);
+
       const cmd = createPlaceComponentCommand(allocator, {
         typeId,
         x: slot.x,
@@ -2384,6 +2289,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         rotation: placeOptions?.rotation ?? ghostRotation,
         ...(placeOptions?.label !== undefined ? { label: placeOptions.label } : {}),
         params: mergedParams,
+        ...(overlapping.length > 0 ? { isolatedPins: overlapping } : {}),
       });
 
       executeCommand(cmd);
@@ -2448,18 +2354,27 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       if (disposed || peekIcStack.length > 0) return [];
       if (selectedComponentIds.length === 0 && selectedWireIds.length === 0) return [];
       const prevIds = new Set(activeProject.schematic.components.map((c) => c.id));
-      const wireIds = collectInternalWireIds(
-        activeProject.schematic,
-        selectedComponentIds,
-        selectedWireIds,
-        getCustomIcRegistry(),
-      );
+      const registry = getCustomIcRegistry();
+      const hasComponents = selectedComponentIds.length > 0;
+      const wireIds = hasComponents
+        ? []
+        : collectInternalWireIds(
+            activeProject.schematic,
+            selectedComponentIds,
+            selectedWireIds,
+            registry,
+          );
       const cmd: DuplicateComponentsCommand = createDuplicateComponentsCommand(
         activeProject.schematic,
         selectedComponentIds,
         allocator,
         () => asWireId(generateId()),
-        { offsetX: 2, offsetY: 2, wireIds },
+        {
+          offsetX: 2,
+          offsetY: 2,
+          wireIds,
+          ...(hasComponents ? { isolateOverlappingPins: true, customIcs: registry } : {}),
+        },
       );
       executeCommand(cmd);
       const duplicated = activeProject.schematic.components.filter((c) => !prevIds.has(c.id));
@@ -2541,6 +2456,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           height?: number;
           lineStyle?: AnnotationLineStyle;
           fontSize?: AnnotationFontSize;
+          pinned?: boolean;
         } = {};
         if (rawParams.defaultState !== undefined) {
           if (!isLogicLevel(rawParams.defaultState)) {
@@ -2638,6 +2554,17 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           }
           validatedParams.fontSize = rawParams.fontSize;
         }
+        if (rawParams.pinned !== undefined) {
+          if (typeof rawParams.pinned !== 'boolean') {
+            return;
+          }
+          if (rawParams.pinned === true && !isPinnableIoType(existing.typeId)) {
+            return;
+          }
+          if (isPinnableIoType(existing.typeId)) {
+            validatedParams.pinned = rawParams.pinned;
+          }
+        }
         cleanParams = validatedParams;
       }
       const isAnnotation = isAnnotationTypeId(existing.typeId);
@@ -2655,6 +2582,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
               existing.params.initialChunks,
               value as readonly MemoryChunkDto[] | undefined,
             );
+          }
+          if (key === 'pinned') {
+            return (existing.params.pinned === true) !== (value === true);
           }
           return (existing.params as Record<string, unknown>)[key] !== value;
         });
@@ -2677,7 +2607,16 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     addWires(wires) {
       if (disposed || peekIcStack.length > 0 || wires.length === 0) return;
-      executeCommand(new AddWiresCommand(wires));
+      const endpoints: GridPoint[] = [];
+      for (const w of wires) {
+        endpoints.push({ x: w.x1, y: w.y1 }, { x: w.x2, y: w.y2 });
+      }
+      const clearedPinsByComponent = collectClearedIsolatedPinsForEndpoints(
+        activeProject.schematic,
+        endpoints,
+        getCustomIcRegistry(),
+      );
+      executeCommand(new AddWiresCommand(wires, clearedPinsByComponent));
     },
 
     commitWireRoute(points) {
@@ -2685,11 +2624,30 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       const segs = pointsToWireSegments(points, () => asWireId(generateId()));
       if (segs.length === 0) return;
       const registry = getCustomIcRegistry();
-      const pinPoints: readonly GridPoint[] = activeProject.schematic.components.flatMap((comp) =>
-        getComponentPinWorldPositions(comp, registry).map((pin) => ({
-          x: pin.x,
-          y: pin.y,
-        })),
+      const startPt = points[0];
+      const endPt = points[points.length - 1];
+      const routeEndpoints: GridPoint[] = [];
+      if (startPt !== undefined) {
+        routeEndpoints.push({
+          x: asGridX(Math.round(startPt.x)),
+          y: asGridY(Math.round(startPt.y)),
+        });
+      }
+      if (endPt !== undefined) {
+        routeEndpoints.push({
+          x: asGridX(Math.round(endPt.x)),
+          y: asGridY(Math.round(endPt.y)),
+        });
+      }
+      const pinPoints = collectPinPointsForWireRoute(
+        activeProject.schematic,
+        routeEndpoints,
+        registry,
+      );
+      const clearedPinsByComponent = collectClearedIsolatedPinsForEndpoints(
+        activeProject.schematic,
+        routeEndpoints,
+        registry,
       );
       const plan = planWireSplitCommit(
         activeProject.schematic.wires,
@@ -2697,8 +2655,8 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         () => asWireId(generateId()),
         { pinPoints },
       );
-      if (!plan.changed) return;
-      executeCommand(new CommitWireRouteCommand(plan.nextWires));
+      if (!plan.changed && clearedPinsByComponent.size === 0) return;
+      executeCommand(new CommitWireRouteCommand(plan.nextWires, clearedPinsByComponent));
     },
 
     renameProject(title) {
@@ -2881,6 +2839,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       logic.updatePreferences({ snapToGrid: !preferences.snapToGrid });
     },
 
+    togglePinnedEnabled() {
+      logic.updatePreferences({ pinnedEnabled: !preferences.pinnedEnabled });
+    },
+
     setZoomPercent(zoomPercent) {
       logic.updatePreferences({
         zoomPercent: normalizeZoomPercent(zoomPercent),
@@ -2889,13 +2851,13 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     zoomIn() {
       logic.updatePreferences({
-        zoomPercent: normalizeZoomPercent(preferences.zoomPercent + 25),
+        zoomPercent: stepZoomPercent(preferences.zoomPercent, 1),
       });
     },
 
     zoomOut() {
       logic.updatePreferences({
-        zoomPercent: normalizeZoomPercent(preferences.zoomPercent - 25),
+        zoomPercent: stepZoomPercent(preferences.zoomPercent, -1),
       });
     },
 
@@ -3190,11 +3152,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       modalError = null;
       pendingUnsavedAction = null;
       pendingDeleteTarget = null;
-      quotaError = null;
-      pendingQuotaProject = null;
-      pendingQuotaImportJson = null;
-      pendingQuotaOrigin = null;
-      pendingQuotaSourceBackend = null;
       activeModal = 'memory-detail';
       activeMemoryComponentId = componentId;
       notify();
@@ -3250,15 +3207,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     refreshProjectsList,
 
-    setPreferredBackend(backend) {
-      if (disposed) return;
-      logic.updatePreferences({ defaultBackend: backend });
-      if (lastSavedAt === null) {
-        activeBackend = backend;
-        notify();
-      }
-    },
-
     async requestNewBlankProject() {
       if (disposed || resolvingUnsavedAction) return;
       if (currentStateRev !== savedStateRev) {
@@ -3272,28 +3220,27 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       }
     },
 
-    async requestOpenProject(id, backend) {
+    async requestOpenProject(id) {
       if (disposed || resolvingUnsavedAction) return;
       if (currentStateRev !== savedStateRev) {
-        pendingUnsavedAction = { type: 'open-project', projectId: id, backend };
+        pendingUnsavedAction = { type: 'open-project', projectId: id };
         notify();
         return;
       }
-      await openProjectNow(id, backend);
+      await openProjectNow(id);
     },
 
-    async requestImportBundle(jsonText, targetBackend) {
+    async requestImportBundle(jsonText) {
       if (disposed || resolvingUnsavedAction) return;
       if (currentStateRev !== savedStateRev) {
         pendingUnsavedAction = {
           type: 'import-bundle',
           jsonText,
-          ...(targetBackend !== undefined ? { targetBackend } : {}),
         };
         notify();
         return;
       }
-      await importBundleNow(jsonText, targetBackend);
+      await importBundleNow(jsonText);
     },
 
     async resolvePendingUnsavedAction(choice) {
@@ -3350,9 +3297,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
             closeModal();
           }
         } else if (action.type === 'open-project') {
-          await openProjectNow(action.projectId, action.backend);
+          await openProjectNow(action.projectId);
         } else if (action.type === 'import-bundle') {
-          await importBundleNow(action.jsonText, action.targetBackend);
+          await importBundleNow(action.jsonText);
         } else {
           await loadSampleNow(action.sample);
         }
@@ -3364,7 +3311,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       }
     },
 
-    async renameStoredProject(id, backend, title) {
+    async renameStoredProject(id, title) {
       if (disposed) return false;
       const capturedEpoch = sessionEpoch;
       const trimmed = title.trim();
@@ -3374,9 +3321,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         return false;
       }
       try {
-        const renamed = await storageService.renameProject(id, backend, trimmed);
+        const renamed = await storageService.renameProject(id, trimmed);
         if (disposed || sessionEpoch !== capturedEpoch) return false;
-        if (id === activeProject.id && backend === activeBackend) {
+        if (id === activeProject.id) {
           activeProject = {
             ...activeProject,
             title: renamed.title,
@@ -3389,96 +3336,23 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         return true;
       } catch (err) {
         if (disposed || sessionEpoch !== capturedEpoch) return false;
-        if (err instanceof QuotaExceededStorageError) {
-          let source: ProjectRecord | null = null;
-          try {
-            source = await storageService.loadProject(id, backend);
-          } catch {
-            source = null;
-          }
-          if (disposed || sessionEpoch !== capturedEpoch) return false;
-          if (source === null && id === activeProject.id && backend === activeBackend) {
-            source = toProjectRecord(activeProject, backend);
-          }
-          if (source !== null) {
-            const ts = now();
-            const renamedDraft: ProjectRecord = {
-              ...toPlainProjectDocument(source),
-              title: trimmed,
-              updatedAt: ts,
-              backend,
-            };
-            openQuotaExceededModal(err, renamedDraft, null, 'rename', backend);
-            return false;
-          }
-          modalError = err.message;
-          notify();
-          return false;
-        }
         modalError = err instanceof Error ? err.message : String(err);
         notify();
         return false;
       }
     },
 
-    async duplicateStoredProject(id, backend) {
+    async duplicateStoredProject(id) {
       if (disposed) return false;
       const capturedEpoch = sessionEpoch;
       try {
-        await storageService.duplicateProject(id, backend);
+        await storageService.duplicateProject(id);
         if (disposed || sessionEpoch !== capturedEpoch) return false;
         await refreshProjectsList();
         if (disposed) return false;
         return true;
       } catch (err) {
         if (disposed || sessionEpoch !== capturedEpoch) return false;
-        if (err instanceof QuotaExceededStorageError) {
-          let source: ProjectRecord | null = null;
-          let existingSummaries: readonly ProjectSummary[] = [];
-          try {
-            source = await storageService.loadProject(id, backend);
-            if (disposed || sessionEpoch !== capturedEpoch) return false;
-            existingSummaries = await storageService.listProjects();
-          } catch {
-            source = null;
-          }
-          if (disposed || sessionEpoch !== capturedEpoch) return false;
-          if (source === null && id === activeProject.id && backend === activeBackend) {
-            source = toProjectRecord(activeProject, backend);
-          }
-          if (source !== null) {
-            const existingIds = new Set(existingSummaries.map((s) => s.id));
-            existingIds.add(activeProject.id);
-            existingIds.add(source.id);
-            const existingTitles = new Set(existingSummaries.map((s) => s.title));
-            existingTitles.add(source.title);
-            let newId = generateId();
-            for (let attempt = 0; attempt < 1024; attempt++) {
-              if (newId.trim().length > 0 && !existingIds.has(newId)) {
-                break;
-              }
-              newId = generateId();
-            }
-            if (newId.trim().length === 0 || existingIds.has(newId)) {
-              newId = `${generateId()}-${Date.now().toString(36)}`;
-            }
-            const copyTitle = deriveCopyTitle(source.title, existingTitles);
-            const ts = now();
-            const duplicateDraft: ProjectRecord = {
-              ...toPlainProjectDocument(source),
-              id: newId,
-              title: copyTitle,
-              createdAt: ts,
-              updatedAt: ts,
-              backend,
-            };
-            openQuotaExceededModal(err, duplicateDraft, null, 'duplicate', backend);
-            return false;
-          }
-          modalError = err.message;
-          notify();
-          return false;
-        }
         modalError = err instanceof Error ? err.message : String(err);
         notify();
         return false;
@@ -3490,7 +3364,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       pendingDeleteTarget = {
         id: summary.id,
         title: summary.title,
-        backend: summary.backend,
       };
       notify();
     },
@@ -3502,9 +3375,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       if (target === null) return;
       pendingDeleteTarget = null;
       try {
-        await storageService.deleteProject(target.id, target.backend);
+        await storageService.deleteProject(target.id);
         if (disposed || sessionEpoch !== capturedEpoch) return;
-        if (target.id === activeProject.id && target.backend === activeBackend) {
+        if (target.id === activeProject.id) {
           lastSavedAt = null;
           savedStateRev = -1;
         }
@@ -3522,20 +3395,27 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       notify();
     },
 
-    async exportProjectBundle(id, backend) {
+    async exportProjectBundle(id) {
       if (disposed) return null;
       const capturedEpoch = sessionEpoch;
       try {
         let target: ProjectInput = activeProject;
-        const isDifferentProject =
-          id !== undefined &&
-          (id !== activeProject.id || (backend !== undefined && backend !== activeBackend));
+        const isDifferentProject = id !== undefined && id !== activeProject.id;
         if (isDifferentProject) {
-          const loaded = await storageService.loadProject(id, backend);
+          const loaded = await storageService.loadProject(id);
           if (disposed || sessionEpoch !== capturedEpoch) return null;
           if (loaded === null) {
-            modalError = `Project "${id}" could not be loaded for export.`;
-            notify();
+            const message = `Project "${id}" could not be loaded for export.`;
+            modalError = message;
+            if (activeModal !== 'project-manager') {
+              setStatusNotice({
+                tone: 'warn',
+                text: EXPORT_FAILED_NOTICE_TEXT,
+                title: message,
+              });
+            } else {
+              notify();
+            }
             return null;
           }
           target = loaded;
@@ -3550,15 +3430,24 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           jsonText,
         };
         onDownloadBundle(payload);
+        if (statusNotice?.text === EXPORT_FAILED_NOTICE_TEXT) {
+          clearStatusNotice();
+        }
         return payload;
       } catch (err) {
         if (disposed || sessionEpoch !== capturedEpoch) return null;
-        if (err instanceof StorageError || err instanceof Error) {
-          modalError = err.message;
+        const message =
+          err instanceof StorageError || err instanceof Error ? err.message : String(err);
+        modalError = message;
+        if (activeModal !== 'project-manager') {
+          setStatusNotice({
+            tone: 'warn',
+            text: EXPORT_FAILED_NOTICE_TEXT,
+            title: message.trim().length > 0 ? message : 'Failed to export project bundle.',
+          });
         } else {
-          modalError = String(err);
+          notify();
         }
-        notify();
         return null;
       }
     },
@@ -3593,129 +3482,6 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       executeCommand(new SaveCustomIcCommand(definition));
       closeModal();
       return true;
-    },
-
-    async switchAndSaveToIndexedDb() {
-      if (disposed) return false;
-      const capturedEpoch = sessionEpoch;
-      const nextPrefs: UIPreferences = {
-        ...preferences,
-        defaultBackend: 'indexeddb',
-      };
-      preferences = nextPrefs;
-      storageService.savePreferences(nextPrefs);
-
-      if (pendingQuotaImportJson !== null) {
-        const jsonText = pendingQuotaImportJson;
-        pendingQuotaImportJson = null;
-        try {
-          const imported = await storageService.importBundleToBackend(jsonText, 'indexeddb');
-          if (disposed || sessionEpoch !== capturedEpoch) return false;
-          resetSessionForLoadedProject(imported, 'indexeddb', imported.updatedAt);
-          localStorageUsageBytes = storageService.estimateLocalStorageUsageBytes();
-          closeModal();
-          return true;
-        } catch (err) {
-          if (disposed || sessionEpoch !== capturedEpoch) return false;
-          pendingQuotaImportJson = jsonText;
-          modalError = err instanceof Error ? err.message : String(err);
-          notify();
-          return false;
-        }
-      }
-
-      const targetProject = pendingQuotaProject ?? activeProject;
-      const origin = pendingQuotaOrigin;
-      const sourceBackend = pendingQuotaSourceBackend;
-      const savedRevSnapshot = currentStateRev;
-      let saveResult: SaveResult;
-      try {
-        saveResult = await storageService.saveProject(targetProject, 'indexeddb');
-      } catch (err) {
-        if (disposed || sessionEpoch !== capturedEpoch) return false;
-        modalError = err instanceof Error ? err.message : String(err);
-        notify();
-        return false;
-      }
-      if (disposed || sessionEpoch !== capturedEpoch) return false;
-      if (!saveResult.ok) {
-        modalError = saveResult.error.message;
-        notify();
-        return false;
-      }
-
-      if (origin === 'rename') {
-        if (saveResult.project.id === activeProject.id && sourceBackend === activeBackend) {
-          activeProject = {
-            ...activeProject,
-            title: saveResult.project.title,
-            updatedAt: saveResult.project.updatedAt,
-          };
-          activeBackend = 'indexeddb';
-          lastSavedAt = saveResult.project.updatedAt;
-        }
-      } else if (
-        (origin === 'save-active' || origin === null) &&
-        saveResult.project.id === activeProject.id
-      ) {
-        if (currentStateRev === savedRevSnapshot) {
-          activeProject = toPlainProjectDocument(saveResult.project);
-        }
-        activeBackend = 'indexeddb';
-        lastSavedAt = saveResult.project.updatedAt;
-        savedStateRev = savedRevSnapshot;
-      }
-      localStorageUsageBytes = storageService.estimateLocalStorageUsageBytes();
-      closeModal();
-      return true;
-    },
-
-    exportQuotaFallbackBundle() {
-      if (pendingQuotaImportJson !== null) {
-        try {
-          const imported = storageService.importBundle(pendingQuotaImportJson);
-          const registry = createCustomIcRegistry(imported.customIcs);
-          const jsonText = storageService.exportBundle(imported, (typeId) =>
-            registry.get(typeId as CustomComponentTypeId),
-          );
-          const payload: ExportDownloadPayload = {
-            filename: createBundleFilename(imported.title),
-            jsonText,
-          };
-          onDownloadBundle(payload);
-          return payload;
-        } catch {
-          let title = 'circuit';
-          try {
-            const raw = JSON.parse(pendingQuotaImportJson) as {
-              readonly project?: { readonly title?: unknown };
-            };
-            if (typeof raw?.project?.title === 'string' && raw.project.title.trim().length > 0) {
-              title = raw.project.title;
-            }
-          } catch {
-            // Fall back to default slug
-          }
-          const payload: ExportDownloadPayload = {
-            filename: createBundleFilename(title),
-            jsonText: pendingQuotaImportJson,
-          };
-          onDownloadBundle(payload);
-          return payload;
-        }
-      }
-
-      const target = pendingQuotaProject ?? activeProject;
-      const registry = createCustomIcRegistry(target.customIcs);
-      const jsonText = storageService.exportBundle(target, (typeId) =>
-        registry.get(typeId as CustomComponentTypeId),
-      );
-      const payload: ExportDownloadPayload = {
-        filename: createBundleFilename(target.title),
-        jsonText,
-      };
-      onDownloadBundle(payload);
-      return payload;
     },
 
     handleKeyDown(ev: ShortcutKeyEvent): ShortcutHandleResult {
@@ -3848,6 +3614,12 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       if (lower === 'r') {
         if (peekIcStack.length > 0) return { handled: false, preventDefault: false };
         logic.rotateSelectedOrGhost(shift ? -90 : 90);
+        return { handled: true, preventDefault: true };
+      }
+
+      if (lower === 'p' && !shift) {
+        if (peekIcStack.length > 0) return { handled: false, preventDefault: false };
+        logic.togglePinnedEnabled();
         return { handled: true, preventDefault: true };
       }
 

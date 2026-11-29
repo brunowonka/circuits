@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   AddWiresCommand,
   CommandHistory,
+  CommitWireRouteCommand,
   DeleteComponentsCommand,
   MoveComponentsCommand,
   RenameProjectCommand,
   RotateComponentsCommand,
   SaveCustomIcCommand,
   UpdateComponentPropsCommand,
+  collectClearedIsolatedPinsForEndpoints,
   collectInternalWireIds,
+  collectPinPointsForWireRoute,
   createCommitWireRouteCommand,
   createDuplicateComponentsCommand,
   createMoveWithRubberBandCommand,
@@ -1182,5 +1185,271 @@ describe('core commands & bounded CommandHistory', () => {
       undefined,
     );
     expect(() => structuredClone(cleanMerged)).not.toThrow();
+  });
+
+  it('supports isolatedPins in Place/Duplicate/Move/MoveWithRubberBand/CommitWireRoute commands with full Undo/Redo', () => {
+    const allocator = new ComponentIdAllocator();
+    const history = new CommandHistory();
+    let wireSeq = 0;
+    const nextWireId = () => asWireId(`iso-w-${++wireSeq}`);
+
+    let project = createEmptyProject('p-iso', 'R4 Commands', '2026-11-28T00:00:00Z');
+
+    // PlaceComponentCommand attaches non-empty isolatedPins and omits empty/annotation isolatedPins
+    const placeNot = createPlaceComponentCommand(allocator, {
+      typeId: 'gate_not',
+      x: asGridX(4),
+      y: asGridY(0),
+      isolatedPins: ['in', 'in'],
+    });
+    expect(placeNot.component.isolatedPins).toEqual(['in']);
+
+    const placeEmptyIso = createPlaceComponentCommand(allocator, {
+      typeId: 'io_switch',
+      x: asGridX(0),
+      y: asGridY(0),
+      isolatedPins: [],
+    });
+    expect(Object.hasOwn(placeEmptyIso.component, 'isolatedPins')).toBe(false);
+
+    const placeAnnoIso = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_label',
+      x: asGridX(0),
+      y: asGridY(4),
+      isolatedPins: ['fake'],
+    });
+    expect(Object.hasOwn(placeAnnoIso.component, 'isolatedPins')).toBe(false);
+
+    project = history.execute(placeEmptyIso, project);
+    project = history.execute(placeNot, project);
+
+    // MoveComponentsCommand clears isolatedPins on non-zero move and restores on undo, preserves on (0,0)
+    project = history.execute(new MoveComponentsCommand([placeNot.component.id], 0, 0), project);
+    expect(project.schematic.components[1]?.isolatedPins).toEqual(['in']);
+
+    project = history.execute(new MoveComponentsCommand([placeNot.component.id], 2, 0), project);
+    expect(Object.hasOwn(project.schematic.components[1] ?? {}, 'isolatedPins')).toBe(false);
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components[1]?.isolatedPins).toEqual(['in']);
+    project = history.redo(project) as ProjectDocument;
+    expect(Object.hasOwn(project.schematic.components[1] ?? {}, 'isolatedPins')).toBe(false);
+    project = history.undo(project) as ProjectDocument;
+
+    // DuplicateComponentsCommand with isolateOverlappingPins isolates against schematic AND previously cloned siblings
+    // Setup: SW1 at (0,0) [out=(2,1)], NOT1 at (4,0) [in=(4,1), out=(7,1)]
+    // Wait: at (+2,+2): SW1 clone at (2,2) [out=(4,3)], NOT1 clone at (6,2) [in=(6,3)].
+    // Add a wire at y=3 from (2,3)->(8,3) so BOTH clones overlap the wire; also test sibling overlap via (+3,0) offset.
+    project = {
+      ...project,
+      schematic: {
+        ...project.schematic,
+        wires: [
+          {
+            id: asWireId('w-y3'),
+            x1: asGridX(2),
+            y1: asGridY(3),
+            x2: asGridX(8),
+            y2: asGridY(3),
+            bitWidth: 1,
+          },
+        ],
+      },
+    };
+    const dupCmd = createDuplicateComponentsCommand(
+      project.schematic,
+      [placeEmptyIso.component.id, placeNot.component.id],
+      allocator,
+      nextWireId,
+      { offsetX: 2, offsetY: 2, wireIds: [], isolateOverlappingPins: true },
+    );
+    expect(dupCmd.duplicatedWires).toEqual([]);
+    expect(dupCmd.duplicatedComponents[0]?.isolatedPins).toEqual(['out']);
+    expect(dupCmd.duplicatedComponents[1]?.isolatedPins).toEqual(['in', 'out']);
+
+    project = history.execute(dupCmd, project);
+    const dupNot = dupCmd.duplicatedComponents[1];
+    expect(dupNot).toBeDefined();
+    if (!dupNot) return;
+
+    // CommitWireRouteCommand with routeEndpoints ignores mid-segment pass-through and clears ONLY endpoint pin
+    const passThroughSegs: WireSegment[] = [
+      {
+        id: asWireId('pass-1'),
+        x1: asGridX(6),
+        y1: asGridY(2),
+        x2: asGridX(6),
+        y2: asGridY(5),
+        bitWidth: 1,
+      },
+    ];
+    const passPinPts = collectPinPointsForWireRoute(project.schematic, [
+      { x: asGridX(6), y: asGridY(2) },
+      { x: asGridX(6), y: asGridY(5) },
+    ]);
+    expect(passPinPts.some((p) => p.x === 6 && p.y === 3)).toBe(false);
+    expect(
+      collectClearedIsolatedPinsForEndpoints(project.schematic, [
+        { x: asGridX(6), y: asGridY(2) },
+        { x: asGridX(6), y: asGridY(5) },
+      ]).size,
+    ).toBe(0);
+
+    // Explicit route ending at dupNot.in (6,3) clears ONLY 'in', keeping 'out' isolated
+    const attachCmd = createCommitWireRouteCommand(project.schematic, passThroughSegs, nextWireId, {
+      routeEndpoints: [
+        { x: asGridX(6), y: asGridY(2) },
+        { x: asGridX(6), y: asGridY(3) },
+      ],
+    });
+    project = history.execute(attachCmd, project);
+    const dupNotAfterRoute = project.schematic.components.find((c) => c.id === dupNot.id);
+    expect(dupNotAfterRoute?.isolatedPins).toEqual(['out']);
+
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === dupNot.id)?.isolatedPins).toEqual([
+      'in',
+      'out',
+    ]);
+    project = history.redo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === dupNot.id)?.isolatedPins).toEqual([
+      'out',
+    ]);
+
+    // MoveWithRubberBandCommand clears remaining isolatedPins on drag and restores on undo
+    const rbMove = createMoveWithRubberBandCommand(
+      project.schematic,
+      [dupNot.id],
+      1,
+      0,
+      undefined,
+      nextWireId,
+    );
+    project = history.execute(rbMove, project);
+    expect(
+      Object.hasOwn(
+        project.schematic.components.find((c) => c.id === dupNot.id) ?? {},
+        'isolatedPins',
+      ),
+    ).toBe(false);
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === dupNot.id)?.isolatedPins).toEqual([
+      'out',
+    ]);
+
+    // AddWiresCommand with clearedPinsByComponent clears remaining 'out' isolation and supports Undo/Redo
+    const addWireCmd = new AddWiresCommand(
+      [
+        {
+          id: asWireId('add-out-1'),
+          x1: asGridX(8),
+          y1: asGridY(3),
+          x2: asGridX(10),
+          y2: asGridY(3),
+          bitWidth: 1,
+        },
+      ],
+      collectClearedIsolatedPinsForEndpoints(project.schematic, [
+        { x: asGridX(8), y: asGridY(3) },
+        { x: asGridX(10), y: asGridY(3) },
+      ]),
+    );
+    project = history.execute(addWireCmd, project);
+    expect(
+      Object.hasOwn(
+        project.schematic.components.find((c) => c.id === dupNot.id) ?? {},
+        'isolatedPins',
+      ),
+    ).toBe(false);
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === dupNot.id)?.isolatedPins).toEqual([
+      'out',
+    ]);
+    project = history.redo(project) as ProjectDocument;
+    expect(
+      Object.hasOwn(
+        project.schematic.components.find((c) => c.id === dupNot.id) ?? {},
+        'isolatedPins',
+      ),
+    ).toBe(false);
+    expect(CommitWireRouteCommand).toBeDefined();
+  });
+
+  it('merges, strips, duplicates, and undoes ComponentParams.pinned canonically across pinnable and non-pinnable types', () => {
+    const mergedTrue = mergeComponentParams({ color: 'red' }, { pinned: true });
+    expect(mergedTrue).toEqual({ color: 'red', pinned: true });
+
+    const mergedPartial = mergeComponentParams(mergedTrue, { color: 'green' });
+    expect(mergedPartial).toEqual({ color: 'green', pinned: true });
+
+    const mergedFalse = mergeComponentParams(mergedTrue, { pinned: false });
+    expect(mergedFalse).toEqual({ color: 'red' });
+    expect(Object.hasOwn(mergedFalse, 'pinned')).toBe(false);
+
+    const mergedUndef = mergeComponentParams(mergedTrue, {
+      pinned: undefined as unknown as boolean,
+    });
+    expect(mergedUndef).toEqual({ color: 'red' });
+    expect(Object.hasOwn(mergedUndef, 'pinned')).toBe(false);
+
+    const allocator = new ComponentIdAllocator();
+    const history = new CommandHistory();
+    let project = createEmptyProject('p-pin', 'Pin Commands', '2026-11-28T00:00:00Z');
+
+    // Non-pinnable placements strip pinned: true cleanly
+    for (const nonPinnable of [
+      'io_clock',
+      'gate_not',
+      'mem_rw_64k',
+      'anno_box',
+      'port_input',
+      'custom_alu',
+    ] as const) {
+      const cmd = createPlaceComponentCommand(allocator, {
+        typeId: nonPinnable,
+        x: asGridX(0),
+        y: asGridY(0),
+        params: { pinned: true },
+      });
+      expect(Object.hasOwn(cmd.component.params, 'pinned')).toBe(false);
+    }
+
+    // Eligible IO type keeps pinned: true, duplicates with pinned: true, and supports UpdateComponentPropsCommand Undo/Redo
+    const placeLed = createPlaceComponentCommand(allocator, {
+      typeId: 'io_led',
+      x: asGridX(2),
+      y: asGridY(2),
+      params: { color: 'blue', pinned: true },
+    });
+    expect(placeLed.component.params).toEqual({ color: 'blue', pinned: true });
+    project = history.execute(placeLed, project);
+
+    const dupCmd = createDuplicateComponentsCommand(
+      project.schematic,
+      [placeLed.component.id],
+      allocator,
+      () => asWireId('unused'),
+      { offsetX: 4, offsetY: 0 },
+    );
+    expect(dupCmd.duplicatedComponents[0]?.params).toEqual({ color: 'blue', pinned: true });
+
+    project = history.execute(
+      new UpdateComponentPropsCommand(placeLed.component.id, { params: { pinned: false } }),
+      project,
+    );
+    const unpinnedLed = project.schematic.components.find((c) => c.id === placeLed.component.id);
+    expect(unpinnedLed?.params).toEqual({ color: 'blue' });
+    expect(Object.hasOwn(unpinnedLed?.params ?? {}, 'pinned')).toBe(false);
+
+    project = history.undo(project) as ProjectDocument;
+    expect(
+      project.schematic.components.find((c) => c.id === placeLed.component.id)?.params,
+    ).toEqual({ color: 'blue', pinned: true });
+    project = history.redo(project) as ProjectDocument;
+    expect(
+      Object.hasOwn(
+        project.schematic.components.find((c) => c.id === placeLed.component.id)?.params ?? {},
+        'pinned',
+      ),
+    ).toBe(false);
   });
 });

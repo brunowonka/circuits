@@ -503,14 +503,13 @@ describe('Phase 6 Tier 4: Realistic End-to-End User Workflows (6 Tests)', () => 
     }
   });
 
-  it('T4-P6-05: Multi-domain schematic persistence, localStorage quota fallback to IndexedDB & .json portability', async () => {
-    const tightStorage = new MemoryStorage({ maxBytes: 420 });
+  it('T4-P6-05: Multi-domain schematic persistence in IndexedDB & .json portability', async () => {
+    const sharedStorage = new MemoryStorage();
     const sharedIdb = new MemoryIDBFactory();
     const h = await makeHarness({
       manualStepping: true,
       autoStartPolling: false,
-      defaultBackend: 'localstorage',
-      sharedStorage: tightStorage,
+      sharedStorage,
       sharedIdbFactory: sharedIdb,
     });
 
@@ -548,11 +547,8 @@ describe('Phase 6 Tier 4: Realistic End-to-End User Workflows (6 Tests)', () => 
     wirePinToPin(h, clk4, 'out', led4, 'in');
     wirePinToPin(h, clk8, 'out', led8, 'in');
 
-    // Trigger localStorage quota exhaustion -> switchAndSaveToIndexedDb
-    expect(await h.workspace.saveActiveProject('localstorage')).toBe(false);
-    expect(h.workspace.activeModal).toBe('quota-exceeded');
-    expect(await h.workspace.switchAndSaveToIndexedDb()).toBe(true);
-    expect(h.workspace.activeBackend).toBe('indexeddb');
+    expect(await h.workspace.saveActiveProject()).toBe(true);
+    expect(sharedStorage.length).toBe(0);
 
     const bundle = await h.workspace.exportProjectBundle();
     expect(bundle).not.toBeNull();
@@ -562,9 +558,8 @@ describe('Phase 6 Tier 4: Realistic End-to-End User Workflows (6 Tests)', () => 
     const h2 = await makeHarness({
       manualStepping: true,
       autoStartPolling: false,
-      defaultBackend: 'indexeddb',
     });
-    await h2.workspace.requestImportBundle(bundle.jsonText, 'indexeddb');
+    await h2.workspace.requestImportBundle(bundle.jsonText);
     await h2.workspace.waitForWorkerSync();
 
     const importedBoxes = h2.workspace.activeProject.schematic.components.filter(

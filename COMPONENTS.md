@@ -9,6 +9,7 @@
 - Every supported built-in component has a permanent requirement ID (`COMP-NNN`) for implementation and test tracking, and a unique `snake_case` **Code Identifier (`typeId`)** shared across TypeScript schemas, serialized project JSON, and the Rust/Wasm netlist compiler.
 - Built-in Palette Categories (`10` ordered groups) are `'Logic Gates'`, `'Multiplexers'`, `'Sequential'`, `'Memory'`, `'Arithmetic'`, `'Inputs & Sources'`, `'Indicators & Displays'`, `'Subcircuit Ports'`, `'Annotations'`, and `'Custom ICs'`.
 - Pin positions and visual orientations are described at default rotation (`0°`), where inputs enter on the **West (left)** edge (`localX = 0`) and outputs exit on the **East (right)** edge (`localX = gridWidth`). All components support `0°`, `90°`, `180°`, and `270°` rotation (**REQ-EDIT-003**) and the common `label: string` property (**REQ-COMP-004**); only component-specific properties are listed under **Configurable Properties** below.
+- **Corner HUD Pinning (`pinned?: boolean`, default `false`)**: Strictly the 9 eligible interactive/display `io_*` primitives (**COMP-007** `io_button`, **COMP-008** `io_switch`, **COMP-010** `io_led`, **COMP-018** `io_input_8`, **COMP-019** `io_7seg`, **COMP-020** `io_color_led`, **COMP-021** `io_scope_8`, **COMP-034** `io_ascii_display`, **COMP-036** `io_dot_matrix_16`) expose `pinned?: boolean` (**REQ-REND-006**, omitted on serialize when `false`, stripped prior to `FlattenedNetlist` per **ARCH-003**). When `true` and the global `Pinned` toggle (`pinnedEnabled`) is ON, the schematic component remains in place on the canvas with its wires intact while a synchronized upright (`0°`) `100%`-scale PiP card of its main display/actuator body renders inside the top-right `pinnedHudLayer` across `1%–400%` zoom (`16px` label reserve below labeled cards, omitted wires and pin stubs). **COMP-009** (`io_clock`) and all non-IO/port/memory/annotation/custom types exclude `pinned`.
 - All pins in v1 have `bitWidth = 1` (**REQ-NET-003**), carrying binary values `0` or `1` (**REQ-SIM-001**), with undriven inputs defaulting to `0` (**REQ-SIM-002**). Multi-bit ports (`COMP-015`–`COMP-036`) expose discrete 1-bit pins indexed **LSB-first** from top (`bit 0` at lowest `localY`, e.g., `localY = 1`) to bottom (`bit N-1`) at `0°` rotation.
 
 ---
@@ -244,7 +245,8 @@
   - On `pointerdown` inside the inner plunger hit-zone: enqueues `state = 1` into the `SharedArrayBuffer` `Atomics` input ring buffer (**IPC-006** in [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md)), driving `out = 1` on the next processed tick.
   - On `pointerup`, `pointercancel`, or window blur: enqueues `state = 0`, returning `out = 0`.
   - On simulation **Reset**: resets `out = 0` (unless physically held down).
-- **Configurable Properties**: None.
+- **Configurable Properties**:
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the push-button plunger body upright at `100%` screen scale inside the top-right corner Pinned HUD across `1%–400%` zoom while keeping the schematic component in place on the canvas (**REQ-REND-006**).
 
 ---
 
@@ -263,6 +265,7 @@
   - On simulation **Reset**: restores `out` to `defaultState` (default `0`).
 - **Configurable Properties**:
   - `defaultState`: `0 | 1` (default `0`) — state assumed on initial load or simulation Reset.
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the switch rocker body upright at `100%` screen scale inside the top-right corner Pinned HUD across `1%–400%` zoom while keeping the schematic component in place on the canvas (**REQ-REND-006**).
 
 ---
 
@@ -303,6 +306,7 @@
 - **Configurable Properties**:
   - `value?: number`: integer `0..255` (default `0`) — initial byte value assumed on load or simulation Reset.
   - `radix?: 'bin' | 'dec' | 'hex'` (default `'dec'`) — display number base on the schematic canvas.
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the `▲`/`▼` + readout display frame upright at `100%` screen scale without pin stubs/labels inside the top-right corner Pinned HUD across `1%–400%` zoom while keeping the schematic component in place (**REQ-REND-006**).
 
 ---
 
@@ -329,6 +333,7 @@
     - `'green'`: Lit `#22FF66`, Unlit `#0E3B1D`
     - `'yellow'`: Lit `#FFD426`, Unlit `#3D330D`
     - `'blue'`: Lit `#2EA8FF`, Unlit `#0E2A40`
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the LED bezel/lens/halo body upright at `100%` screen scale inside the top-right corner Pinned HUD across `1%–400%` zoom while keeping the schematic component in place (**REQ-REND-006**).
 
 ---
 
@@ -347,6 +352,7 @@
 - **Configurable Properties**:
   - `color?: LedColor` (`'red' | 'green' | 'yellow' | 'blue'`, default `'red'`) — uses the same palette tokens as **COMP-010**.
   - `activeLow?: boolean` (default `false`) — when `true`, logic `0` illuminates the segment and logic `1` turns it off.
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the 7-segment bezel face upright at `100%` screen scale without pin stubs/labels inside the top-right corner Pinned HUD across `1%–400%` zoom while keeping the schematic component in place (**REQ-REND-006**).
 
 ---
 
@@ -362,7 +368,8 @@
   - Purely observational sink reading pins `0..7` from `SharedArrayBuffer` as an **RGB332** byte (`r = (r2 << 2) | (r1 << 1) | r0`, `g = (g2 << 2) | (g1 << 1) | g0`, `b = (b1 << 1) | b0`).
   - When `rgb332 === 0x00` (all inputs `0` / unwired), the lens renders dark/unlit with halo `alpha = 0`.
   - When `rgb332 > 0`, channels expand to 24-bit RGB (`R = (r << 5) | (r << 2) | (r >> 1)`, `G = (g << 5) | (g << 2) | (g >> 1)`, `B = b * 85`) to dynamically tint the lens and additive halo.
-- **Configurable Properties**: None.
+- **Configurable Properties**:
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the circular RGB diffuser lens body upright at `100%` screen scale without pin stubs/labels inside the top-right corner Pinned HUD across `1%–400%` zoom while keeping the schematic component in place (**REQ-REND-006**).
 
 ---
 
@@ -384,6 +391,7 @@
 - **Configurable Properties**:
   - `radix?: 'bin' | 'dec' | 'hex'` (default `'dec'`) — display number base.
   - `signed?: boolean` (default `false`) — when `true` and `radix === 'dec'`, formats the 8-bit value as two's-complement signed (`-128..127`).
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the scope OLED well + bit-bar upright at `100%` screen scale without pin stubs/labels inside the top-right corner Pinned HUD across `1%–400%` zoom while keeping the schematic component in place (**REQ-REND-006**).
 
 ---
 
@@ -405,7 +413,8 @@
     - `0x20..=0x7E` (printable ASCII): Shifts existing characters left (`buf[0..23] = buf[1..24]`) and appends `buf[24] = byte`.
     - `0x01..=0x1F` or `0x7F..=0xFE` (non-printable control/extended bytes): Shifts existing characters left and appends replacement `0x3F` (`'?'`) at `buf[24]`.
   - Live hot-reload preserves `(buf, prev_clk)` across matching `(ComponentId, typeId)` and marks VRAM dirty (**REQ-SIM-011**).
-- **Configurable Properties**: None.
+- **Configurable Properties**:
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the `25×1` ASCII OLED well upright at `100%` screen scale without pin column/stubs/labels inside the top-right corner Pinned HUD across `1%–400%` zoom while keeping the schematic component in place (**REQ-REND-006**).
 
 ---
 
@@ -425,6 +434,7 @@
   - Live hot-reload preserves `(pixels, prev_clk)` across matching `(ComponentId, typeId)` and marks VRAM dirty (**REQ-SIM-011**).
 - **Configurable Properties**:
   - `color?: LedColor` (`'red' | 'green' | 'yellow' | 'blue'`, default `'red'`) — visual pixel tint using **COMP-010** `LED_COLOR_TOKENS` (stripped prior to `FlattenedNetlist` per **ARCH-003**).
+  - `pinned?: boolean` (default `false`) — when `true` and global `Pinned` is ON, mirrors the `16×16` matrix bezel upright at `100%` screen scale without pin column/stubs/labels inside the top-right corner Pinned HUD across `1%–400%` zoom (sharing `BufferImageSource` texture) while keeping the schematic component in place (**REQ-REND-006**).
 
 ---
 

@@ -6,6 +6,7 @@ import {
   type GridX,
   type GridY,
   type OrientationPreference,
+  type PlacedComponent,
   type RotationDeg,
   type RubberBandPlan,
   type SchematicDocument,
@@ -31,17 +32,20 @@ import {
 } from './camera';
 import {
   type ActuatorZoneId,
+  type PinnedHudHitResult,
   type ResizeCorner,
   type WireSnapTarget,
   clampAnnotationBoxDim,
   getAnnotationBoxGridSize,
+  getComponentWorldBounds,
   getRotatedFootprint,
   hitTestCanvasPoint,
+  hitTestPinnedHudPoint,
   marqueeSelect,
   normalizeWorldRect,
   resolveWireSnapTarget,
 } from './hitTest';
-import { UNIT_PX } from './theme';
+import { PINNED_HUD_LAYOUT, UNIT_PX } from './theme';
 
 export const DRAG_THRESHOLD_SCREEN_PX = 4 as const;
 
@@ -83,6 +87,8 @@ export interface InteractionContext {
   readonly readOnly: boolean;
   readonly camera: CameraState;
   readonly viewport: ViewportSize;
+  readonly pinnedEnabled?: boolean;
+  readonly hudTopInset?: number;
 }
 
 export interface PointerInputEvent {
@@ -165,6 +171,7 @@ export interface InteractionHoverState {
   readonly pinWorldY?: number;
   readonly actuatorId?: ActuatorZoneId;
   readonly corner?: ResizeCorner;
+  readonly isHud?: boolean;
 }
 
 export interface DragPreviewState {
@@ -355,17 +362,47 @@ export function createCanvasInteractionController(
   let pressingButton: {
     readonly pointerId: number;
     readonly componentId: ComponentId;
+    readonly fromHud?: boolean;
   } | null = null;
   let pressedActuator: {
     readonly pointerId: number;
     readonly componentId: ComponentId;
     readonly actuatorId: ActuatorZoneId;
+    readonly fromHud?: boolean;
+  } | null = null;
+  let hudCardClickPending: {
+    readonly pointerId: number;
+    readonly componentId: ComponentId;
   } | null = null;
   let swallowedPointerId: number | null = null;
   let suppressNextDoubleClick = false;
   let preferredOrientation: OrientationPreference = 'horizontal-first';
   let hoverState: InteractionHoverState = NO_HOVER;
   let lastPointerScreen: { readonly x: number; readonly y: number } | null = null;
+
+  const isPinnedEnabled = (): boolean => ctx.pinnedEnabled ?? true;
+  const getHudTopInset = (): number => ctx.hudTopInset ?? PINNED_HUD_LAYOUT.marginTop;
+  const hitHudAtScreen = (screenX: number, screenY: number): PinnedHudHitResult | null =>
+    hitTestPinnedHudPoint(
+      screenX,
+      screenY,
+      ctx.schematic,
+      ctx.viewport,
+      isPinnedEnabled(),
+      ctx.selectedComponentIds,
+      getHudTopInset(),
+    );
+
+  const panCameraToComponent = (comp: PlacedComponent): CameraState => {
+    const bounds = getComponentWorldBounds(comp, ctx.customIcs);
+    const worldCx = (bounds.minX + bounds.maxX) / 2;
+    const worldCy = (bounds.minY + bounds.maxY) / 2;
+    return {
+      panX: ctx.viewport.width / 2 - worldCx * ctx.camera.zoom,
+      panY: ctx.viewport.height / 2 - worldCy * ctx.camera.zoom,
+      zoom: ctx.camera.zoom,
+    };
+  };
 
   const buildRubberBandPreview = (
     componentIds: readonly ComponentId[],
@@ -390,6 +427,9 @@ export function createCanvasInteractionController(
       panState !== null ||
       lastPointerScreen === null
     ) {
+      return null;
+    }
+    if (hitHudAtScreen(lastPointerScreen.x, lastPointerScreen.y) !== null) {
       return null;
     }
     const world = screenToWorld(lastPointerScreen.x, lastPointerScreen.y, ctx.camera);
@@ -459,6 +499,41 @@ export function createCanvasInteractionController(
       hoverState = NO_HOVER;
       return;
     }
+    const hudHit = hitHudAtScreen(screenX, screenY);
+    if (hudHit !== null) {
+      if (ctx.armedComponentTypeId !== null) {
+        hoverState = NO_HOVER;
+        return;
+      }
+      if (ctx.toolMode === 'wire') {
+        if (hudHit.kind === 'inner-actuator' && wiringState === null) {
+          hoverState = {
+            kind: 'inner-actuator',
+            componentId: hudHit.component.id,
+            actuatorId: hudHit.actuatorId,
+            isHud: true,
+          };
+        } else {
+          hoverState = NO_HOVER;
+        }
+        return;
+      }
+      if (hudHit.kind === 'inner-actuator') {
+        hoverState = {
+          kind: 'inner-actuator',
+          componentId: hudHit.component.id,
+          actuatorId: hudHit.actuatorId,
+          isHud: true,
+        };
+      } else {
+        hoverState = {
+          kind: 'component',
+          componentId: hudHit.component.id,
+          isHud: true,
+        };
+      }
+      return;
+    }
     const world = screenToWorld(screenX, screenY, ctx.camera);
     if (ctx.toolMode === 'wire' && ctx.armedComponentTypeId === null) {
       const snap = resolveWireSnapTarget(
@@ -524,6 +599,8 @@ export function createCanvasInteractionController(
       };
     } else if (hit.kind === 'component') {
       hoverState = { kind: 'component', componentId: hit.component.id };
+    } else if (hit.kind === 'hud-component') {
+      hoverState = { kind: 'component', componentId: hit.component.id, isHud: true };
     } else {
       hoverState = { kind: 'wire', wireId: hit.wire.id };
     }
@@ -543,6 +620,9 @@ export function createCanvasInteractionController(
       return resizeCursorForCorner(hoverState.corner);
     }
     if (hoverState.kind === 'inner-actuator' || hoverState.kind === 'wire') {
+      return 'pointer';
+    }
+    if (hoverState.kind === 'component' && hoverState.isHud === true) {
       return 'pointer';
     }
     if (hoverState.kind === 'component' || hoverState.kind === 'pin') {
@@ -654,9 +734,11 @@ export function createCanvasInteractionController(
       ctx = nextCtx;
 
       if (pressingButton !== null) {
-        const stillExists =
-          !nextCtx.readOnly &&
-          nextCtx.schematic.components.some((c) => c.id === pressingButton?.componentId);
+        const comp = nextCtx.schematic.components.find((c) => c.id === pressingButton?.componentId);
+        const hudValid =
+          !pressingButton.fromHud ||
+          ((nextCtx.pinnedEnabled ?? true) && comp?.params.pinned === true);
+        const stillExists = !nextCtx.readOnly && comp !== undefined && hudValid;
         if (!stillExists) {
           const orphanPointerId = pressingButton.pointerId;
           releaseActiveButtonIfAny(effects);
@@ -666,13 +748,34 @@ export function createCanvasInteractionController(
       }
 
       if (pressedActuator !== null) {
+        const comp = nextCtx.schematic.components.find(
+          (c) => c.id === pressedActuator?.componentId,
+        );
+        const hudValid =
+          !pressedActuator.fromHud ||
+          ((nextCtx.pinnedEnabled ?? true) && comp?.params.pinned === true);
         const stillExists =
           !nextCtx.readOnly &&
           nextCtx.toolMode === prevCtx.toolMode &&
           nextCtx.armedComponentTypeId === null &&
-          nextCtx.schematic.components.some((c) => c.id === pressedActuator?.componentId);
+          comp !== undefined &&
+          hudValid;
         if (!stillExists) {
           pressedActuator = null;
+        }
+      }
+
+      if (hudCardClickPending !== null) {
+        const hudValid =
+          !nextCtx.readOnly &&
+          nextCtx.toolMode === 'select' &&
+          nextCtx.armedComponentTypeId === null &&
+          (nextCtx.pinnedEnabled ?? true) &&
+          nextCtx.schematic.components.some(
+            (c) => c.id === hudCardClickPending?.componentId && c.params.pinned === true,
+          );
+        if (!hudValid) {
+          hudCardClickPending = null;
         }
       }
 
@@ -683,6 +786,7 @@ export function createCanvasInteractionController(
         wiringState = null;
         suspendedWiringState = null;
         pressedActuator = null;
+        hudCardClickPending = null;
         swallowedPointerId = null;
         hoverState = NO_HOVER;
         return effects;
@@ -783,6 +887,7 @@ export function createCanvasInteractionController(
       // Clear any stale swallowed pointer/actuator state from a missed pointerup
       swallowedPointerId = null;
       pressedActuator = null;
+      hudCardClickPending = null;
 
       // ReadOnly Mode A2 or Pan tool (including Space-pan) -> left-drag pans
       if (ctx.readOnly || ctx.toolMode === 'pan') {
@@ -798,8 +903,16 @@ export function createCanvasInteractionController(
         return effects;
       }
 
-      // Ghost placement mode
+      // Corner-anchored Pinned HUD priority across placement, wire, and select modes
+      const hudHit = hitHudAtScreen(ev.screenX, ev.screenY);
+
+      // Ghost placement mode (block placement behind HUD cards)
       if (ctx.armedComponentTypeId !== null) {
+        if (hudHit !== null) {
+          swallowedPointerId = ev.pointerId;
+          suppressNextDoubleClick = true;
+          return effects;
+        }
         const ghost = computeGhostPreview();
         if (ghost !== null) {
           effects.push({
@@ -814,10 +927,53 @@ export function createCanvasInteractionController(
         return effects;
       }
 
-      const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+      const dispatchHudActuator = (
+        hit: Extract<PinnedHudHitResult, { readonly kind: 'inner-actuator' }>,
+      ): void => {
+        if (hit.component.typeId === 'io_button') {
+          pressingButton = {
+            pointerId: ev.pointerId,
+            componentId: hit.component.id,
+            fromHud: true,
+          };
+          effects.push({ type: 'press-button', componentId: hit.component.id });
+        } else if (hit.component.typeId === 'io_switch') {
+          swallowedPointerId = ev.pointerId;
+          effects.push({
+            type: 'toggle-switch',
+            componentId: hit.component.id,
+          });
+        } else if (hit.component.typeId === 'io_input_8') {
+          const actuatorId: ActuatorZoneId =
+            hit.actuatorId === 'input8-dec' ? 'input8-dec' : 'input8-inc';
+          const delta: 1 | -1 = actuatorId === 'input8-dec' ? -1 : 1;
+          swallowedPointerId = ev.pointerId;
+          pressedActuator = {
+            pointerId: ev.pointerId,
+            componentId: hit.component.id,
+            actuatorId,
+            fromHud: true,
+          };
+          effects.push({
+            type: 'step-byte-input',
+            componentId: hit.component.id,
+            delta,
+          });
+        }
+      };
 
-      // Wire tool mode
+      // Wire tool mode (allow HUD actuators when not wiring; block wire start/waypoint behind HUD cards)
       if (ctx.toolMode === 'wire') {
+        if (hudHit !== null) {
+          if (hudHit.kind === 'inner-actuator' && wiringState === null) {
+            dispatchHudActuator(hudHit);
+          } else {
+            swallowedPointerId = ev.pointerId;
+            suppressNextDoubleClick = true;
+          }
+          return effects;
+        }
+        const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
         const snap = resolveWireSnapTarget(
           world.x,
           world.y,
@@ -850,6 +1006,40 @@ export function createCanvasInteractionController(
         }
         return effects;
       }
+
+      // Select tool mode: screen-space HUD priority first
+      if (hudHit !== null) {
+        if (hudHit.kind === 'inner-actuator') {
+          dispatchHudActuator(hudHit);
+          return effects;
+        }
+        const clickedId = hudHit.component.id;
+        const additive = Boolean(ev.shiftKey || ev.ctrlKey || ev.metaKey);
+        const alreadySelected = ctx.selectedComponentIds.includes(clickedId);
+        if (additive) {
+          const nextCompIds = alreadySelected
+            ? ctx.selectedComponentIds.filter((id) => id !== clickedId)
+            : [...ctx.selectedComponentIds, clickedId];
+          effects.push({
+            type: 'select',
+            componentIds: nextCompIds,
+            wireIds: ctx.selectedWireIds,
+          });
+        } else {
+          effects.push({
+            type: 'select',
+            componentIds: [clickedId],
+            wireIds: [],
+          });
+        }
+        hudCardClickPending = {
+          pointerId: ev.pointerId,
+          componentId: clickedId,
+        };
+        return effects;
+      }
+
+      const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
 
       // Select tool mode: hybrid hit-testing (resize-handle > inner-actuator > pin > component > wire > anno_label > anno_box)
       const hit = hitTestCanvasPoint(
@@ -1029,7 +1219,11 @@ export function createCanvasInteractionController(
         return effects;
       }
 
-      if (pressingButton !== null || swallowedPointerId === ev.pointerId) {
+      if (
+        pressingButton !== null ||
+        swallowedPointerId === ev.pointerId ||
+        (hudCardClickPending !== null && hudCardClickPending.pointerId === ev.pointerId)
+      ) {
         return effects;
       }
 
@@ -1187,6 +1381,28 @@ export function createCanvasInteractionController(
           pressedActuator = null;
         }
         suppressNextDoubleClick = true;
+        updateHoverAtScreen(ev.screenX, ev.screenY);
+        return effects;
+      }
+
+      if (hudCardClickPending !== null && hudCardClickPending.pointerId === ev.pointerId) {
+        const pending = hudCardClickPending;
+        hudCardClickPending = null;
+        if (outside || panState !== null || Boolean(ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
+          suppressNextDoubleClick = true;
+        } else if ((ev.detail ?? 1) >= 2) {
+          const releaseHudHit = hitHudAtScreen(ev.screenX, ev.screenY);
+          if (
+            releaseHudHit?.kind === 'hud-component' &&
+            releaseHudHit.component.id === pending.componentId
+          ) {
+            const nextCam = panCameraToComponent(releaseHudHit.component);
+            ctx = { ...ctx, camera: nextCam };
+            effects.push({ type: 'camera-changed', camera: nextCam });
+          } else {
+            suppressNextDoubleClick = true;
+          }
+        }
         updateHoverAtScreen(ev.screenX, ev.screenY);
         return effects;
       }
@@ -1351,6 +1567,26 @@ export function createCanvasInteractionController(
         suppressNextDoubleClick = false;
         return [];
       }
+      if (
+        !ctx.readOnly &&
+        ctx.toolMode === 'select' &&
+        ctx.armedComponentTypeId === null &&
+        panState === null &&
+        ev.button === BUTTON_LEFT &&
+        !ev.shiftKey &&
+        !ev.ctrlKey &&
+        !ev.metaKey
+      ) {
+        const hudHit = hitHudAtScreen(ev.screenX, ev.screenY);
+        if (hudHit !== null) {
+          if (hudHit.kind === 'hud-component') {
+            const nextCam = panCameraToComponent(hudHit.component);
+            ctx = { ...ctx, camera: nextCam };
+            return [{ type: 'camera-changed', camera: nextCam }];
+          }
+          return [];
+        }
+      }
       const memId = hitMemoryBodyForOpen(ev);
       if (memId !== null) {
         return [{ type: 'open-memory-detail', componentId: memId }];
@@ -1380,6 +1616,10 @@ export function createCanvasInteractionController(
       }
       if (swallowedPointerId === ev.pointerId) {
         swallowedPointerId = null;
+        cancelledGesture = true;
+      }
+      if (hudCardClickPending !== null && hudCardClickPending.pointerId === ev.pointerId) {
+        hudCardClickPending = null;
         cancelledGesture = true;
       }
       if (pressedActuator !== null && pressedActuator.pointerId === ev.pointerId) {
@@ -1484,6 +1724,7 @@ export function createCanvasInteractionController(
         dragState !== null ||
         resizeState !== null ||
         pressedActuator !== null ||
+        hudCardClickPending !== null ||
         swallowedPointerId !== null ||
         (wiringState !== null && wiringState.activePointerId !== null);
       releaseActiveButtonIfAny(effects);
@@ -1492,6 +1733,7 @@ export function createCanvasInteractionController(
       dragState = null;
       resizeState = null;
       pressedActuator = null;
+      hudCardClickPending = null;
       swallowedPointerId = null;
       if (wiringState !== null) {
         wiringState = { ...wiringState, activePointerId: null };
@@ -1523,6 +1765,7 @@ export function createCanvasInteractionController(
       wiringState = null;
       suspendedWiringState = null;
       pressedActuator = null;
+      hudCardClickPending = null;
       swallowedPointerId = null;
       suppressNextDoubleClick = false;
       hoverState = NO_HOVER;

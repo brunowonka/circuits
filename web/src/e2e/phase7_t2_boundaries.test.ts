@@ -8,8 +8,8 @@ import {
   normalizeCustomIcTypeId,
 } from '../core';
 import {
-  QuotaExceededStorageError,
   StorageError,
+  UI_PREFERENCES_STORAGE_KEY,
   createSampleCatalogService,
   parseSampleManifest,
   resolvePublicAssetUrl,
@@ -456,7 +456,7 @@ describe('Phase 7 Tier 2: Sample Project Picker & Curated Samples Boundary & Neg
       expect(h.workspace.modalError).toBeNull();
     });
 
-    it('T2-P7-F2-04: switching tab mid-fetch aborts cleanly; quota failure on Save & Continue opens quota-exceeded without loading sample', async () => {
+    it('T2-P7-F2-04: switching tab mid-fetch aborts cleanly; IndexedDB failure on Save & Continue surfaces modalError without loading sample', async () => {
       const abortedUrls: string[] = [];
       const hAbort = await makeHarness({
         fetchFn: createSampleFetchFn({
@@ -479,29 +479,28 @@ describe('Phase 7 Tier 2: Sample Project Picker & Curated Samples Boundary & Neg
       expect(hAbort.workspace.loadingSampleId).toBeNull();
       expect(hAbort.workspace.activeProject.title).toBe('Untitled Circuit');
 
-      // Quota failure during Save & Continue
+      // IndexedDB failure during Save & Continue surfaces modalError without fetching sample
       const sampleRequests: string[] = [];
-      const hQuota = await makeHarness({
-        defaultBackend: 'localstorage',
-        localStorageQuotaBytes: 300,
+      const hFail = await makeHarness({
         fetchFn: createSampleFetchFn({
           onRequest: (url) => sampleRequests.push(url),
         }),
       });
-      hQuota.workspace.placeComponent('gate_and', pt(2, 2));
-      hQuota.workspace.renameProject('Too Large For 300B Quota');
-      await hQuota.workspace.openProjectManagerModal();
-      hQuota.workspace.setProjectManagerTab('samples');
-      await vi.waitFor(() => expect(hQuota.workspace.samplesManifestStatus).toBe('ready'));
-      const target = hQuota.workspace.samplesList[0];
+      hFail.workspace.placeComponent('gate_and', pt(2, 2));
+      hFail.workspace.renameProject('Dirty Circuit With Failed Save');
+      await hFail.workspace.openProjectManagerModal();
+      hFail.workspace.setProjectManagerTab('samples');
+      await vi.waitFor(() => expect(hFail.workspace.samplesManifestStatus).toBe('ready'));
+      const target = hFail.workspace.samplesList[0];
       expect(target).toBeDefined();
       if (!target) return;
 
-      await hQuota.workspace.requestLoadSample(target);
-      await hQuota.workspace.resolvePendingUnsavedAction('save');
-      expect(hQuota.workspace.activeModal).toBe('quota-exceeded');
-      expect(hQuota.workspace.quotaError).toBeInstanceOf(QuotaExceededStorageError);
-      expect(hQuota.workspace.activeProject.title).toBe('Too Large For 300B Quota');
+      await hFail.workspace.requestLoadSample(target);
+      hFail.idbFactory.setAbortNextTransaction(new DOMException('Write aborted', 'AbortError'));
+      await hFail.workspace.resolvePendingUnsavedAction('save');
+      expect(hFail.workspace.activeModal).toBe('project-manager');
+      expect(hFail.workspace.modalError).toBeTruthy();
+      expect(hFail.workspace.activeProject.title).toBe('Dirty Circuit With Failed Save');
       expect(sampleRequests).toEqual(['/samples/manifest.json']);
     });
 
@@ -551,11 +550,11 @@ describe('Phase 7 Tier 2: Sample Project Picker & Curated Samples Boundary & Neg
 
       await hRace.workspace.retryLoadSamplesManifest();
       expect(hRace.workspace.samplesManifestStatus).toBe('ready');
-      expect(hRace.workspace.samplesList).toHaveLength(6);
+      expect(hRace.workspace.samplesList).toHaveLength(7);
 
       releaseFirst();
       await Promise.resolve();
-      expect(hRace.workspace.samplesList).toHaveLength(6);
+      expect(hRace.workspace.samplesList).toHaveLength(7);
       expect(hRace.workspace.samplesList.some((s) => s.id === 'stale-sample')).toBe(false);
     });
   });
@@ -565,10 +564,8 @@ describe('Phase 7 Tier 2: Sample Project Picker & Curated Samples Boundary & Neg
   // =========================================================================
   describe('F3: In-Memory Sample Isolation, Quota Immunity & Context Reset Boundaries', () => {
     it('T2-P7-F3-01: loading sample when localStorage is full at quota succeeds with zero storage writes', async () => {
-      const h = await makeHarness({
-        defaultBackend: 'localstorage',
-        localStorageQuotaBytes: 600,
-      });
+      const h = await makeHarness();
+      h.storage.setQuotaLimitBytes(600);
       const fillerSize = Math.max(0, 600 - h.storage.usedBytes() - 'filler'.length - 10);
       h.storage.setItem('filler', 'x'.repeat(fillerSize));
       const keyCountBefore = h.storage.length;
@@ -578,19 +575,21 @@ describe('Phase 7 Tier 2: Sample Project Picker & Curated Samples Boundary & Neg
       expect(h.workspace.isDirty).toBe(false);
       expect(h.workspace.lastSavedAt).toBeNull();
       expect(h.storage.length).toBe(keyCountBefore);
+      expect(await h.storageService.listProjects()).toEqual([]);
     });
 
-    it('T2-P7-F3-02: setPreferredBackend updates activeBackend while viewing unsaved loaded sample', async () => {
-      const h = await makeHarness({ defaultBackend: 'indexeddb' });
+    it('T2-P7-F3-02: explicit saveActiveProject persists unsaved loaded sample to IndexedDB cleanly', async () => {
+      const h = await makeHarness();
       await loadSampleSlug(h, '7-segment-encoder');
       expect(h.workspace.lastSavedAt).toBeNull();
-      expect(h.workspace.activeBackend).toBe('indexeddb');
 
-      h.workspace.setPreferredBackend('localstorage');
-      expect(h.workspace.activeBackend).toBe('localstorage');
       expect(await h.workspace.saveActiveProject()).toBe(true);
+      expect(h.workspace.lastSavedAt).not.toBeNull();
+      expect(
+        [...h.storage.snapshot().keys()].filter((k) => k !== UI_PREFERENCES_STORAGE_KEY),
+      ).toEqual([]);
       const list = await h.storageService.listProjects();
-      expect(list[0]?.backend).toBe('localstorage');
+      expect(list[0]?.title).toBe('7-Segment Encoder');
     });
 
     it('T2-P7-F3-03: undo/redo command history is cleared across sample load', async () => {

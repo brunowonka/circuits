@@ -12,7 +12,7 @@ import {
   asWireId,
   createEmptyProject,
 } from '../core';
-import { measureUtf8Bytes } from './localStorageStore';
+import { measureUtf8Bytes } from './codec';
 import type { StorageLike } from './types';
 
 export interface MemoryStorageOptions {

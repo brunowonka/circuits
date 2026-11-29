@@ -31,11 +31,12 @@ EXPECTED_UI_IDS = {
     "REQ-REND-001",
     "REQ-REND-002",
     "REQ-REND-003",
-    # Persistence & Quota
+    "REQ-REND-006",
+    # Persistence
     "REQ-STOR-001",
     "REQ-STOR-002",
     "REQ-STOR-003",
-    "REQ-STOR-004",
+    "REQ-STOR-009",
     # Netlist & Subcircuits UX
     "REQ-NET-002",
     "REQ-NET-004",

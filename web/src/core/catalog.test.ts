@@ -7,6 +7,7 @@ import {
   PALETTE_CATEGORY_ORDER,
   PORT_MARKER_CATALOG,
   buildCustomIcDescriptor,
+  findOverlappingPinNames,
   formatByteValue,
   getAllCatalogDescriptors,
   getComponentDescriptor,
@@ -18,7 +19,7 @@ import {
   rgb332ToRgb,
   searchCatalog,
 } from './catalog';
-import { asComponentId, asGridX, asGridY, asSubcircuitId } from './ids';
+import { asComponentId, asGridX, asGridY, asSubcircuitId, asWireId } from './ids';
 import {
   type PlacedComponent,
   type SubcircuitDefinition,
@@ -782,5 +783,187 @@ describe('core component catalog (COMP-001..COMP-036)', () => {
       180: [13, 20],
       270: [12, 23],
     });
+  });
+
+  it('findOverlappingPinNames detects wires, existing/extra components, rotations, and custom ICs while excluding self and annotations', () => {
+    const customHalfAdder: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-ha'),
+      typeId: 'custom_half_adder',
+      name: 'Half Adder',
+      inputs: [
+        { name: 'a', direction: 'input', x: asGridX(0), y: asGridY(0), bitWidth: 1 },
+        { name: 'b', direction: 'input', x: asGridX(0), y: asGridY(2), bitWidth: 1 },
+      ],
+      outputs: [{ name: 'sum', direction: 'output', x: asGridX(4), y: asGridY(1), bitWidth: 1 }],
+      schematic: createEmptySchematic(),
+      updatedAt: '2026-11-28T00:00:00Z',
+    };
+    const registry = createCustomIcRegistry([customHalfAdder]);
+
+    const schematic = {
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_switch' as const,
+          x: asGridX(0),
+          y: asGridY(0),
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        }, // out at (2, 1)
+        {
+          id: asComponentId(2),
+          typeId: 'gate_not' as const,
+          x: asGridX(10),
+          y: asGridY(10),
+          rotation: 0 as const,
+          label: '',
+          params: {},
+        }, // in at (10, 11), out at (13, 11)
+      ],
+      wires: [
+        {
+          id: asWireId('h'),
+          x1: asGridX(4),
+          y1: asGridY(1),
+          x2: asGridX(9),
+          y2: asGridY(1),
+          bitWidth: 1 as const,
+        },
+        {
+          id: asWireId('v'),
+          x1: asGridX(15),
+          y1: asGridY(4),
+          x2: asGridX(15),
+          y2: asGridY(9),
+          bitWidth: 1 as const,
+        },
+        {
+          id: asWireId('z'),
+          x1: asGridX(20),
+          y1: asGridY(5),
+          x2: asGridX(20),
+          y2: asGridY(5),
+          bitWidth: 1 as const,
+        },
+        {
+          id: asWireId('diag'),
+          x1: asGridX(30),
+          y1: asGridY(30),
+          x2: asGridX(35),
+          y2: asGridY(35),
+          bitWidth: 1 as const,
+        },
+      ],
+    };
+
+    // gate_not at (5, 0): in=(5,1) overlaps 'h', out=(8,1) overlaps 'h'
+    expect(
+      findOverlappingPinNames(schematic, {
+        id: asComponentId(3),
+        typeId: 'gate_not',
+        x: asGridX(5),
+        y: asGridY(0),
+        rotation: 0,
+        label: '',
+        params: {},
+      }),
+    ).toEqual(['in', 'out']);
+
+    // Self-overlap exclusion even when comp is already in schematic
+    expect(findOverlappingPinNames(schematic, schematic.components[1] as PlacedComponent)).toEqual(
+      [],
+    );
+
+    // Vertical wire & zero-length wire & rotation 90
+    // gate_not rotated 90 at (13, 5): gridWidth=3, gridHeight=2 => in=(14,5), out=(14,8); at (14, 5): in=(15,5) on 'v', out=(15,8) on 'v'
+    expect(
+      findOverlappingPinNames(schematic, {
+        id: asComponentId(4),
+        typeId: 'gate_not',
+        x: asGridX(14),
+        y: asGridY(5),
+        rotation: 90,
+        label: '',
+        params: {},
+      }),
+    ).toEqual(['in', 'out']);
+
+    // Zero-length wire at (20,5): io_led at (20,4) has in=(20,5)
+    expect(
+      findOverlappingPinNames(schematic, {
+        id: asComponentId(5),
+        typeId: 'io_led',
+        x: asGridX(20),
+        y: asGridY(4),
+        rotation: 0,
+        label: '',
+        params: {},
+      }),
+    ).toEqual(['in']);
+
+    // Non-orthogonal guard: interior of diag AABB does NOT overlap, endpoint DOES overlap
+    expect(
+      findOverlappingPinNames(schematic, {
+        id: asComponentId(6),
+        typeId: 'io_led',
+        x: asGridX(32),
+        y: asGridY(31),
+        rotation: 0,
+        label: '',
+        params: {},
+      }),
+    ).toEqual([]);
+    expect(
+      findOverlappingPinNames(schematic, {
+        id: asComponentId(7),
+        typeId: 'io_led',
+        x: asGridX(30),
+        y: asGridY(29),
+        rotation: 0,
+        label: '',
+        params: {},
+      }),
+    ).toEqual(['in']);
+
+    // Custom IC + extraComponents overlap (and self-exclusion in extraComponents)
+    const sibling: PlacedComponent = {
+      id: asComponentId(99),
+      typeId: 'io_switch',
+      x: asGridX(2),
+      y: asGridY(1),
+      rotation: 0,
+      label: '',
+      params: {},
+    }; // out=(4,2)
+    expect(
+      findOverlappingPinNames(
+        schematic,
+        {
+          id: asComponentId(8),
+          typeId: 'custom_half_adder',
+          x: asGridX(4),
+          y: asGridY(0),
+          rotation: 0,
+          label: '',
+          params: {},
+        }, // a=(4,1) on 'h', b=(4,2) on sibling.out, sum=(8,1) on 'h'
+        registry,
+        [sibling],
+      ),
+    ).toEqual(['a', 'b', 'sum']);
+
+    // Annotations always return []
+    expect(
+      findOverlappingPinNames(schematic, {
+        id: asComponentId(9),
+        typeId: 'anno_box',
+        x: asGridX(0),
+        y: asGridY(0),
+        rotation: 0,
+        label: '',
+        params: {},
+      }),
+    ).toEqual([]);
   });
 });

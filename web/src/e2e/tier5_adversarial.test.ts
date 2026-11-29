@@ -51,7 +51,7 @@ import {
   hitTestCanvasPoint,
 } from '../renderer';
 import {
-  LocalStorageProjectStore,
+  IndexedDbProjectStore,
   createProjectStorageService,
   exportProjectBundle,
   importProjectBundle,
@@ -83,9 +83,9 @@ import pixiCanvasSourceRaw from '../ui/components/PixiCanvas.svelte?raw';
 import propertyInspectorSourceRaw from '../ui/components/PropertyInspector.svelte?raw';
 import schematicViewportSourceRaw from '../ui/components/SchematicViewport.svelte?raw';
 import topBarSourceRaw from '../ui/components/TopBar.svelte?raw';
+import memoryDetailModalSourceRaw from '../ui/modals/MemoryDetailModal.svelte?raw';
 import packageIcModalSourceRaw from '../ui/modals/PackageIcModal.svelte?raw';
 import projectManagerModalSourceRaw from '../ui/modals/ProjectManagerModal.svelte?raw';
-import quotaExceededModalSourceRaw from '../ui/modals/QuotaExceededModal.svelte?raw';
 import modalFocusSourceRaw from '../ui/modals/modalFocus.ts?raw';
 
 const activeHarnesses: E2EWorkspaceHarness[] = [];
@@ -123,7 +123,7 @@ function mkWire(id: string, x1: number, y1: number, x2: number, y2: number): Wir
 
 describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
   it('T5-01: rejects unsafe-integer halfPeriodTicks (1e20, MAX_SAFE_INTEGER+1) and restores PropertyInspector DOM value', async () => {
-    const h = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h = await makeHarness();
     const clk = h.workspace.placeComponent(
       'io_clock',
       { x: 2, y: 2 },
@@ -149,7 +149,7 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
       expect(h.workspace.hasCompileErrors).toBe(false);
     }
 
-    expect(await h.workspace.saveActiveProject('indexeddb')).toBe(true);
+    expect(await h.workspace.saveActiveProject()).toBe(true);
     expect(h.workspace.modalError).toBeNull();
 
     // MAX_SAFE_INTEGER itself is accepted cleanly
@@ -292,7 +292,7 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
     for (const modalSrc of [
       projectManagerModalSourceRaw,
       packageIcModalSourceRaw,
-      quotaExceededModalSourceRaw,
+      memoryDetailModalSourceRaw,
     ]) {
       expect(modalSrc).toContain('setupModalFocus');
       expect(modalSrc).toContain('trapModalTabKey');
@@ -302,14 +302,10 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
     expect(packageIcModalSourceRaw).toContain('workspace.confirmPackageIc()');
   });
 
-  it('T5-06: resolvePendingUnsavedAction("save") clears pendingUnsavedAction on QuotaExceededError so Escape dismisses cleanly', async () => {
-    const h = await makeHarness({
-      localStorageQuotaBytes: 4096,
-      defaultBackend: 'localstorage',
-    });
+  it('T5-06: resolvePendingUnsavedAction("save") clears pendingUnsavedAction on IndexedDB error so Escape dismisses cleanly', async () => {
+    const h = await makeHarness();
     h.workspace.placeComponent('io_switch', { x: 2, y: 2 });
     const oversized = buildOversizedProject(new ComponentIdAllocator(), 6000);
-    // Add components into active project to exceed 4KB localStorage quota
     for (const comp of oversized.schematic.components) {
       h.workspace.placeComponent(comp.typeId, { x: comp.x, y: comp.y }, { label: comp.label });
     }
@@ -319,18 +315,20 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
     await h.workspace.requestNewBlankProject();
     expect(h.workspace.pendingUnsavedAction).toEqual({ type: 'new-blank' });
 
+    h.idbFactory.setAbortNextTransaction(new DOMException('Write aborted', 'AbortError'));
     await h.workspace.resolvePendingUnsavedAction('save');
-    expect(h.workspace.activeModal).toBe('quota-exceeded');
+    expect(h.workspace.activeModal).toBe('project-manager');
+    expect(h.workspace.modalError).toBeTruthy();
     expect(h.workspace.pendingUnsavedAction).toBeNull();
 
-    // First Escape closes QuotaExceededModal directly instead of silently clearing stale pendingUnsavedAction
+    // First Escape closes Modal 03A directly instead of silently clearing stale pendingUnsavedAction
     const esc = h.dispatchKeydown({ key: 'Escape', targetTagName: 'BODY' });
     expect(esc.handled).toBe(true);
     expect(h.workspace.activeModal).toBe('none');
   });
 
   it('T5-07: SimulationClient.reset() and project switching pause a Running simulation in worker-sab and degraded-mock', async () => {
-    const h = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h = await makeHarness();
     h.workspace.placeComponent('io_clock', { x: 2, y: 2 }, { params: { halfPeriodTicks: 2 } });
     await h.workspace.waitForWorkerSync();
 
@@ -449,21 +447,23 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
     }
   });
 
-  it('T5-09: loadProject("") returns null consistently across IndexedDB, localStorage, and omitted backend; delete missing ID is safe', async () => {
+  it('T5-09: loadProject("") returns null consistently in IndexedDbProjectStore and ProjectStorageService; delete missing ID is safe', async () => {
     const storage = new MemoryStorage();
     const idb = new MemoryIDBFactory();
-    const lsStore = new LocalStorageProjectStore({ storage });
+    const idbStore = new IndexedDbProjectStore({ idbFactory: idb });
     const svc = createProjectStorageService({ localStorage: storage, idbFactory: idb });
 
-    expect(lsStore.get('')).toBeNull();
-    expect(lsStore.get('   ')).toBeNull();
-    lsStore.delete('');
-    lsStore.delete('nonexistent-id');
-    expect(storage.getItem('circuits:v1:projects-index')).toBeNull();
+    expect(await idbStore.get('')).toBeNull();
+    expect(await idbStore.get('   ')).toBeNull();
+    await idbStore.delete('');
+    await idbStore.delete('nonexistent-id');
+    expect(storage.length).toBe(0);
 
-    expect(await svc.loadProject('', 'indexeddb')).toBeNull();
-    expect(await svc.loadProject('', 'localstorage')).toBeNull();
     expect(await svc.loadProject('')).toBeNull();
+    expect(await svc.loadProject('   ')).toBeNull();
+    await svc.deleteProject('nonexistent-id');
+    expect(storage.length).toBe(0);
+    svc.close();
   });
 
   it('T5-10: pass-through Custom IC merges caller nets cleanly for fan-out and multi-driver contention detection', () => {
@@ -1179,7 +1179,7 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
   });
 
   it('T5-21: resetSessionForLoadedProject clears stale lastValid* and Worker state when loaded project fails compilation', async () => {
-    const h = await makeHarness({ defaultBackend: 'indexeddb' });
+    const h = await makeHarness();
 
     // Build and save a valid Project A (switch defaultState=1 -> LED)
     const swA = h.workspace.placeComponent(
@@ -1202,7 +1202,7 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
     expect(h.workspace.lastValidNetlist).not.toBeNull();
     expect(h.workspace.getComponentPinStates(swA.id).out).toBe(1);
     expect(h.workspace.telemetry.activeNodeCount).toBeGreaterThan(0);
-    expect(await h.workspace.saveActiveProject('indexeddb')).toBe(true);
+    expect(await h.workspace.saveActiveProject()).toBe(true);
 
     // Save Project B with MULTI_DRIVER_CONTENTION (two switches shorted together, defaultState=0)
     const badSw1: PlacedComponent = {
@@ -1235,10 +1235,10 @@ describe('Tier 5: Adversarial Hardening & Regression Suite', () => {
         wires: [mkWire('w-short', bad1Out.x, bad1Out.y, bad2Out.x, bad2Out.y)],
       },
     };
-    await h.storageService.saveProject(shortedProject, 'indexeddb');
+    await h.storageService.saveProject(shortedProject);
 
     // Open Project B -> must clear Project A's lastValid* and Worker state cleanly
-    await h.workspace.requestOpenProject('proj-shorted', 'indexeddb');
+    await h.workspace.requestOpenProject('proj-shorted');
     await h.workspace.waitForWorkerSync();
     h.tickFrame(32);
 
@@ -2070,6 +2070,13 @@ describe('Tier 5 Phase 3: Rendering, Routing, Rubber-Banding & Viewport Adversar
       expect(zone.cx).toBeLessThan(bounds.maxX);
       const hit = hitTestCanvasPoint(zone.cx, zone.cy, { components: [btn90], wires: [] }, 0.25);
       expect(hit?.kind).toBe('inner-actuator');
+      const deepHit = hitTestCanvasPoint(
+        zone.cx,
+        zone.cy,
+        { components: [btn90], wires: [] },
+        0.01,
+      );
+      expect(deepHit?.kind).toBe('inner-actuator');
     }
   });
 
@@ -2216,5 +2223,284 @@ describe('Tier 5 Phase 3: Rendering, Routing, Rubber-Banding & Viewport Adversar
     expect(propertyInspectorSourceRaw).toContain(
       'disabled={totalSelectedCount === 0 || workspace.activePeekIc !== null}',
     );
+  });
+
+  it('T5-P10-R4-01: sibling overlap during multi-component duplicate isolates overlapping pins and mid-segment wire pass-through does not break isolation', async () => {
+    const h = await makeHarness();
+    // Place two switches at (0,0) [out=(2,1)] and (2,0) [out=(4,1)]? Wait: if we duplicate two components at (+2,+2)
+    // where compA at (0,0) -> cloneA at (2,2) [out=(4,3)] and compB at (2,2) -> cloneB at (4,4)? No,
+    // compB at (2,1) [in=(2,2)?]: use io_switch at (0,0) [out=(2,1)] and io_led at (0,2) [in=(0,3)]!
+    // Wait: cloneA at (2,2) has out=(4,3); if compB is io_led at (2,0) [in=(2,1)], then compB ALREADY overlaps compA.out!
+    // To avoid pre-existing overlap, place compA = io_switch at (0,0) [out=(2,1)], and compB = gate_and at (2,0) [a=(2,1)? No] ->
+    // Place compA = io_switch at (0,0) [out=(2,1)] -> cloneA at (2,2) [out=(4,3)].
+    // Place compB = io_led at (2,0) -> wait: io_led at (2,0) has in=(2,1), so put compA at (4,0) and compB at (2,2)?
+    // Even simpler: use createDuplicateComponentsCommand directly with offset (2,0) where compA is io_switch at (0,0) [out=(2,1)]
+    // and compB is io_led at (4,0) [in=(4,1)] -> with offset (+2,0): cloneA at (2,0) [out=(4,1) overlaps compB.in!], cloneB at (6,0) [in=(6,1)].
+    // Or in workspaceLogic (fixed offset +2,+2):
+    // compA = io_switch at (0,0) -> cloneA at (2,2) [out=(4,3)].
+    // compB = io_led at (2,2)? -> cloneB at (4,4) [in=(4,5)].
+    // Wait: compB = gate_and at (2,0)? No, compA = io_switch at (0,2) [out=(2,3)], compB = gate_not at (0,0) [in=(0,1), out=(3,1)] ->
+    // cloneA at (2,4) [out=(4,5)], cloneB at (2,2) [in=(2,3), out=(5,3)]. Notice cloneB.in=(2,3) overlaps compA.out=(2,3)!
+    // To test pure sibling-to-sibling overlap (where NEITHER clone overlaps any original component):
+    // Consider a 3-unit tall component or rotated component:
+    // compA = io_switch at (0,0) [out=(2,1)] -> cloneA at (2,2) [out=(4,3)].
+    // If compB = io_led at (2,0), compB.in=(2,1) already touches compA.
+    // What if compA is gate_not at (0,0) [in=(0,1), out=(3,1)] -> cloneA at (2,2) [in=(2,3), out=(5,3)].
+    // And compB is io_led at (3,0)? No, compB at (5,0) [in=(5,1)] -> cloneB at (7,2) [in=(7,3)].
+    // With createDuplicateComponentsCommand({ offsetX: 3, offsetY: 0, isolateOverlappingPins: true }):
+    // compA = io_switch at (0,0) [out=(2,1)] -> cloneA at (3,0) [out=(5,1)]
+    // compB = io_led at (6,0) [in=(6,1)] -> wait: offset +4,0 -> cloneA at (4,0) [out=(6,1) overlaps compB.in].
+    // What about two clones colliding ONLY with each other? If offset is (+3,0), compA at (0,0) [out=(2,1)] -> cloneA at (3,0) [out=(5,1)];
+    // if compB is io_led at (2,2) -> cloneB at (5,2)... wait: offset (+2, +2) IS a translation T(x+2, y+2) — a rigid translation of two non-overlapping components can NEVER make their clones overlap each other! (Because T is a bijection: T(p) = T(q) <=> p = q!)
+    // Right! A rigid translation (+2,+2) can ONLY make a clone overlap an ORIGINAL component or wire, whereas non-uniform offsets or direct createDuplicateComponentsCommand with overlapping schematic/extraComponents can!
+    // Let's test BOTH:
+    // 1. workspaceLogic.duplicateSelected() where cloneB (+2,+2) lands on compA's pin/wire
+    // 2. Direct findOverlappingPinNames / createDuplicateComponentsCommand sibling check
+    // 3. Mid-segment wire pass-through over an isolated pin
+    const sw = h.workspace.placeComponent('io_switch', { x: 0, y: 0 }); // out=(2,1)
+    const led = h.workspace.placeComponent('io_led', { x: 4, y: 2 }); // in=(4,3)
+    expect(sw && led).toBeTruthy();
+    if (!sw || !led) return;
+    // Note: sw.out=(2,1), led.in=(4,3); duplicate both (+2,+2) -> sw2 at (2,2) [out=(4,3) == orig led.in!], led2 at (6,4) [in=(6,5)]
+    h.workspace.selectComponents([sw.id, led.id]);
+    const clones = h.workspace.duplicateSelected();
+    expect(clones).toHaveLength(2);
+    const swClone = clones.find((c) => c.typeId === 'io_switch');
+    expect(swClone?.isolatedPins).toEqual(['out']);
+    if (!swClone) return;
+    expect(h.workspace.getComponentPinNodes(swClone.id)?.out).not.toBe(
+      h.workspace.getComponentPinNodes(led.id)?.in,
+    );
+
+    // Also verify pure sibling-to-sibling overlap (two dropped-on-same-coord parts duplicated away from original)
+    const droppedOverlapLed = h.workspace.placeComponent('io_led', { x: 2, y: 0 }); // in=(2,1) overlapping sw.out=(2,1)
+    expect(droppedOverlapLed?.isolatedPins).toEqual(['in']);
+    if (!droppedOverlapLed) return;
+    h.workspace.selectComponents([sw.id, droppedOverlapLed.id]);
+    const siblingClones = h.workspace.duplicateSelected(); // (+2,+2) -> out=(4,3) [overlaps orig led.in] and in=(4,3) [overlaps orig led.in & cloneA]
+    expect(siblingClones).toHaveLength(2);
+    const sibSw = siblingClones.find((c) => c.typeId === 'io_switch');
+    const sibLed = siblingClones.find((c) => c.typeId === 'io_led');
+    expect(sibSw && sibLed).toBeTruthy();
+    if (sibSw && sibLed) {
+      expect(h.workspace.getComponentPinNodes(sibSw.id)?.out).not.toBe(
+        h.workspace.getComponentPinNodes(sibLed.id)?.in,
+      );
+    }
+
+    // Pure sibling-only collision away from original schematic via createDuplicateComponentsCommand
+    const alloc = new ComponentIdAllocator();
+    alloc.advancePast(asComponentId(102));
+    const sibOnlyDoc: SchematicDocument = {
+      components: [
+        {
+          id: asComponentId(101),
+          typeId: 'io_switch',
+          x: asGridX(20),
+          y: asGridY(20),
+          rotation: 0,
+          label: '',
+          params: {},
+        },
+        {
+          id: asComponentId(102),
+          typeId: 'io_led',
+          x: asGridX(22),
+          y: asGridY(20),
+          rotation: 0,
+          label: '',
+          params: {},
+          isolatedPins: ['in'],
+        },
+      ],
+      wires: [],
+    };
+    const sibCmd = createDuplicateComponentsCommand(
+      sibOnlyDoc,
+      [asComponentId(101), asComponentId(102)],
+      alloc,
+      () => asWireId('sib-w'),
+      { offsetX: 10, offsetY: 10, wireIds: [], isolateOverlappingPins: true },
+    );
+    expect(sibCmd.duplicatedComponents[0]?.isolatedPins).toBeUndefined();
+    expect(sibCmd.duplicatedComponents[1]?.isolatedPins).toEqual(['in']);
+    const sibCompiled = compileSchematic(
+      { components: [...sibOnlyDoc.components, ...sibCmd.duplicatedComponents], wires: [] },
+      { netlistGeneration: 1 },
+    );
+    expect(sibCompiled.ok).toBe(true);
+    if (sibCompiled.ok && sibCmd.duplicatedComponents[0] && sibCmd.duplicatedComponents[1]) {
+      expect(sibCompiled.componentNodes.get(sibCmd.duplicatedComponents[0].id)?.out).not.toBe(
+        sibCompiled.componentNodes.get(sibCmd.duplicatedComponents[1].id)?.in,
+      );
+    }
+
+    // Mid-segment pass-through wire: drop a gate_not onto wire (2,1)->(10,1) so its pins are isolated,
+    // then draw an orthogonal wire passing vertically THROUGH its isolated 'in' pin at (5,1) without terminating there.
+    const ledMain = h.workspace.placeComponent('io_led', { x: 10, y: 0 }); // in=(10,1)
+    expect(ledMain).not.toBeNull();
+    if (!ledMain) return;
+    h.workspace.commitWireRoute([
+      { x: asGridX(2), y: asGridY(1) },
+      { x: asGridX(10), y: asGridY(1) },
+    ]);
+    const droppedNot = h.workspace.placeComponent('gate_not', { x: 5, y: 0 }); // in=(5,1), out=(8,1)
+    expect(droppedNot?.isolatedPins).toEqual(['in', 'out']);
+    if (!droppedNot) return;
+
+    h.workspace.commitWireRoute([
+      { x: asGridX(5), y: asGridY(-2) },
+      { x: asGridX(5), y: asGridY(4) },
+    ]);
+    expect(
+      h.workspace.activeProject.schematic.components.find((c) => c.id === droppedNot.id)
+        ?.isolatedPins,
+    ).toEqual(['in', 'out']);
+    expect(h.workspace.getComponentPinNodes(droppedNot.id)?.in).not.toBe(
+      h.workspace.getComponentPinNodes(sw.id)?.out,
+    );
+  });
+
+  it('T5-P10-R4-02: explicit commitWireRoute onto an already-split wire endpoint (plan.changed === false) clears isolation with Undo/Redo, and (0,0) drag preserves isolation', async () => {
+    const h = await makeHarness();
+    const sw = h.workspace.placeComponent('io_switch', { x: 0, y: 0 }); // out=(2,1)
+    const led = h.workspace.placeComponent('io_led', { x: 10, y: 0 }); // in=(10,1)
+    expect(sw && led).toBeTruthy();
+    if (!sw || !led) return;
+
+    // Build an already-split wire at (4,1): (2,1)->(4,1) and (4,1)->(10,1) via a T-junction at (4,1)
+    const tapLed = h.workspace.placeComponent('io_led', { x: 4, y: 4 }); // in=(4,5)
+    expect(tapLed).not.toBeNull();
+    if (!tapLed) return;
+    h.workspace.commitWireRoute([
+      { x: asGridX(2), y: asGridY(1) },
+      { x: asGridX(10), y: asGridY(1) },
+    ]);
+    h.workspace.commitWireRoute([
+      { x: asGridX(4), y: asGridY(1) },
+      { x: asGridX(4), y: asGridY(5) },
+    ]);
+    const mainNode = h.workspace.getComponentPinNodes(sw.id)?.out;
+    expect(mainNode).toBeDefined();
+
+    // Drop an isolated LED at (4,0) -> in=(4,1), which sits directly on the already-split endpoint (4,1)
+    const droppedLed = h.workspace.placeComponent('io_led', { x: 4, y: 0 });
+    expect(droppedLed?.isolatedPins).toEqual(['in']);
+    if (!droppedLed) return;
+    expect(h.workspace.getComponentPinNodes(droppedLed.id)?.in).not.toBe(mainNode);
+
+    // No-op (0,0) drag preserves isolatedPins without dirtying/modifying
+    h.workspace.moveComponentsWithRubberBand([droppedLed.id], 0, 0);
+    h.workspace.moveComponents([droppedLed.id], 0, 0);
+    expect(
+      h.workspace.activeProject.schematic.components.find((c) => c.id === droppedLed.id)
+        ?.isolatedPins,
+    ).toEqual(['in']);
+
+    // Explicitly route along the existing segment (2,1)->(4,1) ending at (4,1) -> plan.changed is false,
+    // yet isolation MUST clear so droppedLed connects to mainNode, and Undo MUST restore isolation!
+    h.workspace.commitWireRoute([
+      { x: asGridX(2), y: asGridY(1) },
+      { x: asGridX(4), y: asGridY(1) },
+    ]);
+    const attached = h.workspace.activeProject.schematic.components.find(
+      (c) => c.id === droppedLed.id,
+    );
+    expect(Object.hasOwn(attached ?? {}, 'isolatedPins')).toBe(false);
+    expect(h.workspace.getComponentPinNodes(droppedLed.id)?.in).toBe(mainNode);
+
+    expect(h.workspace.undo()).toBe(true);
+    expect(
+      h.workspace.activeProject.schematic.components.find((c) => c.id === droppedLed.id)
+        ?.isolatedPins,
+    ).toEqual(['in']);
+    expect(h.workspace.getComponentPinNodes(droppedLed.id)?.in).not.toBe(mainNode);
+
+    expect(h.workspace.redo()).toBe(true);
+    expect(
+      Object.hasOwn(
+        h.workspace.activeProject.schematic.components.find((c) => c.id === droppedLed.id) ?? {},
+        'isolatedPins',
+      ),
+    ).toBe(false);
+    expect(h.workspace.getComponentPinNodes(droppedLed.id)?.in).toBe(mainNode);
+  });
+
+  it('T5-P10-R3-01: blocks pinning mutations in activePeekIc, rejects non-pinnable & non-boolean pinned in workspace/codec, and duplicates pinned IO cleanly', async () => {
+    const h = await makeHarness();
+
+    // Build and package a custom IC containing a pinned LED, then enter read-only Peek mode
+    const inPort = h.workspace.placeComponent('port_input', { x: 0, y: 0 }, { label: 'A' });
+    const outPort = h.workspace.placeComponent('port_output', { x: 6, y: 0 }, { label: 'Y' });
+    const led = h.workspace.placeComponent('io_led', { x: 4, y: 2 }, { params: { pinned: true } });
+    expect(inPort && outPort && led).toBeTruthy();
+    if (!inPort || !outPort || !led) return;
+    h.workspace.commitWireRoute([
+      { x: asGridX(2), y: asGridY(1) },
+      { x: asGridX(6), y: asGridY(1) },
+    ]);
+    h.workspace.openPackageIcModal();
+    h.workspace.setPackageIcName('PinPeek');
+    expect(h.workspace.confirmPackageIc()).toBe(true);
+    await h.workspace.waitForWorkerSync();
+
+    // Duplicate preserves pinned: true on eligible IO
+    h.workspace.selectComponents([led.id]);
+    const dups = h.workspace.duplicateSelected();
+    expect(dups).toHaveLength(1);
+    expect(dups[0]?.params.pinned).toBe(true);
+
+    // Non-pinnable types reject pinned: true in workspaceLogic & codec
+    const clk = h.workspace.placeComponent('io_clock', { x: 0, y: 6 });
+    expect(clk).not.toBeNull();
+    if (!clk) return;
+    h.workspace.updateComponentProps(clk.id, { params: { pinned: true } });
+    expect(
+      Object.hasOwn(
+        h.workspace.activeProject.schematic.components.find((c) => c.id === clk.id)?.params ?? {},
+        'pinned',
+      ),
+    ).toBe(false);
+
+    // Entering Peek mode blocks updateComponentProps on inner pinned LED
+    const icTypeId = 'custom_pinpeek' as CustomComponentTypeId;
+    h.workspace.enterIcPeek(icTypeId);
+    expect(h.workspace.activePeekIc).not.toBeNull();
+    const innerLed = h.workspace.activeProject.schematic.components.find(
+      (c) => c.typeId === 'io_led',
+    );
+    expect(innerLed?.params.pinned).toBe(true);
+    if (innerLed) {
+      h.workspace.updateComponentProps(innerLed.id, { params: { pinned: false } });
+      expect(
+        h.workspace.activeProject.schematic.components.find((c) => c.id === innerLed.id)?.params
+          .pinned,
+      ).toBe(true);
+    }
+    h.workspace.exitIcPeek();
+
+    // Bundle import rejects pinned: true on io_clock and non-boolean pinned
+    const baseBundle = JSON.parse(
+      exportProjectBundle(h.workspace.activeProject, (typeId) =>
+        h.workspace.customIcRegistry.get(typeId as CustomComponentTypeId),
+      ),
+    ) as {
+      project: { schematic: { components: Array<Record<string, unknown>> } };
+    };
+    const badClockBundle = structuredClone(baseBundle);
+    const clkEntry = badClockBundle.project.schematic.components.find(
+      (c) => c.typeId === 'io_clock',
+    );
+    if (clkEntry) {
+      clkEntry.params = { halfPeriodTicks: 10, pinned: true };
+    }
+    expect(() => importProjectBundle(JSON.stringify(badClockBundle))).toThrow();
+
+    const badTypeBundle = structuredClone(baseBundle);
+    const ledEntry = badTypeBundle.project.schematic.components.find((c) => c.typeId === 'io_led');
+    if (ledEntry) {
+      ledEntry.params = { color: 'red', pinned: 'yes' };
+    }
+    expect(() => importProjectBundle(JSON.stringify(badTypeBundle))).toThrow();
   });
 });

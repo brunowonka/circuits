@@ -5,15 +5,9 @@ export const PROJECT_BUNDLE_FORMAT = 'circuits-project-bundle' as const;
 export const SAMPLE_MANIFEST_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_SAMPLE_MANIFEST_PATH = '/samples/manifest.json' as const;
 
-export const MIN_ZOOM_PERCENT = 25 as const;
+export const MIN_ZOOM_PERCENT = 1 as const;
 export const MAX_ZOOM_PERCENT = 400 as const;
 export const DEFAULT_ZOOM_PERCENT = 100 as const;
-
-export const LOCAL_STORAGE_ESTIMATED_LIMIT_BYTES = 5 * 1024 * 1024;
-
-export type StorageBackend = 'indexeddb' | 'localstorage';
-
-export const DEFAULT_STORAGE_BACKEND: StorageBackend = 'indexeddb';
 
 /** Structural Web `Storage` interface (`localStorage` / `MemoryStorage`) without `[key]: any`. */
 export interface StorageLike {
@@ -25,9 +19,7 @@ export interface StorageLike {
   clear(): void;
 }
 
-export interface ProjectRecord extends ProjectDocument {
-  readonly backend?: StorageBackend;
-}
+export type ProjectRecord = ProjectDocument;
 
 export type ProjectInput = ProjectDocument | ProjectRecord;
 
@@ -39,23 +31,22 @@ export interface ProjectSummary {
   readonly componentCount: number;
   readonly wireCount: number;
   readonly customIcCount: number;
-  readonly backend: StorageBackend;
 }
 
 export interface UIPreferences {
   readonly gridVisible: boolean;
   readonly snapToGrid: boolean;
-  readonly defaultBackend: StorageBackend;
   readonly paletteCollapsed: boolean;
   readonly zoomPercent: number;
+  readonly pinnedEnabled: boolean;
 }
 
 export const DEFAULT_UI_PREFERENCES: UIPreferences = {
   gridVisible: true,
   snapToGrid: true,
-  defaultBackend: DEFAULT_STORAGE_BACKEND,
   paletteCollapsed: false,
   zoomPercent: DEFAULT_ZOOM_PERCENT,
+  pinnedEnabled: true,
 };
 
 export interface ProjectBundleV1 {
@@ -85,32 +76,22 @@ export interface SampleManifest {
 export type SampleProjectManifestEntry = SampleCatalogEntry;
 export type SampleManifestV1 = SampleManifest;
 
-export type SaveResult =
-  | {
-      readonly ok: true;
-      readonly project: ProjectRecord;
-      readonly summary: ProjectSummary;
-      readonly backend: StorageBackend;
-      readonly payloadBytes: number;
-      readonly estimatedUsedBytes: number;
-    }
-  | {
-      readonly ok: false;
-      readonly error: QuotaExceededStorageError;
-    };
+export type SaveResult = {
+  readonly ok: true;
+  readonly project: ProjectRecord;
+  readonly summary: ProjectSummary;
+  readonly payloadBytes: number;
+};
 
 export type StorageErrorCode =
-  | 'STORAGE_UNAVAILABLE'
   | 'INDEXEDDB_UNAVAILABLE'
   | 'PROJECT_NOT_FOUND'
   | 'INVALID_PROJECT_DATA'
   | 'INVALID_PROJECT_TITLE'
-  | 'CORRUPT_STORAGE_DATA'
   | 'INVALID_BUNDLE_JSON'
   | 'INVALID_BUNDLE_SCHEMA'
   | 'MISSING_CUSTOM_IC_DEFINITION'
   | 'SUBCIRCUIT_CYCLE'
-  | 'QUOTA_EXCEEDED'
   | 'INDEXEDDB_ERROR'
   | 'SAMPLE_FETCH_FAILED'
   | 'INVALID_SAMPLE_MANIFEST';
@@ -133,37 +114,5 @@ export class StorageError extends Error {
     if (options?.cycle !== undefined) {
       this.cycle = options.cycle;
     }
-  }
-}
-
-export class QuotaExceededStorageError extends StorageError {
-  readonly backend: StorageBackend = 'localstorage';
-  readonly projectId: string;
-  readonly payloadBytes: number;
-  readonly estimatedUsedBytes: number;
-  readonly estimatedLimitBytes: number;
-  readonly rollbackConfirmed: boolean;
-
-  constructor(params: {
-    readonly projectId: string;
-    readonly payloadBytes: number;
-    readonly estimatedUsedBytes: number;
-    readonly estimatedLimitBytes: number;
-    readonly rollbackConfirmed: boolean;
-    readonly message?: string;
-    readonly cause?: unknown;
-  }) {
-    super(
-      'QUOTA_EXCEEDED',
-      params.message ??
-        `localStorage quota exceeded while saving project "${params.projectId}" (${params.payloadBytes} bytes).`,
-      params.cause !== undefined ? { cause: params.cause } : undefined,
-    );
-    this.name = 'QuotaExceededStorageError';
-    this.projectId = params.projectId;
-    this.payloadBytes = params.payloadBytes;
-    this.estimatedUsedBytes = params.estimatedUsedBytes;
-    this.estimatedLimitBytes = params.estimatedLimitBytes;
-    this.rollbackConfirmed = params.rollbackConfirmed;
   }
 }

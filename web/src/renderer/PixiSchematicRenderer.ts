@@ -25,6 +25,8 @@ import {
 import {
   type CameraState,
   EMPTY_FIT_CAMERA,
+  MAX_CAMERA_ZOOM_PERCENT,
+  MIN_CAMERA_ZOOM_PERCENT,
   type ViewportSize,
   screenToGrid as cameraScreenToGrid,
   computeFitCamera,
@@ -72,6 +74,8 @@ export interface SchematicRendererState {
   readonly snapToGrid: boolean;
   readonly zoomPercent: number;
   readonly readOnly?: boolean;
+  readonly pinnedEnabled?: boolean;
+  readonly hudTopInset?: number;
 }
 
 export type LiveSignalSnapshot = Pick<
@@ -300,7 +304,12 @@ export class PixiSchematicRenderer {
     this.liveSignalsUpdatedDuringInit = false;
 
     const currentPct = zoomToPercent(this.camera.zoom);
-    const targetPct = Math.min(400, Math.max(25, Math.round(snapshot.zoomPercent)));
+    const targetPct = Number.isFinite(snapshot.zoomPercent)
+      ? Math.min(
+          MAX_CAMERA_ZOOM_PERCENT,
+          Math.max(MIN_CAMERA_ZOOM_PERCENT, Math.round(snapshot.zoomPercent)),
+        )
+      : zoomToPercent(1);
     if (targetPct !== currentPct) {
       this.camera = zoomAtPoint(
         this.camera,
@@ -326,6 +335,8 @@ export class PixiSchematicRenderer {
         wireNodes: snapshot.wireNodes,
         junctionPoints: snapshot.junctionPoints,
         gridVisible: snapshot.gridVisible,
+        ...(snapshot.pinnedEnabled !== undefined ? { pinnedEnabled: snapshot.pinnedEnabled } : {}),
+        ...(snapshot.hudTopInset !== undefined ? { hudTopInset: snapshot.hudTopInset } : {}),
       });
       this.scene.syncInteraction(this.interaction.getSnapshot());
       this.scene.updateLiveSignals(
@@ -495,6 +506,8 @@ export class PixiSchematicRenderer {
       readOnly: state.readOnly ?? false,
       camera: this.camera,
       viewport: this.viewport,
+      ...(state.pinnedEnabled !== undefined ? { pinnedEnabled: state.pinnedEnabled } : {}),
+      ...(state.hudTopInset !== undefined ? { hudTopInset: state.hudTopInset } : {}),
     };
   }
 
@@ -637,10 +650,10 @@ export class PixiSchematicRenderer {
       };
     };
 
-    let openedMemoryInPointerUp = false;
+    let handledDoubleClickInPointerUp = false;
 
     const onPointerDown = (ev: PointerEvent): void => {
-      openedMemoryInPointerUp = false;
+      handledDoubleClickInPointerUp = false;
       if (typeof canvas.setPointerCapture === 'function') {
         try {
           canvas.setPointerCapture(ev.pointerId);
@@ -670,13 +683,15 @@ export class PixiSchematicRenderer {
       }
       const input = toPointerInput(ev);
       const effects = this.interaction.handlePointerUp(input, false);
-      openedMemoryInPointerUp = effects.some((eff) => eff.type === 'open-memory-detail');
+      handledDoubleClickInPointerUp = effects.some(
+        (eff) => eff.type === 'open-memory-detail' || eff.type === 'camera-changed',
+      );
       this.applyInteractionPass(effects);
     };
 
     const onDoubleClick = (ev: MouseEvent): void => {
-      if (openedMemoryInPointerUp) {
-        openedMemoryInPointerUp = false;
+      if (handledDoubleClickInPointerUp) {
+        handledDoubleClickInPointerUp = false;
         return;
       }
       const local = this.clientToLocal(ev.clientX, ev.clientY);
