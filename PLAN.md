@@ -1,15 +1,15 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`120` tracked items)
-- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8/10 follow-ups
+- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`122` tracked items)
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8/10/11 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
 ---
 
 ## Current Focus
 
-- **Active Phase**: **Phase 10 Follow-Up — Corner Pinned HUD, Global `Pinned` Toggle, `SAMPLE-06` Display-Only Pinning & `SAMPLE-07` ALU LED Layout** *(COMPLETED — Milestones M1–M6 & PM Closure M6.5 Complete; Ready for Final M7 Audit Sign-Off; `120` tracked items: `120` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`)*
+- **Active Phase**: **Phase 11 — Multiline Note & Inline Note Annotations** *(COMPLETED — Milestones M1–M5 & Tech Lead Final Audit Sign-Off Complete; `122` tracked items: `122` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`)*
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -70,7 +70,11 @@
       - **M4 / Track B2 (Renderer)**: Replaced `overlayLayer.pinnedLayer` with screen-space `pinnedHudLayer` (`stage.children[2]`), pure `computePinnedHudLayout` & `hitTestPinnedHudPoint` (`bounds.ts`, `hitTest.ts`), `16px` label reserve, shared `BufferImageSource` + `Texture` on `io_dot_matrix_16`, `updateLiveSignals()` off-screen culling exemption (`!worldVisible && !hudVisible`), and screen-first pointer routing (`interaction.ts`, `PixiSchematicRenderer.ts`).
       - **M5 / Track B3 (Curated Samples)**: Restricted `dot-matrix-switch-scanner.json` pinning solely to `io_dot_matrix_16` (`id: 366`; `256 × io_switch` unpinned) and shifted `simple-8-bit-alu.json` status LEDs to `(32, 19/23/27/31)` with `anno_box id: 3` `height: 30` and descending zero-crossing channels `x = 30, 29, 28, 27`.
       - **M6 & M6.5 (Integration, E2E & PM Closure)**: Updated `tier5_adversarial.test.ts` (`T5-P3-03`) & `phase10_r1_r5.test.ts` (`P10-R3-02..04`, `P10-R5-01`), verified `./scripts/check.sh` (`77/77` Rust, `66/66` Vitest / `1,294/1,294` tests, `123` Biome files, `0` `svelte-check`/`tsc` errors), `npm --prefix web run build` (`925` modules), `validate-wireframes.py` (`49/49` PASS), and `audit-status.sh` (`120/120 [x]`, `0 [~]`, `0 [ ]`, `7/7` samples `[x]`), and closed Phase 10 Follow-Up M1–M6 in [PLAN.md](PLAN.md).
-- **Next Actionable Step**: Execute **M7 Verification Wave** (parallel Reviewer + Challenger + Forensic Auditor + final repository gate sign-off).
+  18. **Phase 11 Complete — Milestones M1–M5, E2E Track, Tech Lead Final Audit & PM Closure (`decision-log/011-multiline-note-elements.md`, `REQ-EDIT-010`, `REQ-UI-007`, `REQ-STOR-009`, `SAMPLE-07`)**:
+      - **M1 (Specs, Wireframes & Decision Log `011`)**: Locked non-simulation `AnnotationTypeId` (`anno_note`, `anno_inline_note`), plain-text `comp.label` vs `comp.params.text` (`<= 16_384` chars), layer/priority placement, `NoteEditorModal.svelte` (Modal E), and `SAMPLE-07` consolidation in [decision-log/011-multiline-note-elements.md](decision-log/011-multiline-note-elements.md), [REQUIREMENTS.md](REQUIREMENTS.md), [COMPONENTS.md](COMPONENTS.md) §8, [docs/samples/simple-8-bit-alu.md](docs/samples/simple-8-bit-alu.md), and [14-multiline-notes.md](docs/wireframes/14-multiline-notes.md).
+      - **E2E Track & M2–M4 (Core, Storage, Renderer, UI & Sample)**: Implemented `anno_note` / `anno_inline_note` catalog/commands/compiler stripping & `codec.ts` `schemaVersion: 1` validation (`42` catalog items), migrated `web/public/samples/simple-8-bit-alu.json` (`id: 4` `18 × 10` `anno_inline_note`), built PixiJS v8 `componentLayer` Priority `3` `anno_note` + `annotationBackLayer` wrapped/clipped `anno_inline_note` with deterministic GPU cleanup (`ARCH-005`), 4-corner resize, hollow-interior marquee, and `open-note-editor` double-click (editable + Peek read-only), shipped focus-trapped plain-text `NoteEditorModal.svelte` + Inspector/Palette integration, and verified `web/src/e2e/phase11_multiline_notes.test.ts` (`78/78`).
+      - **M5 (Tech Lead Final Audit & PM Closure)**: Passed Tech Lead Final Audit (**`PASS WITH MINORS`**, `0` blockers, `0` majors, `2` minors; Minor #1 resolved in `decision-log/011` §6 & `STATUS.md` `STYLE-TEST-003`), `./scripts/check.sh` (`77/77` Rust, `1,383/1,383` Vitest across `67` files incl. `41` E2E files, `125` Biome files, `0` `svelte-check`/`tsc` errors), `npm --prefix web run build` (`927` modules), `validate-wireframes.py` (`49/49` PASS), `audit-codebase.sh` (`0` violations), and `audit-status.sh` (`122/122` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`).
+- **Next Actionable Step**: None — **Phase 11 Complete** (`122/122` `[x]`, `7/7` curated samples `[x]`, all verification gates green). Ready for user review or next roadmap phase.
 
 ---
 
@@ -88,7 +92,8 @@ We build **outside-in from a rock-solid boundary contract**:
 8. **Phase 8 — Component Library Expansion II (`COMP-022`–`COMP-036`), VRAM Pipeline & Memory Detail Modal** *(Completed — Milestones M1–M5 & Tech Lead Sign-Off Complete)*
 9. **Phase 9 — Expanded Curated Sample Circuits (`SAMPLE-05` & `SAMPLE-06`)** *(Completed — Milestones M1–M3 & Final Tech Lead / PM Sign-Off Complete)*
 10. **Phase 10 — R1–R5 Fixes: IndexedDB-Only Storage, Extended Zoom, Pinned IO, Non-Connecting Placement & Simple ALU Sample** *(Completed — Milestones M0–M6 & Tech Lead M6 Sign-Off Complete)*
-11. **Phase 10 Follow-Up — Corner Pinned HUD, Global `Pinned` Toggle, `SAMPLE-06` Display-Only Pinning & `SAMPLE-07` ALU LED Layout** *(COMPLETED — Milestones M1–M6 & PM Closure M6.5 Complete; Ready for Final M7 Audit Sign-Off)*
+11. **Phase 10 Follow-Up — Corner Pinned HUD, Global `Pinned` Toggle, `SAMPLE-06` Display-Only Pinning & `SAMPLE-07` ALU LED Layout** *(Completed — Milestones M1–M6 & PM Closure M6.5 Complete)*
+12. **Phase 11 — Multiline Note & Inline Note Annotations** *(Completed — Milestones M1–M5 & Tech Lead Final Audit Complete)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -436,3 +441,36 @@ We build **outside-in from a rock-solid boundary contract**:
 - Global `Pinned: ON / OFF` toggle (`P` shortcut) persists non-destructively in `UIPreferences.pinnedEnabled` (`default: true`) and disables cleanly during `activePeekIc`.
 - `SAMPLE-06` pins only `io_dot_matrix_16` (`id: 366`), and `SAMPLE-07` places status LEDs at `(32, 19/23/27/31)` with `anno_box id: 3` `height: 30` and zero-crossing channels `x = 30, 29, 28, 27`.
 - `./scripts/check.sh`, `npm --prefix web run build`, `audit-status.sh` (`120/120 [x]`, `0 [~]`, `0 [ ]`), and `validate-wireframes.py` (`49/49` PASS) pass with zero errors or warnings (M7 final audit sign-off pending).
+
+---
+
+### Phase 11: Multiline Note & Inline Note Annotations *(Completed — Milestones M1–M5 & Tech Lead Final Audit Complete)*
+**Objective**: Introduce two non-simulation plain-text multiline organizational annotations (`anno_note` compact `2 × 2u` card and `anno_inline_note` `10 × 6u` default / `2..100u` resizable inline text region) under **REQ-EDIT-010**, add focus-trapped plain-text **Modal E (`NoteEditorModal.svelte`, `REQ-UI-007`)** accessible via canvas double-click (in both editable mode and Custom IC Peek read-only mode) or Property Inspector controls, and consolidate `SAMPLE-07` (`simple-8-bit-alu.json`) Opcode Reference (`id: 4`) into a single `18 × 10` `anno_inline_note` per [decision-log/011-multiline-note-elements.md](decision-log/011-multiline-note-elements.md).
+
+#### Milestones
+1. **Milestone M1 — Design, Architecture Alignment & PM Specs** *(Completed)*:
+   - **Designer**: Authored [14-multiline-notes.md](docs/wireframes/14-multiline-notes.md) + `docs/wireframes/assets/14-multiline-notes.svg` and updated [08-visual-annotations.md](docs/wireframes/08-visual-annotations.md) & [docs/wireframes/README.md](docs/wireframes/README.md).
+   - **Tech Lead**: Locked architecture & interface contracts across `web/src/core/`, `web/src/storage/`, `web/src/renderer/`, `web/src/ui/`, and `web/public/samples/simple-8-bit-alu.json` with zero `crates/` or `web/src/worker/` changes (`ARCH-003`).
+   - **PM**: Authored [decision-log/011-multiline-note-elements.md](decision-log/011-multiline-note-elements.md), updated [decision-log/README.md](decision-log/README.md), [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-EDIT-010`, `REQ-UI-007`, `REQ-STOR-009`, `REQ-UI-003`), [COMPONENTS.md](COMPONENTS.md) §8, [PLAN.md](PLAN.md), [STATUS.md](STATUS.md) (`122` tracked items), and [docs/samples/simple-8-bit-alu.md](docs/samples/simple-8-bit-alu.md), and reconciled [14-multiline-notes.md](docs/wireframes/14-multiline-notes.md) & [docs/wireframes/README.md](docs/wireframes/README.md) (`annotationBackLayer` for `anno_inline_note` body text, Priority `3` for `anno_note`).
+2. **E2E Testing Track — Requirement-Driven Opaque-Box Suite** *(Completed)*:
+   - Added `web/src/e2e/phase11_multiline_notes.test.ts` (`78/78` passing opaque-box tests across Tiers 1–4 & adversarial paths) exercising `anno_note`, `anno_inline_note`, `NoteEditorModal`, Inspector controls, Peek read-only mode, `codec.ts` round-trip, and `SAMPLE-07` (`simple-8-bit-alu.json`), registered in `tier1_features.test.ts` & `tier4_scenarios.test.ts` (`41` total E2E files: `37` `.test.ts` + `4` helpers, `<= 41` cap in `tier1_features.test.ts:1852`).
+3. **Milestone M2 — Core Domain, Storage Codec & ALU Sample** *(Completed)*:
+   - Extended `AnnotationTypeId`, `ComponentParams.text`, `ANNOTATION_CATALOG` (`40 -> 42`), helpers (`isNoteAnnotationTypeId`, `isResizableAnnotationTypeId`, `normalizeNoteText`, `MAX_NOTE_TEXT_LENGTH = 16_384`), `RotateComponentsCommand` `0°` lock, `mergeComponentParams` surrogate-safe clamping, `compileSchematic` stripping (`web/src/core/`), `schemaVersion: 1` validation (`web/src/storage/codec.ts`), and migrated `web/public/samples/simple-8-bit-alu.json` (`id: 4` `18 × 10` `anno_inline_note`, removing `id: 15..22`), plus unit tests & `catalog.test.ts` updates.
+4. **Milestone M3 — PixiJS v8 Renderer & Canvas Interaction** *(Completed)*:
+   - Implemented `anno_note` (`componentLayer` card + empty/populated indicator + `labelLayer` caption + Priority `3` hit-testing) and `anno_inline_note` (`annotationBackLayer` frame + optional header/hairline + wrapped/clipped `ownedNoteBodyText` with deterministic `ownedAnnoClipMaskGfx`/`ownedNoteTextStyle` `.destroy()` per `ARCH-005`, Priority `6` header/border/`getInlineNoteBodyHitRect` hit-testing, hollow-interior `marqueeSelect`, 4-corner resize), plus `open-note-editor` double-click deduplication (editable + `readOnly` Peek pan-threshold tracking) across `web/src/renderer/` + unit tests.
+5. **Milestone M4 — Svelte 5 UI, Modal E, Inspector & Palette** *(Completed)*:
+   - Extended `ModalKind` (`'note-editor'`), `activeNoteComponentId`, `openNoteEditor`, `updateComponentProps` `text` validation/no-op diff (`workspaceLogic.ts`, `workspace.svelte.ts`), created `NoteEditorModal.svelte` (focus-trapped plain `<textarea>`, `Enter`/`Ctrl+Enter`/`Esc`, Peek read-only mode), wired `App.svelte` & `PixiCanvas.svelte`, updated `PropertyInspector.svelte` & `PartsPalette.svelte`, and synced catalog/sample assertions (`workspaceLogic.test.ts`, `tier1_features.test.ts`, `tier2_boundaries.test.ts`, `phase9_samples.test.ts`).
+6. **Milestone M5 — E2E Verification, Tier 5 Hardening, Tech Lead Audit & PM Closure** *(Completed)*:
+   - Passed `1,383/1,383` Vitest across `67` files (incl. `78/78` in `phase11_multiline_notes.test.ts`), `77/77` Rust tests, `125` Biome files, `0` `svelte-check`/`tsc` errors, `npm --prefix web run build` (`927` modules), `validate-wireframes.py` (`49/49` PASS), and `audit-codebase.sh` (`0` violations).
+   - Obtained Tech Lead Final Audit sign-off (**`PASS WITH MINORS`**, `0` blockers, `0` majors, `2` minors; Minor #1 resolved in [decision-log/011](decision-log/011-multiline-note-elements.md) §6 & `STYLE-TEST-003`), closed `REQ-EDIT-010`, `REQ-UI-007`, `REQ-STOR-009`, and `SAMPLE-07` to `[x]` in [STATUS.md](STATUS.md) (`122/122` `[x]`, `audit-status.sh` 100% parity), and marked Phase 11 `COMPLETED` in [PLAN.md](PLAN.md).
+
+#### Targeted Requirements
+- `REQ-EDIT-010`, `REQ-UI-007`, `REQ-STOR-009`, `SAMPLE-07` *(Verified `[x]`)*
+- `REQ-EDIT-003`, `REQ-EDIT-008`, `REQ-UI-001`, `REQ-UI-003`, `REQ-STOR-003`, `REQ-COMP-004`, `REQ-REND-001`, `ARCH-003`, `ARCH-005`, `STYLE-TEST-003` *(Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- `anno_note` and `anno_inline_note` appear in `'Annotations'` (`42` total static catalog entries), remain locked at `0°`, strip cleanly in `compileSchematic()` (`ARCH-003`), and round-trip under `schemaVersion: 1` (`codec.ts`).
+- `anno_inline_note` renders wrapped/clipped plain text behind wires/gates in `annotationBackLayer` with 4-corner resize (`2..100u`) and hollow-interior marquee; `anno_note` renders `2 × 2u` card in `componentLayer` at Priority `3`.
+- Double-clicking either note (editable or Peek read-only) or clicking `Edit Note Text...` / `View Note Text...` in the Inspector opens focus-trapped plain-text `NoteEditorModal.svelte` (`Modal E`) with Undo/Redo support.
+- `simple-8-bit-alu.json` consolidates `id: 4` + `id: 15..22` into one `18 × 10` `anno_inline_note` (`id: 4`) with identical compiled netlist and simulation results.
+- `./scripts/check.sh`, `npm --prefix web run build`, `audit-codebase.sh`, `audit-status.sh` (`122/122 [x]`), and `validate-wireframes.py` pass with zero errors or warnings.

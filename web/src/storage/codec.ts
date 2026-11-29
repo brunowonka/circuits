@@ -9,6 +9,7 @@ import {
   type DisplayRadix,
   type LedColor,
   type LogicLevel,
+  MAX_NOTE_TEXT_LENGTH,
   type MemoryChunkDto,
   type PlacedComponent,
   type PortDescriptor,
@@ -32,6 +33,7 @@ import {
   isLogicLevel,
   isPinnableIoType,
   isPortMarkerTypeId,
+  normalizeNoteText,
   validateMemoryChunks,
 } from '../core';
 import {
@@ -109,6 +111,7 @@ function parseComponentParams(
     height?: number;
     lineStyle?: AnnotationLineStyle;
     fontSize?: AnnotationFontSize;
+    text?: string;
     pinned?: boolean;
   } = {};
 
@@ -233,6 +236,19 @@ function parseComponentParams(
       failInvalidData(`${context}: params.fontSize must be sm | md | lg.`);
     }
     clean.fontSize = raw.fontSize as AnnotationFontSize;
+  }
+
+  if ('text' in raw && raw.text !== undefined) {
+    if (typeof raw.text !== 'string') {
+      failInvalidData(`${context}: params.text must be a string.`);
+    }
+    const normalizedText = normalizeNoteText(raw.text);
+    if (normalizedText.length > MAX_NOTE_TEXT_LENGTH) {
+      failInvalidData(
+        `${context}: params.text exceeds maximum length of ${MAX_NOTE_TEXT_LENGTH} characters.`,
+      );
+    }
+    clean.text = normalizedText;
   }
 
   if ('pinned' in raw && raw.pinned !== undefined) {

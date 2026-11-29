@@ -706,7 +706,7 @@ All multiplexers use a **tapered trapezoid silhouette** (full West channel span 
 
 ## 8. Non-Simulation Schematic Annotations
 
-The items in this section are **schematic/editor annotations** rather than `COMP-NNN` simulation primitives: they are tracked under **REQ-NET-007** (`port_input`, `port_output`) and **REQ-EDIT-009** (`anno_box`, `anno_label`), and are stripped prior to `FlattenedNetlist` upload (**ARCH-003**) so they never enter `sim-core` or `sim-wasm`.
+The items in this section are **schematic/editor annotations** rather than `COMP-NNN` simulation primitives: they are tracked under **REQ-NET-007** (`port_input`, `port_output`), **REQ-EDIT-009** (`anno_box`, `anno_label`), and **REQ-EDIT-010** (`anno_note`, `anno_inline_note`), and are stripped prior to `FlattenedNetlist` upload (**ARCH-003**) so they never enter `sim-core` or `sim-wasm`.
 
 | Requirement ID | Code Identifier (`typeId`) | Name | Category | Default `W × H` | Pins (`In / Out`) | Rotation |
 | :--- | :--- | :--- | :--- | :---: | :---: | :---: |
@@ -714,6 +714,8 @@ The items in this section are **schematic/editor annotations** rather than `COMP
 | **REQ-NET-007** | `port_output` | Output Port | Subcircuit Ports | `2 × 2` | `1` (`in`) `/ 0` | `0°`–`270°` |
 | **REQ-EDIT-009** | `anno_box` | Box | Annotations | `8 × 6` (`2..100`) | `0 / 0` | Upright `0°` only |
 | **REQ-EDIT-009** | `anno_label` | Label | Annotations | `4 × 1` (dynamic text width) | `0 / 0` | Upright `0°` only |
+| **REQ-EDIT-010** | `anno_note` | Note | Annotations | `2 × 2` (fixed) | `0 / 0` | Upright `0°` only |
+| **REQ-EDIT-010** | `anno_inline_note` | Inline Note | Annotations | `10 × 6` (`2..100`) | `0 / 0` | Upright `0°` only |
 
 ### Subcircuit Port Markers (`port_input`, `port_output` — `REQ-NET-007`)
 - **Code Identifiers (`typeId`)**: `port_input` (East `out` pin at `(2, 1)`), `port_output` (West `in` pin at `(0, 1)`), `2 × 2` footprint, supporting `0°`/`90°`/`180°`/`270°` rotation (**REQ-EDIT-003**) and required `label` pin naming (**REQ-COMP-004**).
@@ -744,3 +746,35 @@ The items in this section are **schematic/editor annotations** rather than `COMP
 - **Configurable Properties**:
   - `fontSize?: 'sm' | 'md' | 'lg'` (default `'md'`, mapped to `sm = 12px`, `md = 14px`, `lg = 18px`).
   - Common `label: string` (**REQ-COMP-004**, displayed as **Text** in the Property Inspector).
+
+### Compact Note (`anno_note` — `REQ-EDIT-010`)
+- **Code Identifier (`typeId`)**: `anno_note` (Palette Category: `'Annotations'`, default `label: 'Note'`).
+- **Visual Style & Layering**:
+  - Compact `2 × 2` grid-unit (`48 × 48px`) folded-corner card inset `6px` from grid edges (`10 × 10px` dog-ear flap + `"NOTE"` micro-badge) rendered in `componentLayer`, locked upright at `0°` rotation (`RotateComponentsCommand` skips `anno_note`).
+  - Displays `3` crisp horizontal line bars when `(params.text ?? '').trim().length > 0` (populated) or `2` dimmed dashed placeholder lines when empty.
+  - Optional `label: string` (**REQ-COMP-004**) renders upright `0°` centered below the card in `labelLayer` (hidden when empty, LOD-gated below `zoom = 0.35` unless selected).
+- **Inputs & Outputs**: None (`0` inputs, `0` outputs; stripped in `compileSchematic` per **ARCH-003** with zero simulation effect).
+- **Hit-Testing & Modal Access**:
+  - Solid `2 × 2` bounds tested in `hitTestCanvasPoint` at **Priority `3`** (above wires, `anno_label`, `anno_box`, and `anno_inline_note`, below pins and inner-actuators) so wires behind the card do not intercept clicks.
+  - Double-clicking in Select mode (`V`, including read-only Custom IC Peek) or clicking **`Edit Note Text...`** / **`View Note Text...`** in the Property Inspector opens **Modal E (`NoteEditorModal`, `REQ-UI-007`)**.
+- **Configurable Properties**:
+  - `text?: string` (default `''`) — normalized plain-text multiline note body (`\r\n?` $\rightarrow$ `\n`, ASCII control characters stripped except `\n`/`\t`, max `16,384` characters; zero rich text).
+  - Common `label: string` (**REQ-COMP-004**) — optional single-line caption/title.
+
+### Inline Note (`anno_inline_note` — `REQ-EDIT-010`)
+- **Code Identifier (`typeId`)**: `anno_inline_note` (Palette Category: `'Annotations'`, default `label: 'Inline Note'`).
+- **Visual Style & Layering**:
+  - Semi-transparent rectangular region (`#161b22` at `alpha = 0.25`, `1.5px` `#6e7681` border in `'dashed'` or `'solid'` style, default `10 × 6` grid units, interactively resizable via 4 corner handles across `2..100`), locked upright at `0°` rotation.
+  - When `label.trim().length > 0`, renders a single-line top-left header (`11px` mono semi-bold) + `1px` `#30363d` hairline divider at `y + 24px`; when `label.trim() === ''`, the header collapses and body text starts at `y + 8px`.
+  - Renders wrapped, clipped plain-text monospace `params.text` (`8px` horizontal padding, `breakWords: true`, explicit `\n` preserved, `sm = 12px` / `md = 14px` / `lg = 18px`, placeholder `"[Double-click to edit note...]"` when empty & selected) together with the frame and header inside **`annotationBackLayer`** strictly behind `wireLayer`, `junctionLayer`, `componentLayer`, and `labelLayer` so wires and logic gates remain unobstructed in front.
+- **Inputs & Outputs**: None (`0` inputs, `0` outputs; stripped in `compileSchematic` per **ARCH-003** with zero simulation effect).
+- **Hit-Testing, Marquee & Modal Access**:
+  - **Hollow unoccupied interior**: `hitTestCanvasPoint` checks `anno_inline_note` at **Priority `6`** (border perimeter `±hitTol`, top-left header rect, OR `getInlineNoteBodyHitRect` rendered text/empty-prompt rect) so wires/components inside win and unoccupied interior allows marquee drags; `marqueeSelect` uses hollow-interior border + header intersection only.
+  - Double-clicking the header, border, or body text in Select mode (`V`, including read-only Custom IC Peek) or clicking **`Edit Note Text...`** / **`View Note Text...`** in the Property Inspector opens **Modal E (`NoteEditorModal`, `REQ-UI-007`)**.
+- **Configurable Properties**:
+  - `width?: number`: integer `2..100` (default `10`) — region width in grid units.
+  - `height?: number`: integer `2..100` (default `6`) — region height in grid units.
+  - `lineStyle?: 'dashed' | 'solid'` (default `'dashed'`) — border stroke pattern.
+  - `fontSize?: 'sm' | 'md' | 'lg'` (default `'sm'`, mapped to `sm = 12px`, `md = 14px`, `lg = 18px`) — monospace body font size.
+  - `text?: string` (default `''`) — normalized plain-text multiline note body (max `16,384` characters; zero rich text).
+  - Common `label: string` (**REQ-COMP-004**) — optional single-line header label.

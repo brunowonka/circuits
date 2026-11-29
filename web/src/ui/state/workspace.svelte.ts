@@ -221,6 +221,10 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       void revision;
       return logic.activeMemoryComponentId;
     },
+    get activeNoteComponentId(): ComponentId | null {
+      void revision;
+      return logic.activeNoteComponentId;
+    },
     get sessionEpoch(): number {
       void revision;
       return logic.sessionEpoch;
@@ -554,6 +558,9 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     },
     openMemoryDetail(componentId: ComponentId): void {
       logic.openMemoryDetail(componentId);
+    },
+    openNoteEditor(componentId: ComponentId): void {
+      logic.openNoteEditor(componentId);
     },
     closeModal(): void {
       logic.closeModal();

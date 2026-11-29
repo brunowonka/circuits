@@ -132,6 +132,9 @@ onMount(() => {
       if (workspace.activePeekIc !== null) return;
       workspace.openMemoryDetail(componentId);
     },
+    onOpenNoteEditor: (componentId) => {
+      workspace.openNoteEditor(componentId);
+    },
   });
   rendererRef = renderer;
 

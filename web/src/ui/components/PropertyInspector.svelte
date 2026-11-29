@@ -181,7 +181,7 @@ const input8ValidationError = $derived(
 
 const boxDimensionError = $derived(
   selectedComp !== null &&
-    selectedComp.typeId === 'anno_box' &&
+    (selectedComp.typeId === 'anno_box' || selectedComp.typeId === 'anno_inline_note') &&
     boxDimensionErrorState?.compId === selectedComp.id
     ? boxDimensionErrorState.message
     : null,
@@ -332,7 +332,9 @@ function handleBoxDimensionCommit(
   event: Event,
 ): void {
   const input = event.currentTarget as HTMLInputElement;
-  const currentVal = field === 'width' ? (comp.params.width ?? 8) : (comp.params.height ?? 6);
+  const defaultWidth = comp.typeId === 'anno_inline_note' ? 10 : 8;
+  const currentVal =
+    field === 'width' ? (comp.params.width ?? defaultWidth) : (comp.params.height ?? 6);
   if (workspace.activePeekIc !== null) {
     input.value = String(currentVal);
     return;
@@ -449,11 +451,13 @@ function handleInputEnter(event: KeyboardEvent): void {
     {@const pinStates =
       workspace.activePeekIc !== null ? {} : workspace.getComponentPinStates(selectedComp.id)}
     {@const displayWidth =
-      selectedComp.typeId === 'anno_box'
-        ? (selectedComp.params.width ?? selectedDesc?.gridWidth ?? 8)
+      selectedComp.typeId === 'anno_box' || selectedComp.typeId === 'anno_inline_note'
+        ? (selectedComp.params.width ??
+          selectedDesc?.gridWidth ??
+          (selectedComp.typeId === 'anno_inline_note' ? 10 : 8))
         : (selectedDesc?.gridWidth ?? 2)}
     {@const displayHeight =
-      selectedComp.typeId === 'anno_box'
+      selectedComp.typeId === 'anno_box' || selectedComp.typeId === 'anno_inline_note'
         ? (selectedComp.params.height ?? selectedDesc?.gridHeight ?? 6)
         : (selectedDesc?.gridHeight ?? 2)}
     <div class="panel-header single-header">
@@ -471,7 +475,11 @@ function handleInputEnter(event: KeyboardEvent): void {
         </div>
 
         <label class="field-label" for="inspector-comp-label">
-          {selectedComp.typeId === 'anno_label' ? 'Text' : 'Label (REQ-COMP-004)'}
+          {selectedComp.typeId === 'anno_label'
+            ? 'Text'
+            : selectedComp.typeId === 'anno_inline_note'
+              ? 'Header Label'
+              : 'Label (REQ-COMP-004)'}
         </label>
         <input
           id="inspector-comp-label"
@@ -479,9 +487,13 @@ function handleInputEnter(event: KeyboardEvent): void {
           type="text"
           placeholder={selectedComp.typeId === 'anno_label'
             ? 'e.g. Data Path'
-            : isSelectedAnnotation
-              ? 'e.g. ALU Stage'
-              : 'e.g. SW_EN, CLK, U1'}
+            : selectedComp.typeId === 'anno_inline_note'
+              ? 'e.g. Opcode Reference (op[2:0])'
+              : selectedComp.typeId === 'anno_note'
+                ? 'e.g. Timing Notes'
+                : isSelectedAnnotation
+                  ? 'e.g. ALU Stage'
+                  : 'e.g. SW_EN, CLK, U1'}
           value={selectedComp.label}
           disabled={workspace.activePeekIc !== null}
           onchange={(e) => handleLabelCommit(selectedComp, e)}
@@ -1327,6 +1339,209 @@ function handleInputEnter(event: KeyboardEvent): void {
               Zero simulation effect; upright 0&deg; floating label rendered in labelLayer.
             </div>
           </div>
+        {:else if selectedComp.typeId === 'anno_note'}
+          {@const noteText = selectedComp.params.text ?? ''}
+          {@const charCount = noteText.length}
+          {@const lineCount = charCount === 0 ? 0 : noteText.split('\n').length}
+          <div class="kv-row">
+            <span class="field-label">Note Body (Plain Text)</span>
+            <span class="mono-val">
+              {lineCount} {lineCount === 1 ? 'line' : 'lines'} &bull; {charCount} chars
+            </span>
+          </div>
+          <button
+            type="button"
+            class="note-preview-btn"
+            onclick={() => workspace.openNoteEditor(selectedComp.id)}
+          >
+            {#if noteText.trim().length === 0}
+              <span class="muted-note">Empty note. Click to add plain-text note...</span>
+            {:else}
+              <pre class="note-preview-text">{noteText}</pre>
+            {/if}
+          </button>
+          <button
+            type="button"
+            class="action-btn primary full-width"
+            onclick={() => workspace.openNoteEditor(selectedComp.id)}
+          >
+            {workspace.activePeekIc !== null ? 'View Note Text...' : 'Edit Note Text...'}
+          </button>
+          <div class="info-box">
+            <div class="muted-note">
+              Zero simulation effect; upright 0&deg; compact 2&times;2u note card. Double-click on
+              canvas or click above to open Modal E.
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'anno_inline_note'}
+          {@const noteText = selectedComp.params.text ?? ''}
+          {@const charCount = noteText.length}
+          {@const lineCount = charCount === 0 ? 0 : noteText.split('\n').length}
+          {@const noteWidth = selectedComp.params.width ?? 10}
+          {@const noteHeight = selectedComp.params.height ?? 6}
+          {@const activeLineStyle = selectedComp.params.lineStyle ?? 'dashed'}
+          {@const activeFontSize = selectedComp.params.fontSize ?? 'sm'}
+          <div class="kv-row">
+            <span class="field-label">Note Body (Plain Text)</span>
+            <span class="mono-val">
+              {lineCount} {lineCount === 1 ? 'line' : 'lines'} &bull; {charCount} chars
+            </span>
+          </div>
+          <button
+            type="button"
+            class="note-preview-btn"
+            onclick={() => workspace.openNoteEditor(selectedComp.id)}
+          >
+            {#if noteText.trim().length === 0}
+              <span class="muted-note">Empty inline note. Click to add plain-text note...</span>
+            {:else}
+              <pre class="note-preview-text">{noteText}</pre>
+            {/if}
+          </button>
+          <button
+            type="button"
+            class="action-btn primary full-width"
+            onclick={() => workspace.openNoteEditor(selectedComp.id)}
+          >
+            {workspace.activePeekIc !== null ? 'View Note Text...' : 'Edit Note Text...'}
+          </button>
+
+          <label class="field-label" for="anno-inline-note-width">Width (u)</label>
+          <div class="stepper-row">
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Decrement inline note width"
+              disabled={workspace.activePeekIc !== null || noteWidth <= 2}
+              onclick={() => commitBoxDimension(selectedComp, 'width', noteWidth - 1)}
+            >
+              &minus;
+            </button>
+            {#key `${selectedComp.id}-w-${noteWidth}`}
+              <input
+                bind:this={boxWidthEl}
+                id="anno-inline-note-width"
+                class="text-input mono-input"
+                type="number"
+                min="2"
+                max="100"
+                step="1"
+                value={noteWidth}
+                disabled={workspace.activePeekIc !== null}
+                oninput={() => {
+                  if (
+                    boxDimensionErrorState?.compId === selectedComp.id &&
+                    boxDimensionErrorState.field === 'width'
+                  ) {
+                    boxDimensionErrorState = null;
+                  }
+                }}
+                onchange={(e) => handleBoxDimensionCommit(selectedComp, 'width', e)}
+                onkeydown={handleInputEnter}
+              />
+            {/key}
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Increment inline note width"
+              disabled={workspace.activePeekIc !== null || noteWidth >= 100}
+              onclick={() => commitBoxDimension(selectedComp, 'width', noteWidth + 1)}
+            >
+              +
+            </button>
+          </div>
+
+          <label class="field-label" for="anno-inline-note-height">Height (u)</label>
+          <div class="stepper-row">
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Decrement inline note height"
+              disabled={workspace.activePeekIc !== null || noteHeight <= 2}
+              onclick={() => commitBoxDimension(selectedComp, 'height', noteHeight - 1)}
+            >
+              &minus;
+            </button>
+            {#key `${selectedComp.id}-h-${noteHeight}`}
+              <input
+                bind:this={boxHeightEl}
+                id="anno-inline-note-height"
+                class="text-input mono-input"
+                type="number"
+                min="2"
+                max="100"
+                step="1"
+                value={noteHeight}
+                disabled={workspace.activePeekIc !== null}
+                oninput={() => {
+                  if (
+                    boxDimensionErrorState?.compId === selectedComp.id &&
+                    boxDimensionErrorState.field === 'height'
+                  ) {
+                    boxDimensionErrorState = null;
+                  }
+                }}
+                onchange={(e) => handleBoxDimensionCommit(selectedComp, 'height', e)}
+                onkeydown={handleInputEnter}
+              />
+            {/key}
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Increment inline note height"
+              disabled={workspace.activePeekIc !== null || noteHeight >= 100}
+              onclick={() => commitBoxDimension(selectedComp, 'height', noteHeight + 1)}
+            >
+              +
+            </button>
+          </div>
+          <p class="muted-note">Integer grid dimensions clamped to 2..100u</p>
+          {#if boxDimensionError}
+            <p class="validation-error">{boxDimensionError}</p>
+          {/if}
+
+          <span class="field-label">Line Style</span>
+          <div class="segmented">
+            {#each LINE_STYLE_OPTIONS as opt (opt.value)}
+              <button
+                type="button"
+                class="seg-btn"
+                class:active={activeLineStyle === opt.value}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() =>
+                  workspace.updateComponentProps(selectedComp.id, {
+                    params: { lineStyle: opt.value },
+                  })}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+
+          <span class="field-label">Text Size</span>
+          <div class="segmented">
+            {#each FONT_SIZE_OPTIONS as opt (opt.value)}
+              <button
+                type="button"
+                class="seg-btn"
+                class:active={activeFontSize === opt.value}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() =>
+                  workspace.updateComponentProps(selectedComp.id, {
+                    params: { fontSize: opt.value },
+                  })}
+              >
+                {opt.label}
+              </button>
+            {/each}
+          </div>
+
+          <div class="info-box">
+            <div class="muted-note">
+              Zero simulation effect; draws in back behind wires &amp; parts; drag corners to
+              resize or double-click to edit note.
+            </div>
+          </div>
         {:else}
           {@const customDef = workspace.project.customIcs.find(
             (ic) => ic.typeId === selectedComp.typeId,
@@ -1855,7 +2070,37 @@ function handleInputEnter(event: KeyboardEvent): void {
   }
 
   .action-btn.full-width {
+    flex: none;
     width: 100%;
+    min-height: 32px;
+  }
+
+  .note-preview-btn {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-default);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+    max-height: 84px;
+    overflow: hidden;
+  }
+
+  .note-preview-btn:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-panel-subtle);
+  }
+
+  .note-preview-text {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--text-secondary);
   }
 
   .alu-live-box {

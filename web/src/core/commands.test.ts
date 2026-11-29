@@ -29,6 +29,7 @@ import {
 } from './ids';
 import {
   type ComponentParams,
+  MAX_NOTE_TEXT_LENGTH,
   type ProjectDocument,
   type SubcircuitDefinition,
   type WireSegment,
@@ -1451,5 +1452,268 @@ describe('core commands & bounded CommandHistory', () => {
         'pinned',
       ),
     ).toBe(false);
+  });
+
+  it('places, normalizes, caps, duplicates, deletes, resizes, and keeps upright (0 deg) anno_note and anno_inline_note with Undo/Redo', () => {
+    const allocator = new ComponentIdAllocator();
+    const history = new CommandHistory();
+    let wireSeq = 0;
+    const nextWireId = () => asWireId(`note-w-${++wireSeq}`);
+    let project = createEmptyProject('p-notes', 'Multiline Notes', '2026-11-29T00:00:00Z');
+
+    // Place anno_note and anno_inline_note with non-zero rotation, pinned: true, isolatedPins -> stripped & 0 deg
+    const placeNote = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_note',
+      x: asGridX(2),
+      y: asGridY(3),
+      rotation: 90,
+      isolatedPins: ['fake'],
+    });
+    expect(placeNote.component).toMatchObject({
+      typeId: 'anno_note',
+      x: 2,
+      y: 3,
+      rotation: 0,
+      label: 'Note',
+      params: { text: '' },
+    });
+    expect(Object.hasOwn(placeNote.component, 'isolatedPins')).toBe(false);
+
+    const placeInlineNote = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_inline_note',
+      x: asGridX(10),
+      y: asGridY(4),
+      rotation: 270,
+    });
+    expect(placeInlineNote.component).toMatchObject({
+      typeId: 'anno_inline_note',
+      x: 10,
+      y: 4,
+      rotation: 0,
+      label: 'Inline Note',
+      params: { width: 10, height: 6, lineStyle: 'dashed', fontSize: 'sm', text: '' },
+    });
+
+    const placePinnedNote = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_note',
+      x: asGridX(0),
+      y: asGridY(0),
+      params: { text: 'hello\r\nworld', pinned: true },
+    });
+    expect(placePinnedNote.component.params).toEqual({ text: 'hello\nworld' });
+    expect(Object.hasOwn(placePinnedNote.component.params, 'pinned')).toBe(false);
+
+    const placeGate = createPlaceComponentCommand(allocator, {
+      typeId: 'gate_not',
+      x: asGridX(25),
+      y: asGridY(5),
+    });
+
+    project = history.execute(placeNote, project);
+    project = history.execute(placeInlineNote, project);
+    project = history.execute(placeGate, project);
+
+    const noteId = placeNote.component.id;
+    const inlineId = placeInlineNote.component.id;
+    const gateId = placeGate.component.id;
+
+    // Mixed rotation: gate rotates 90, notes stay 0
+    project = history.execute(new RotateComponentsCommand([gateId, noteId, inlineId], 90), project);
+    expect(project.schematic.components.find((c) => c.id === gateId)?.rotation).toBe(90);
+    expect(project.schematic.components.find((c) => c.id === noteId)?.rotation).toBe(0);
+    expect(project.schematic.components.find((c) => c.id === inlineId)?.rotation).toBe(0);
+
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === gateId)?.rotation).toBe(0);
+
+    // Update anno_note text with normalization, control-char stripping, and Undo/Redo
+    project = history.execute(
+      new UpdateComponentPropsCommand(noteId, {
+        label: 'Design Rationale',
+        rotation: 180,
+        params: { text: 'Line 1\r\n\tIndented\rLine 3\u0000\u0007\u001f\u007f!' },
+      }),
+      project,
+    );
+    expect(project.schematic.components.find((c) => c.id === noteId)).toMatchObject({
+      rotation: 0,
+      label: 'Design Rationale',
+      params: { text: 'Line 1\n\tIndented\nLine 3!' },
+    });
+
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === noteId)).toMatchObject({
+      label: 'Note',
+      params: { text: '' },
+    });
+
+    project = history.redo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === noteId)).toMatchObject({
+      label: 'Design Rationale',
+      params: { text: 'Line 1\n\tIndented\nLine 3!' },
+    });
+
+    // Update anno_inline_note atomically (resize + style + fontSize + multiline text) & Undo/Redo
+    project = history.execute(
+      new UpdateComponentPropsCommand(inlineId, {
+        x: asGridX(8),
+        y: asGridY(2),
+        label: 'Opcode Reference',
+        params: {
+          width: 18,
+          height: 10,
+          lineStyle: 'solid',
+          fontSize: 'lg',
+          text: '000 ADD\r\n001 SUB',
+        },
+      }),
+      project,
+    );
+    expect(project.schematic.components.find((c) => c.id === inlineId)).toMatchObject({
+      x: 8,
+      y: 2,
+      rotation: 0,
+      label: 'Opcode Reference',
+      params: {
+        width: 18,
+        height: 10,
+        lineStyle: 'solid',
+        fontSize: 'lg',
+        text: '000 ADD\n001 SUB',
+      },
+    });
+
+    // Updating to empty text preserves '' while setting undefined omits key
+    project = history.execute(
+      new UpdateComponentPropsCommand(noteId, { params: { text: '' } }),
+      project,
+    );
+    const clearedNote = project.schematic.components.find((c) => c.id === noteId);
+    expect(clearedNote?.params).toEqual({ text: '' });
+    expect(Object.hasOwn(clearedNote?.params ?? {}, 'text')).toBe(true);
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === noteId)?.params).toEqual({
+      text: 'Line 1\n\tIndented\nLine 3!',
+    });
+
+    // mergeComponentParams: caps at MAX_NOTE_TEXT_LENGTH, omits undefined, ignores non-string
+    const overlong = `${'x'.repeat(MAX_NOTE_TEXT_LENGTH)}EXTRA`;
+    const capped = mergeComponentParams({}, { text: overlong });
+    expect(capped.text).toHaveLength(MAX_NOTE_TEXT_LENGTH);
+    expect(capped.text?.endsWith('x')).toBe(true);
+
+    const omittedText = mergeComponentParams(
+      { text: 'keep' },
+      { text: undefined as unknown as string },
+    );
+    expect(omittedText).toEqual({});
+    expect(Object.hasOwn(omittedText, 'text')).toBe(false);
+
+    const ignoredNonString = mergeComponentParams({}, { text: 123 as unknown as string });
+    expect(Object.hasOwn(ignoredNonString, 'text')).toBe(false);
+
+    // UTF-16 surrogate-pair boundary safety when truncating at MAX_NOTE_TEXT_LENGTH
+    const hasWellFormedUtf16 = (value: string): boolean => {
+      for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = value.charCodeAt(i + 1);
+          if (Number.isNaN(next) || next < 0xdc00 || next > 0xdfff) {
+            return false;
+          }
+          i += 1;
+        } else if (code >= 0xdc00 && code <= 0xdfff) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const straddling = `${'a'.repeat(MAX_NOTE_TEXT_LENGTH - 1)}😀`;
+    expect(straddling).toHaveLength(MAX_NOTE_TEXT_LENGTH + 1);
+    const truncatedStraddling = mergeComponentParams({}, { text: straddling });
+    expect(truncatedStraddling.text).toBe('a'.repeat(MAX_NOTE_TEXT_LENGTH - 1));
+    expect(truncatedStraddling.text).toHaveLength(MAX_NOTE_TEXT_LENGTH - 1);
+    expect(truncatedStraddling.text?.charCodeAt(MAX_NOTE_TEXT_LENGTH - 2)).toBe(0x61);
+    expect(hasWellFormedUtf16(truncatedStraddling.text ?? '')).toBe(true);
+    expect(() => encodeURIComponent(truncatedStraddling.text ?? '')).not.toThrow();
+    expect(new TextDecoder().decode(new TextEncoder().encode(truncatedStraddling.text ?? ''))).toBe(
+      truncatedStraddling.text,
+    );
+
+    const exactSurrogateFit = `${'a'.repeat(MAX_NOTE_TEXT_LENGTH - 2)}😀`;
+    expect(exactSurrogateFit).toHaveLength(MAX_NOTE_TEXT_LENGTH);
+    const keptExactFit = mergeComponentParams({}, { text: exactSurrogateFit });
+    expect(keptExactFit.text).toBe(exactSurrogateFit);
+    expect(keptExactFit.text).toHaveLength(MAX_NOTE_TEXT_LENGTH);
+    expect(hasWellFormedUtf16(keptExactFit.text ?? '')).toBe(true);
+
+    const twoTrailingSurrogates = `${'a'.repeat(MAX_NOTE_TEXT_LENGTH - 2)}😀😀`;
+    expect(twoTrailingSurrogates).toHaveLength(MAX_NOTE_TEXT_LENGTH + 2);
+    const truncatedSecondPair = mergeComponentParams({}, { text: twoTrailingSurrogates });
+    expect(truncatedSecondPair.text).toBe(exactSurrogateFit);
+    expect(truncatedSecondPair.text).toHaveLength(MAX_NOTE_TEXT_LENGTH);
+    expect(hasWellFormedUtf16(truncatedSecondPair.text ?? '')).toBe(true);
+    expect(() => encodeURIComponent(truncatedSecondPair.text ?? '')).not.toThrow();
+
+    // UpdateComponentPropsCommand uses mergeComponentParams and preserves well-formed UTF-16 on execute & undo
+    project = history.execute(
+      new UpdateComponentPropsCommand(noteId, { params: { text: straddling } }),
+      project,
+    );
+    expect(project.schematic.components.find((c) => c.id === noteId)?.params.text).toBe(
+      'a'.repeat(MAX_NOTE_TEXT_LENGTH - 1),
+    );
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === noteId)?.params.text).toBe(
+      'Line 1\n\tIndented\nLine 3!',
+    );
+
+    // DuplicateComponentsCommand clones note text and resets rotation to 0
+    const dupCmd = createDuplicateComponentsCommand(
+      project.schematic,
+      [noteId, inlineId],
+      allocator,
+      nextWireId,
+      { offsetX: 3, offsetY: 5 },
+    );
+    project = history.execute(dupCmd, project);
+    expect(project.schematic.components).toHaveLength(5);
+    const dupNote = project.schematic.components[3];
+    const dupInline = project.schematic.components[4];
+    expect(dupNote).toMatchObject({
+      typeId: 'anno_note',
+      x: 5,
+      y: 8,
+      rotation: 0,
+      label: 'Design Rationale',
+      params: { text: 'Line 1\n\tIndented\nLine 3!' },
+    });
+    expect(dupInline).toMatchObject({
+      typeId: 'anno_inline_note',
+      x: 11,
+      y: 7,
+      rotation: 0,
+      label: 'Opcode Reference',
+      params: {
+        width: 18,
+        height: 10,
+        lineStyle: 'solid',
+        fontSize: 'lg',
+        text: '000 ADD\n001 SUB',
+      },
+    });
+    expect(dupInline?.params).not.toBe(
+      project.schematic.components.find((c) => c.id === inlineId)?.params,
+    );
+
+    // DeleteComponentsCommand & Undo
+    if (dupNote === undefined || dupInline === undefined) {
+      throw new Error('expected duplicated notes');
+    }
+    project = history.execute(new DeleteComponentsCommand([dupNote.id, dupInline.id]), project);
+    expect(project.schematic.components).toHaveLength(3);
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components).toHaveLength(5);
   });
 });

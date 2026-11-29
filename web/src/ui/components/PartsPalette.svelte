@@ -414,6 +414,45 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                                 stroke-linecap="round"
                               />
                             </svg>
+                          {:else if item.typeId === 'anno_note'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.35"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M3 2h7l3 3v9H3z" />
+                              <path d="M10 2v3h3" />
+                              <path d="M5 7.5h6M5 10h6M5 12.2h3.5" />
+                            </svg>
+                          {:else if item.typeId === 'anno_inline_note'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-linecap="round"
+                              aria-hidden="true"
+                            >
+                              <rect
+                                x="1.5"
+                                y="2.5"
+                                width="13"
+                                height="11"
+                                rx="1.5"
+                                stroke-width="1.4"
+                                stroke-dasharray="3 2"
+                              />
+                              <path d="M4 6h8M4 8.5h6.5M4 11h5" stroke-width="1.3" />
+                            </svg>
                           {:else}
                             &#9635;
                           {/if}

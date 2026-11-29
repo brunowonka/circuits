@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LED_COLOR_TOKENS, type LedColor } from '../core';
 import {
   RENDERER_ALPHAS,
+  RENDERER_ANNO_NOTE,
   RENDERER_COLORS,
   RENDERER_LED_COLORS,
   RENDERER_METRICS,
@@ -148,5 +149,51 @@ describe('theme.ts', () => {
     expect(RENDERER_ALPHAS.dotMatrixGridOverlay).toBe(0.45);
     expect(RENDERER_TYPOGRAPHY.asciiDisplaySizePx).toBe(13);
     expect(RENDERER_TYPOGRAPHY.asciiDisplayWeight).toBe('600');
+  });
+
+  it('defines canonical dark-CAD anno_note and anno_inline_note tokens matching 14-multiline-notes spec', () => {
+    expect(RENDERER_COLORS.annoNoteCardFill).toBe(0x161b22);
+    expect(RENDERER_COLORS.annoNoteFlapFill).toBe(0x1c2128);
+    expect(RENDERER_COLORS.annoNoteCardStroke).toBe(0xb1bac4);
+    expect(RENDERER_COLORS.annoNoteFlapStroke).toBe(0x6e7681);
+    expect(RENDERER_COLORS.annoNoteBadge).toBe(0x8b949e);
+    expect(RENDERER_COLORS.annoNoteHover).toBe(0x60a5fa);
+    expect(RENDERER_COLORS.annoNoteSelected).toBe(0x93c5fd);
+    expect(RENDERER_COLORS.annoNoteDivider).toBe(0x30363d);
+    expect(RENDERER_COLORS.annoNoteLinePopulated).toBe(0xe6edf3);
+    expect(RENDERER_COLORS.annoNoteLineEmpty).toBe(0x484f58);
+
+    expect(RENDERER_METRICS.annoNoteSizePx).toBe(48);
+    expect(RENDERER_METRICS.annoNoteCardInsetPx).toBe(6);
+    expect(RENDERER_METRICS.annoNoteCardSizePx).toBe(36);
+    expect(RENDERER_METRICS.annoNoteDogEarPx).toBe(10);
+    expect(RENDERER_METRICS.annoInlineNotePadXPx).toBe(8);
+    expect(RENDERER_METRICS.annoInlineNoteHeaderHeightPx).toBe(24);
+    expect(RENDERER_METRICS.annoInlineNoteBodyTopWithHeaderPx).toBe(30);
+    expect(RENDERER_METRICS.annoInlineNoteBodyTopNoHeaderPx).toBe(8);
+    expect(RENDERER_METRICS.annoInlineNoteBottomPadPx).toBe(8);
+
+    expect(RENDERER_STROKES.annoNoteCardStrokePx).toBe(1.75);
+    expect(RENDERER_STROKES.annoNoteFlapStrokePx).toBe(1.25);
+    expect(RENDERER_STROKES.annoNoteLineStrokePx).toBe(1.75);
+    expect(RENDERER_STROKES.annoNoteEmptyLineStrokePx).toBe(1.5);
+    expect(RENDERER_STROKES.annoNoteEmptyLineDash).toEqual([3, 2]);
+
+    expect(RENDERER_TYPOGRAPHY.annoNoteBadgeSizePx).toBe(7);
+    expect(RENDERER_TYPOGRAPHY.annoNoteBadgeWeight).toBe('700');
+    expect(RENDERER_TYPOGRAPHY.annoInlineNoteLineHeightFactor).toBe(1.4);
+
+    expect(RENDERER_ANNO_NOTE.colors.flapFill).toBe(0x1c2128);
+    expect(RENDERER_ANNO_NOTE.colors.border).toBe(0x6e7681);
+    expect(RENDERER_ANNO_NOTE.colors.foldAndBadge).toBe(0x8b949e);
+    expect(RENDERER_ANNO_NOTE.colors.hoverAccent).toBe(0x60a5fa);
+    expect(RENDERER_ANNO_NOTE.colors.selectedAccent).toBe(0x93c5fd);
+    expect(RENDERER_ANNO_NOTE.colors.headerDivider).toBe(0x30363d);
+    expect(RENDERER_ANNO_NOTE.metrics.padXPx).toBe(8);
+    expect(RENDERER_ANNO_NOTE.metrics.headerHeightPx).toBe(24);
+    expect(RENDERER_ANNO_NOTE.metrics.bodyTopWithHeaderPx).toBe(30);
+    expect(RENDERER_ANNO_NOTE.metrics.bodyTopNoHeaderPx).toBe(8);
+    expect(RENDERER_ANNO_NOTE.metrics.bottomPadPx).toBe(8);
+    expect(RENDERER_ANNO_NOTE.metrics.lineHeightFactor).toBe(1.4);
   });
 });

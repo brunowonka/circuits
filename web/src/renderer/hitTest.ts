@@ -13,6 +13,7 @@ import {
   getComponentDescriptor,
   getComponentPinWorldPositions,
   isAnnotationTypeId,
+  isResizableAnnotationTypeId,
 } from '../core';
 import {
   type ActuatorHitZone,
@@ -30,6 +31,7 @@ import {
   getAnnotationBoxHeaderRect,
   getComponentWorldBounds,
   getEffectiveComponentWorldBounds,
+  getInlineNoteBodyHitRect,
   getPinnedDisplaySpec,
   getRotatedFootprint,
   hitTestPinnedHudPoint,
@@ -67,6 +69,7 @@ export {
   getAnnotationBoxHeaderRect,
   getComponentWorldBounds,
   getEffectiveComponentWorldBounds,
+  getInlineNoteBodyHitRect,
   getPinnedDisplaySpec,
   getRotatedFootprint,
   hitTestPinnedHudPoint,
@@ -350,7 +353,7 @@ export interface HitTestOptions {
 export function getAnnotationResizeHandles(
   comp: PlacedComponent,
 ): readonly AnnotationResizeHandle[] {
-  if (comp.typeId !== 'anno_box') {
+  if (!isResizableAnnotationTypeId(comp.typeId)) {
     return [];
   }
   const bounds = getComponentWorldBounds(comp);
@@ -446,12 +449,12 @@ export function hitTestCanvasPoint(
     }
   }
 
-  // 0. Resize handle (single selected anno_box when editable)
+  // 0. Resize handle (single selected resizable annotation when editable)
   if (options?.readOnly !== true && options?.selectedComponentIds?.length === 1) {
     const selectedId = options.selectedComponentIds[0];
     const selectedComp =
       selectedId !== undefined ? schematic.components.find((c) => c.id === selectedId) : undefined;
-    if (selectedComp !== undefined && selectedComp.typeId === 'anno_box') {
+    if (selectedComp !== undefined && isResizableAnnotationTypeId(selectedComp.typeId)) {
       const handleHitRadius = Math.max(
         getClampedHandleWorldSize(RENDERER_METRICS.selectionCornerSizePx, zoom) / 2 + 3,
         getWireHitToleranceWorld(zoom),
@@ -538,10 +541,12 @@ export function hitTestCanvasPoint(
     return bestPin;
   }
 
-  // 3. Non-annotation component outer body box (top-most first)
+  // 3. Non-annotation component outer body box + compact `anno_note` card (top-most first)
   for (let i = schematic.components.length - 1; i >= 0; i--) {
     const comp = schematic.components[i];
-    if (comp === undefined || isAnnotationTypeId(comp.typeId)) continue;
+    if (comp === undefined || (isAnnotationTypeId(comp.typeId) && comp.typeId !== 'anno_note')) {
+      continue;
+    }
     const bounds = getComponentWorldBounds(comp, customIcs);
     if (pointInRect(worldX, worldY, bounds)) {
       return {
@@ -594,10 +599,10 @@ export function hitTestCanvasPoint(
     }
   }
 
-  // 6. Organizational box (`anno_box`, hollow interior — border perimeter ±tol OR top-left header rect)
+  // 6. Resizable annotations (`anno_box`, `anno_inline_note`): header rect, inline note body text rect, or border perimeter ±tol
   for (let i = schematic.components.length - 1; i >= 0; i--) {
     const comp = schematic.components[i];
-    if (comp === undefined || comp.typeId !== 'anno_box') continue;
+    if (comp === undefined || !isResizableAnnotationTypeId(comp.typeId)) continue;
     const bounds = getComponentWorldBounds(comp, customIcs);
     const headerRect = getAnnotationBoxHeaderRect(comp);
     if (headerRect !== null && pointInRect(worldX, worldY, headerRect)) {
@@ -606,6 +611,16 @@ export function hitTestCanvasPoint(
         component: comp,
         bounds,
       };
+    }
+    if (comp.typeId === 'anno_inline_note') {
+      const bodyRect = getInlineNoteBodyHitRect(comp);
+      if (bodyRect !== null && pointInRect(worldX, worldY, bodyRect)) {
+        return {
+          kind: 'component',
+          component: comp,
+          bounds,
+        };
+      }
     }
     const dTop = distanceToSegment(
       worldX,
@@ -773,7 +788,7 @@ export function marqueeSelect(
 
   for (const comp of schematic.components) {
     const bounds = getComponentWorldBounds(comp, customIcs);
-    if (comp.typeId === 'anno_box') {
+    if (isResizableAnnotationTypeId(comp.typeId)) {
       const headerRect = getAnnotationBoxHeaderRect(comp);
       const hitsHeader = headerRect !== null && rectsIntersect(headerRect, norm);
       const hitsPerimeter =
@@ -830,6 +845,16 @@ export function getComponentLabelAnchor(
       : isSelected
         ? RENDERER_TYPOGRAPHY.labelMarginSelectedPx
         : RENDERER_TYPOGRAPHY.labelMarginDefaultPx;
+
+  if (comp.typeId === 'anno_note') {
+    return {
+      x: bounds.minX + boxW / 2,
+      y: bounds.maxY + margin,
+      anchorX: 0.5,
+      anchorY: 0.0,
+      rotation: 0,
+    };
+  }
 
   if (comp.rotation === 90 || comp.rotation === 270) {
     return {

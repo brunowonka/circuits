@@ -4,6 +4,7 @@ export const RENDERER_TARGET_FPS = 60 as const;
 export {
   PINNED_HUD_LAYOUT,
   RENDERER_ALPHAS,
+  RENDERER_ANNO_NOTE,
   RENDERER_COLORS,
   RENDERER_LED_COLORS,
   RENDERER_METRICS,
@@ -59,6 +60,7 @@ export {
   getComponentLabelAnchor,
   getComponentWorldBounds,
   getEffectiveComponentWorldBounds,
+  getInlineNoteBodyHitRect,
   getInnerActuatorBounds,
   getInnerActuatorZones,
   getPinHitRadiusWorld,

@@ -6,6 +6,7 @@ import SchematicViewport from './components/SchematicViewport.svelte';
 import StatusStrip from './components/StatusStrip.svelte';
 import TopBar from './components/TopBar.svelte';
 import MemoryDetailModal from './modals/MemoryDetailModal.svelte';
+import NoteEditorModal from './modals/NoteEditorModal.svelte';
 import PackageIcModal from './modals/PackageIcModal.svelte';
 import ProjectManagerModal from './modals/ProjectManagerModal.svelte';
 import { createWorkspaceStore } from './state/workspace.svelte';
@@ -80,6 +81,8 @@ function handleBeforeUnload(event: BeforeUnloadEvent): void {
     <PackageIcModal {workspace} />
   {:else if workspace.activeModal === 'memory-detail'}
     <MemoryDetailModal {workspace} />
+  {:else if workspace.activeModal === 'note-editor'}
+    <NoteEditorModal {workspace} />
   {/if}
 </div>
 

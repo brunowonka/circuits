@@ -1796,4 +1796,229 @@ describe('PixiSchematicRenderer.ts', () => {
 
     renderer.destroy();
   });
+
+  it('wires anno_inline_note resize and deduplicated onOpenNoteEditor in both editable and readOnly Peek modes while keeping onOpenMemoryDetail blocked in readOnly', async () => {
+    const canvasListeners = new Map<string, Set<(ev: unknown) => void>>();
+    const onResizeAnnotationBox = vi.fn();
+    const onOpenNoteEditor = vi.fn();
+    const onOpenMemoryDetail = vi.fn();
+    const callbacks: SchematicRendererCallbacks = {
+      ...createCallbacks(),
+      onResizeAnnotationBox,
+      onOpenNoteEditor,
+      onOpenMemoryDetail,
+    };
+    const { app } = createFakeApp();
+    const canvas = app.canvas as unknown as {
+      addEventListener: (t: string, cb: (ev: unknown) => void) => void;
+      removeEventListener: (t: string, cb: (ev: unknown) => void) => void;
+      style: Record<string, string>;
+    };
+    canvas.addEventListener = (t: string, cb: (ev: unknown) => void) => {
+      let set = canvasListeners.get(t);
+      if (!set) {
+        set = new Set();
+        canvasListeners.set(t, set);
+      }
+      set.add(cb);
+    };
+    canvas.removeEventListener = (t: string, cb: (ev: unknown) => void) => {
+      canvasListeners.get(t)?.delete(cb);
+    };
+
+    const renderer = new PixiSchematicRenderer(callbacks, {
+      createApplication: () => app,
+    });
+    await renderer.init(createFakeHostElement(1000, 800));
+
+    const inlineNote: PlacedComponent = {
+      id: asComponentId(701),
+      typeId: 'anno_inline_note',
+      x: asGridX(10),
+      y: asGridY(10),
+      rotation: 0,
+      label: 'Inline',
+      params: { width: 10, height: 6, lineStyle: 'dashed', fontSize: 'sm', text: 'Line 1' },
+    }; // [240..480, 240..384], SE handle (486, 390)
+    const noteCard: PlacedComponent = {
+      id: asComponentId(702),
+      typeId: 'anno_note',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'Card',
+      params: { text: 'Note body' },
+    }; // [48..96, 48..96], center (72, 72)
+    const mem: PlacedComponent = {
+      id: asComponentId(703),
+      typeId: 'mem_rw_64k',
+      x: asGridX(24),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'RAM0',
+      params: { readOnly: false },
+    }; // body center (672, 168)
+
+    const emitCanvas = (type: string, ev: unknown) => {
+      for (const cb of canvasListeners.get(type) ?? []) {
+        cb(ev);
+      }
+    };
+
+    // 1. 4-corner resize on anno_inline_note fires onResizeAnnotationBox
+    renderer.syncState(
+      makeState({
+        components: [inlineNote, noteCard, mem],
+        selectedComponentIds: [inlineNote.id],
+      }),
+    );
+    const cam = renderer.getCamera();
+    const toClient = (wx: number, wy: number) => ({
+      x: cam.panX + wx * cam.zoom,
+      y: cam.panY + wy * cam.zoom,
+    });
+    const sePt = toClient(486, 390);
+    const seEndPt = toClient(486 + 24, 390 + 24);
+    emitCanvas('pointerdown', {
+      pointerId: 1,
+      button: 0,
+      clientX: sePt.x,
+      clientY: sePt.y,
+      detail: 1,
+    });
+    emitCanvas('pointermove', { pointerId: 1, button: 0, clientX: seEndPt.x, clientY: seEndPt.y });
+    emitCanvas('pointerup', {
+      pointerId: 1,
+      button: 0,
+      clientX: seEndPt.x,
+      clientY: seEndPt.y,
+      detail: 1,
+    });
+    expect(onResizeAnnotationBox).toHaveBeenCalledWith(inlineNote.id, 10, 10, 11, 7);
+
+    // 2. Editable mode: pointerup(detail: 2) + dblclick(detail: 2) deduplicates to 1 onOpenNoteEditor call
+    const cardPt = toClient(72, 72);
+    emitCanvas('pointerdown', {
+      pointerId: 2,
+      button: 0,
+      clientX: cardPt.x,
+      clientY: cardPt.y,
+      detail: 2,
+    });
+    emitCanvas('pointerup', {
+      pointerId: 2,
+      button: 0,
+      clientX: cardPt.x,
+      clientY: cardPt.y,
+      detail: 2,
+    });
+    emitCanvas('dblclick', { button: 0, clientX: cardPt.x, clientY: cardPt.y, detail: 2 });
+    expect(onOpenNoteEditor).toHaveBeenCalledTimes(1);
+    expect(onOpenNoteEditor).toHaveBeenCalledWith(noteCard.id);
+
+    // 3. Native path on inlineNote body text (256, 278)
+    onOpenNoteEditor.mockClear();
+    const inlineBodyPt = toClient(256, 278);
+    emitCanvas('pointerdown', {
+      pointerId: 3,
+      button: 0,
+      clientX: inlineBodyPt.x,
+      clientY: inlineBodyPt.y,
+      detail: 0,
+    });
+    emitCanvas('pointerup', {
+      pointerId: 3,
+      button: 0,
+      clientX: inlineBodyPt.x,
+      clientY: inlineBodyPt.y,
+      detail: 0,
+    });
+    emitCanvas('dblclick', {
+      button: 0,
+      clientX: inlineBodyPt.x,
+      clientY: inlineBodyPt.y,
+      detail: 2,
+    });
+    expect(onOpenNoteEditor).toHaveBeenCalledTimes(1);
+    expect(onOpenNoteEditor).toHaveBeenCalledWith(inlineNote.id);
+
+    // 4. Custom IC Peek (readOnly: true): note double-click works (<= 4px jitter + deduplicated), > 4px pan blocked, mem_rw_64k blocked
+    renderer.syncState(
+      makeState({
+        components: [inlineNote, noteCard, mem],
+        readOnly: true,
+      }),
+    );
+
+    onOpenNoteEditor.mockClear();
+    emitCanvas('pointerdown', {
+      pointerId: 4,
+      button: 0,
+      clientX: cardPt.x,
+      clientY: cardPt.y,
+      detail: 2,
+    });
+    emitCanvas('pointermove', {
+      pointerId: 4,
+      button: 0,
+      clientX: cardPt.x + 2,
+      clientY: cardPt.y + 2,
+    });
+    emitCanvas('pointerup', {
+      pointerId: 4,
+      button: 0,
+      clientX: cardPt.x + 2,
+      clientY: cardPt.y + 2,
+      detail: 2,
+    });
+    emitCanvas('dblclick', { button: 0, clientX: cardPt.x + 2, clientY: cardPt.y + 2, detail: 2 });
+    expect(onOpenNoteEditor).toHaveBeenCalledTimes(1);
+    expect(onOpenNoteEditor).toHaveBeenCalledWith(noteCard.id);
+
+    // > 4px pan drag in readOnly suppresses onOpenNoteEditor
+    onOpenNoteEditor.mockClear();
+    emitCanvas('pointerdown', {
+      pointerId: 5,
+      button: 0,
+      clientX: cardPt.x,
+      clientY: cardPt.y,
+      detail: 1,
+    });
+    emitCanvas('pointermove', {
+      pointerId: 5,
+      button: 0,
+      clientX: cardPt.x + 10,
+      clientY: cardPt.y,
+    });
+    emitCanvas('pointerup', {
+      pointerId: 5,
+      button: 0,
+      clientX: cardPt.x + 10,
+      clientY: cardPt.y,
+      detail: 1,
+    });
+    emitCanvas('dblclick', { button: 0, clientX: cardPt.x + 10, clientY: cardPt.y, detail: 2 });
+    expect(onOpenNoteEditor).not.toHaveBeenCalled();
+
+    // mem_rw_64k stays blocked in readOnly: true
+    const memPt = toClient(672, 168);
+    emitCanvas('pointerdown', {
+      pointerId: 6,
+      button: 0,
+      clientX: memPt.x,
+      clientY: memPt.y,
+      detail: 2,
+    });
+    emitCanvas('pointerup', {
+      pointerId: 6,
+      button: 0,
+      clientX: memPt.x,
+      clientY: memPt.y,
+      detail: 2,
+    });
+    emitCanvas('dblclick', { button: 0, clientX: memPt.x, clientY: memPt.y, detail: 2 });
+    expect(onOpenMemoryDetail).not.toHaveBeenCalled();
+
+    renderer.destroy();
+  });
 });

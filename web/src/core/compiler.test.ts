@@ -747,6 +747,98 @@ describe('core netlist compiler & custom IC validation', () => {
     expect(flatWithIc.netlist.nodeCount).toBe(2);
   });
 
+  it('strips anno_note and anno_inline_note from root and nested Custom IC netlists with zero simulation effect (ARCH-003)', () => {
+    const notesOnly = compileSchematic(
+      {
+        components: [
+          comp(1, 'anno_note', 0, 0, 'Compact Note', { text: 'Line 1\nLine 2' }),
+          comp(2, 'anno_inline_note', 4, 0, 'Inline Note', {
+            width: 14,
+            height: 8,
+            lineStyle: 'solid',
+            fontSize: 'sm',
+            text: '000 ADD\n001 SUB',
+          }),
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 1 },
+    );
+    expect(notesOnly.ok).toBe(true);
+    if (!notesOnly.ok) return;
+    expect(notesOnly.netlist).toEqual({
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 0,
+      components: [],
+    });
+    expect(notesOnly.primitiveCount).toBe(0);
+    expect(notesOnly.componentNodes.size).toBe(0);
+
+    const icWithNotes: SchematicDocument = {
+      components: [
+        comp(1, 'port_input', 0, 0, 'a'),
+        comp(2, 'gate_not', 4, 0),
+        comp(3, 'port_output', 8, 0, 'y'),
+        comp(4, 'anno_note', 2, 2, 'IC Note', { text: 'Internal note\nline 2' }),
+        comp(5, 'anno_inline_note', 0, 0, 'IC Region', {
+          width: 10,
+          height: 6,
+          lineStyle: 'dashed',
+          fontSize: 'md',
+          text: 'Inverter body',
+        }),
+      ],
+      wires: [wire('wi1', 2, 1, 4, 1), wire('wi2', 6, 1, 8, 1)],
+    };
+    const extracted = extractSortedPorts(icWithNotes);
+    expect(extracted.diagnostics).toEqual([]);
+    expect(extracted.inputs.map((p) => p.name)).toEqual(['a']);
+    expect(extracted.outputs.map((p) => p.name)).toEqual(['y']);
+
+    const pkgCheck = validateCustomIcForPackaging(icWithNotes, 'custom_inv_notes');
+    expect(pkgCheck.ok).toBe(true);
+    const icDef: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-notes'),
+      typeId: 'custom_inv_notes',
+      name: 'Inv With Notes',
+      inputs: pkgCheck.inputs,
+      outputs: pkgCheck.outputs,
+      schematic: icWithNotes,
+      updatedAt: '2026-11-29T00:00:00Z',
+    };
+
+    const flatRes = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0),
+          comp(2, 'custom_inv_notes', 2, 0),
+          comp(3, 'io_led', 6, 0),
+          comp(10, 'anno_note', 2, 0, 'Overlap Note', { text: 'Overlaps pins' }),
+          comp(11, 'anno_inline_note', 0, 0, 'Frame', {
+            width: 12,
+            height: 6,
+            lineStyle: 'dashed',
+            fontSize: 'sm',
+            text: 'Root note text',
+          }),
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 2, customIcs: createCustomIcRegistry([icDef]) },
+    );
+    expect(flatRes.ok).toBe(true);
+    if (!flatRes.ok) return;
+    expect(flatRes.primitiveCount).toBe(3);
+    expect(flatRes.netlist.components.map((c) => c.typeId)).toEqual([
+      'io_switch',
+      'gate_not',
+      'io_led',
+    ]);
+    expect(flatRes.componentNodes.get(asComponentId(10))).toBeUndefined();
+    expect(flatRes.componentNodes.get(asComponentId(11))).toBeUndefined();
+  });
+
   it('compiles COMP-022..COMP-036, strips io_dot_matrix_16.color, emits/omits mem_rw_64k params, and rejects invalid memory params', () => {
     const res = compileSchematic(
       {

@@ -4,8 +4,8 @@
 - **Slug (`id`)**: `simple-8-bit-alu`
 - **Title**: `Simple 8-Bit ALU`
 - **Static Bundle Path**: `/samples/simple-8-bit-alu.json`
-- **Normative Coverage**: **REQ-STOR-005**, **REQ-STOR-009**, **REQ-EDIT-009**, **REQ-COMP-001**, **COMP-010**, **COMP-018**, **COMP-021**, **COMP-033**
-- **Decision Log Reference**: [decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md §5](../../decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md#5-r5--simple-8-bit-alu-sample-sample-07-req-stor-009--e2e-file-cap) & [decision-log/010-pinned-hud-global-toggle-and-sample-layout.md §4](../../decision-log/010-pinned-hud-global-toggle-and-sample-layout.md#4-sample-07-simple-8-bit-alujson-non-overlapping-status-led-layout-009-51-superseded-req-stor-009)
+- **Normative Coverage**: **REQ-STOR-005**, **REQ-STOR-009**, **REQ-EDIT-009**, **REQ-EDIT-010**, **REQ-COMP-001**, **COMP-010**, **COMP-018**, **COMP-021**, **COMP-033**
+- **Decision Log Reference**: [decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md §5](../../decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md#5-r5--simple-8-bit-alu-sample-sample-07-req-stor-009--e2e-file-cap), [decision-log/010-pinned-hud-global-toggle-and-sample-layout.md §4](../../decision-log/010-pinned-hud-global-toggle-and-sample-layout.md#4-sample-07-simple-8-bit-alujson-non-overlapping-status-led-layout-009-51-superseded-req-stor-009), & [decision-log/011-multiline-note-elements.md §5](../../decision-log/011-multiline-note-elements.md#5-sample-07-alu-sample-consolidation-webpublicsamplessimple-8-bit-alujson-req-stor-009)
 
 ---
 
@@ -33,7 +33,7 @@ This sample wires three interactive `8-Bit Input Config` sources (`Operand A`, `
 | **NEG Flag LED** | `io_led` (**COMP-010**) | 1 | `label: "NEG"`, `color: "blue"` | Driven by `ALU.neg` |
 | **OVF Flag LED** | `io_led` (**COMP-010**) | 1 | `label: "OVF"`, `color: "red"` | Driven by `ALU.ovf` |
 
-**Total Primitive Count**: `9` active primitives (`+` organizational `anno_box` and `anno_label` annotations; `customIcs: []`).
+**Total Primitive Count**: `9` active primitives (`+` organizational `anno_box`, `anno_label`, and `anno_inline_note` annotations; `customIcs: []`).
 
 ### 2.2 Wiring & Zero-Crossing Routing
 
@@ -76,13 +76,13 @@ For inputs $A, B \in \{0..255\}$ and 3-bit opcode $\text{op} = \text{Opcode}[2:0
 ## 4. Organizational Annotations & Layout
 
 - **`anno_box` Regions** (**REQ-EDIT-009**):
-  1. `Inputs (A, B, Opcode)` — frames `Operand A`, `Operand B`, and `Opcode [2:0]`.
-  2. `8-Bit Combinational ALU` — frames `arith_alu_8` (`ALU`).
-  3. `Output & Status Flags` (`(30, 5)`, `width: 10`, `height: 30`, spanning `y: 5..35`) — frames `Result` (`io_scope_8`) and the four `4u`-pitched status `io_led` indicators cleanly above `anno_box` `id: 1` (`y = 37`).
-  4. `Opcode Reference (op[2:0])` — documents all 8 opcode mnemonics (`000 ADD` through `111 NEG`).
-- **`anno_label` Callouts**:
-  - `op[2:0] only; bits [7:3] unused`
-  - `000 ADD : A + B` through `111 NEG : -A (2's comp)`
+  1. `Inputs (A, B, Opcode)` (`id: 1`, `(1, 0)`, `10 × 37`) — frames `Operand A`, `Operand B`, and `Opcode [2:0]`.
+  2. `8-Bit Combinational ALU` (`id: 2`, `(16, 1)`, `10 × 27`) — frames `arith_alu_8` (`ALU`).
+  3. `Output & Status Flags` (`id: 3`, `(30, 5)`, `width: 10`, `height: 30`, spanning `y: 5..35`) — frames `Result` (`io_scope_8`) and the four `4u`-pitched status `io_led` indicators cleanly above `anno_box` `id: 1` (`y = 37`).
+- **`anno_inline_note` Opcode Reference** (**REQ-EDIT-010**):
+  - `id: 4` (`(42, 5)`, `width: 18`, `height: 10`, `lineStyle: "solid"`, `fontSize: "sm"`, header `label: "Opcode Reference (op[2:0])"`) — consolidates all 8 opcode mnemonics (`000 ADD : A + B` through `111 NEG : -A (2's comp)`) into a single multiline `params.text` inline note region.
+- **`anno_label` Callouts** (**REQ-EDIT-009**):
+  - `id: 14` (`(2, 34)`, `"op[2:0] only; bits [7:3] unused"` inside `Inputs`).
 
 ---
 
@@ -91,7 +91,7 @@ For inputs $A, B \in \{0..255\}$ and 3-bit opcode $\text{op} = \text{Opcode}[2:0
 An automated E2E test suite verifying `SAMPLE-07` under the real Rust/Wasm simulation engine (`WasmSimBackend`) and `MockSimBackend` **MUST** assert:
 
 1. **Bundle, Inventory & Zero-Crossing Geometry**:
-   - `/samples/simple-8-bit-alu.json` passes `importProjectBundle()` (`customIcs: []`, zero `port_input`/`port_output`) and `compileSchematic()` with zero errors/warnings, zero mid-wire pin crossings (`T5-P7-13`), zero wire crossings, and exact component inventory (`3 × io_input_8`, `1 × arith_alu_8`, `1 × io_scope_8`, `4 × io_led` with `green`/`yellow`/`blue`/`red`).
+   - `/samples/simple-8-bit-alu.json` passes `importProjectBundle()` (`customIcs: []`, zero `port_input`/`port_output`) and `compileSchematic()` with zero errors/warnings, zero mid-wire pin crossings (`T5-P7-13`), zero wire crossings, exact active primitive inventory (`3 × io_input_8`, `1 × arith_alu_8`, `1 × io_scope_8`, `4 × io_led` with `green`/`yellow`/`blue`/`red`), and exact annotation inventory (`3 × anno_box`, `1 × anno_label`, `1 × anno_inline_note` at `id: 4` `(42, 5)` `18 × 10` holding the 8-line Opcode Reference).
 2. **Default Load Vector (`A = 5, B = 3, OP = 0`)**:
    - After `1` simulation tick (`Tick(1)`), `Result === 8`, `ZERO === 0`, `CARRY === 0`, `NEG === 0`, `OVF === 0`.
 3. **All 8 Opcodes & Status Flag Vectors (`ByteSet` Pokes, `1` Tick Settle Each)**:

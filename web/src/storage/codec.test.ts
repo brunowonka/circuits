@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_NOTE_TEXT_LENGTH,
   MAX_SAFE_COMPONENT_ID,
   asComponentId,
   asGridX,
@@ -7,6 +8,7 @@ import {
   asSubcircuitId,
   createEmptyProject,
   encodeBase64,
+  mergeComponentParams,
 } from '../core';
 import {
   StorageError,
@@ -535,6 +537,267 @@ describe('storage/codec', () => {
                       y: 0,
                       rotation: badRotation,
                       label: 'A',
+                      params: validParams,
+                    },
+                  ],
+                },
+              },
+            ],
+          });
+          throw new Error(`Expected Custom IC ${typeId} rotation ${badRotation} to throw`);
+        } catch (err) {
+          expect(err).toBeInstanceOf(StorageError);
+          expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+        }
+      }
+    }
+  });
+
+  it('round-trips anno_note and anno_inline_note, normalizes text, preserves schemaVersion 1 compatibility, and validates text/rotation constraints', () => {
+    const base = createEmptyProject('p-notes', 'Multiline Notes', '2026-11-29T00:00:00.000Z');
+    const ha = makeHalfAdderIc('ic-notes', 'custom_noted_ic', 'Noted IC');
+    const notedIc = {
+      ...ha,
+      schematic: {
+        ...ha.schematic,
+        components: [
+          ...ha.schematic.components,
+          makeComponent(10, 'anno_note', 0, 4, 'IC Note', { text: 'Note line 1\nNote line 2' }),
+          makeComponent(11, 'anno_inline_note', 4, 0, 'IC Inline', {
+            width: 12,
+            height: 6,
+            lineStyle: 'dashed',
+            fontSize: 'sm',
+            text: 'Inline line 1\n\tIndented',
+          }),
+        ],
+      },
+    };
+
+    const maxLenText = 'a'.repeat(MAX_NOTE_TEXT_LENGTH);
+    const project = {
+      ...base,
+      schematic: {
+        components: [
+          makeComponent(1, 'anno_note', 2, 2, 'Compact', { text: 'Alpha\nBeta' }),
+          makeComponent(2, 'anno_note', 6, 2, 'Empty', { text: '' }),
+          makeComponent(3, 'anno_note', 10, 2, 'Legacy No Text', {}),
+          makeComponent(4, 'anno_inline_note', 0, 10, 'Opcode Ref', {
+            width: 18,
+            height: 10,
+            lineStyle: 'solid',
+            fontSize: 'sm',
+            text: '000 ADD : A + B\n001 SUB : A - B',
+          }),
+          makeComponent(5, 'anno_inline_note', 20, 10, 'Max Boundary', {
+            width: 10,
+            height: 6,
+            lineStyle: 'dashed',
+            fontSize: 'lg',
+            text: maxLenText,
+          }),
+        ],
+        wires: [],
+      },
+      customIcs: [notedIc],
+    };
+
+    const parsed = parseProjectDocument(JSON.parse(JSON.stringify(project)));
+    expect(parsed).toEqual(project);
+    expect(parsed.schemaVersion).toBe(1);
+    expect(Object.hasOwn(parsed.schematic.components[2]?.params ?? {}, 'text')).toBe(false);
+    expect(Object.hasOwn(parsed.schematic.components[1]?.params ?? {}, 'text')).toBe(true);
+    expect(parsed.schematic.components[1]?.params.text).toBe('');
+
+    // Legacy project without params.text on anno_box / anno_label loads cleanly
+    const legacyParsed = parseProjectDocument({
+      ...base,
+      schematic: {
+        components: [
+          makeComponent(1, 'anno_box', 0, 0, 'Box', { width: 8, height: 6, lineStyle: 'dashed' }),
+          makeComponent(2, 'anno_label', 2, 2, 'Label', { fontSize: 'md' }),
+        ],
+        wires: [],
+      },
+    });
+    expect(Object.hasOwn(legacyParsed.schematic.components[0]?.params ?? {}, 'text')).toBe(false);
+    expect(Object.hasOwn(legacyParsed.schematic.components[1]?.params ?? {}, 'text')).toBe(false);
+
+    // Normalizes CRLF/CR -> LF and strips forbidden ASCII control chars while keeping \t and \n
+    const normalizedParsed = parseProjectDocument({
+      ...base,
+      schematic: {
+        components: [
+          makeComponent(1, 'anno_note', 0, 0, 'Norm', {
+            text: 'A\r\n\tB\rC\u0000\u0008\u000b\u000c\u001f\u007fD',
+          }),
+        ],
+        wires: [],
+      },
+    });
+    expect(normalizedParsed.schematic.components[0]?.params.text).toBe('A\n\tB\nCD');
+
+    // Round-trips mergeComponentParams-truncated surrogate-pair strings through parseProjectDocument cleanly
+    const truncatedStraddling = mergeComponentParams(
+      {},
+      { text: `${'a'.repeat(MAX_NOTE_TEXT_LENGTH - 1)}😀` },
+    );
+    const truncatedDoublePair = mergeComponentParams(
+      { width: 10, height: 6, lineStyle: 'dashed', fontSize: 'sm' },
+      { text: `${'a'.repeat(MAX_NOTE_TEXT_LENGTH - 2)}😀😀` },
+    );
+    const roundTrippedTruncated = parseProjectDocument(
+      JSON.parse(
+        JSON.stringify({
+          ...base,
+          schematic: {
+            components: [
+              makeComponent(1, 'anno_note', 0, 0, 'Straddling', truncatedStraddling),
+              makeComponent(2, 'anno_inline_note', 4, 0, 'Double Pair', truncatedDoublePair),
+            ],
+            wires: [],
+          },
+        }),
+      ),
+    );
+    expect(roundTrippedTruncated.schematic.components[0]?.params.text).toBe(
+      'a'.repeat(MAX_NOTE_TEXT_LENGTH - 1),
+    );
+    expect(roundTrippedTruncated.schematic.components[1]?.params.text).toBe(
+      `${'a'.repeat(MAX_NOTE_TEXT_LENGTH - 2)}😀`,
+    );
+    expect(() =>
+      encodeURIComponent(roundTrippedTruncated.schematic.components[0]?.params.text ?? ''),
+    ).not.toThrow();
+    expect(() =>
+      encodeURIComponent(roundTrippedTruncated.schematic.components[1]?.params.text ?? ''),
+    ).not.toThrow();
+
+    // toPlainProjectDocument omits undefined text and keeps empty ''
+    const plain = toPlainProjectDocument({
+      ...base,
+      schematic: {
+        components: [
+          {
+            ...makeComponent(1, 'anno_note', 0, 0, 'Undef'),
+            params: { text: undefined },
+          },
+          makeComponent(2, 'anno_note', 4, 0, 'Empty', { text: '' }),
+        ],
+        wires: [],
+      },
+    } as unknown as Parameters<typeof toPlainProjectDocument>[0]);
+    expect(plain.schematic.components[0]?.params).toEqual({});
+    expect(Object.hasOwn(plain.schematic.components[0]?.params ?? {}, 'text')).toBe(false);
+    expect(plain.schematic.components[1]?.params).toEqual({ text: '' });
+    expect(() => structuredClone(plain)).not.toThrow();
+
+    // Reject non-string params.text
+    for (const badText of [null, 123, {}, [], true]) {
+      try {
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [
+              {
+                id: 1,
+                typeId: 'anno_note',
+                x: 0,
+                y: 0,
+                rotation: 0,
+                label: 'Bad',
+                params: { text: badText },
+              },
+            ],
+            wires: [],
+          },
+        });
+        throw new Error(`Expected non-string text ${String(badText)} to throw`);
+      } catch (err) {
+        expect(err).toBeInstanceOf(StorageError);
+        expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+      }
+    }
+
+    // Reject params.text exceeding MAX_NOTE_TEXT_LENGTH after normalization
+    try {
+      parseProjectDocument({
+        ...base,
+        schematic: {
+          components: [
+            makeComponent(1, 'anno_inline_note', 0, 0, 'Too Long', {
+              width: 10,
+              height: 6,
+              lineStyle: 'dashed',
+              fontSize: 'sm',
+              text: 'a'.repeat(MAX_NOTE_TEXT_LENGTH + 1),
+            }),
+          ],
+          wires: [],
+        },
+      });
+      throw new Error('Expected overlong params.text to throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(StorageError);
+      expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+    }
+
+    // Upright 0 deg invariant for anno_note and anno_inline_note in root and Custom ICs
+    for (const typeId of ['anno_note', 'anno_inline_note'] as const) {
+      const validParams =
+        typeId === 'anno_note'
+          ? { text: 'hello' }
+          : {
+              width: 10,
+              height: 6,
+              lineStyle: 'dashed' as const,
+              fontSize: 'sm' as const,
+              text: 'hello',
+            };
+      for (const badRotation of [90, 180, 270] as const) {
+        try {
+          parseProjectDocument({
+            ...base,
+            schematic: {
+              components: [
+                {
+                  id: 1,
+                  typeId,
+                  x: 0,
+                  y: 0,
+                  rotation: badRotation,
+                  label: 'N',
+                  params: validParams,
+                },
+              ],
+              wires: [],
+            },
+          });
+          throw new Error(`Expected root ${typeId} rotation ${badRotation} to throw`);
+        } catch (err) {
+          expect(err).toBeInstanceOf(StorageError);
+          expect((err as StorageError).code).toBe('INVALID_PROJECT_DATA');
+        }
+
+        try {
+          parseProjectDocument({
+            ...base,
+            customIcs: [
+              {
+                ...ha,
+                id: asSubcircuitId(`ic-note-rot-${typeId}-${badRotation}`),
+                typeId: `custom_note_rot_${typeId}_${badRotation}`,
+                schematic: {
+                  ...ha.schematic,
+                  components: [
+                    ...ha.schematic.components,
+                    {
+                      id: 10,
+                      typeId,
+                      x: 0,
+                      y: 0,
+                      rotation: badRotation,
+                      label: 'N',
                       params: validParams,
                     },
                   ],

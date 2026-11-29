@@ -5,6 +5,7 @@ import {
   type GraphicsContext,
   Sprite,
   Text,
+  TextStyle,
   Texture,
   TilingSprite,
 } from 'pixi.js';
@@ -25,8 +26,10 @@ import {
   formatByteValue,
   getComponentDescriptor,
   getComponentPinWorldPositions,
+  isAnnotationTypeId,
   isCustomComponentTypeId,
   isPinnableIoType,
+  normalizeNoteText,
 } from '../core';
 import {
   type RendererAssets,
@@ -68,6 +71,7 @@ import {
   RENDERER_LED_COLORS,
   RENDERER_METRICS,
   RENDERER_STROKES,
+  RENDERER_TYPOGRAPHY,
   UNIT_PX,
 } from './theme';
 
@@ -352,6 +356,9 @@ interface SceneComponentEntry {
   readonly primaryLabelIsWarning: boolean;
   readonly warningPillGfx: Graphics | null;
   readonly ownedAnnoBoxGfx: Graphics | null;
+  readonly ownedNoteBodyText: Text | null;
+  readonly ownedNoteTextStyle: TextStyle | null;
+  readonly ownedAnnoClipMaskGfx: Graphics | null;
   readonly microObjects: readonly Container[];
   readonly pinEntries: readonly ScenePinEntry[];
   readonly ledLensGfx: Graphics | null;
@@ -1228,6 +1235,15 @@ export class SchematicScene {
     this.contentionOwnedPillGfx.length = 0;
 
     for (const c of this.componentList) {
+      if (c.ownedNoteBodyText !== null && !c.ownedNoteBodyText.destroyed) {
+        c.ownedNoteBodyText.mask = null;
+      }
+      if (c.ownedAnnoClipMaskGfx !== null && !c.ownedAnnoClipMaskGfx.destroyed) {
+        c.ownedAnnoClipMaskGfx.destroy({ context: true });
+      }
+      if (c.ownedNoteTextStyle !== null) {
+        c.ownedNoteTextStyle.destroy();
+      }
       if (c.warningPillGfx !== null && !c.warningPillGfx.destroyed) {
         c.warningPillGfx.destroy({ context: true });
       }
@@ -1358,6 +1374,9 @@ export class SchematicScene {
       if (c.primaryLabelText !== null) {
         c.primaryLabelText.visible =
           c.primaryLabelIsWarning || lod.showUnselectedPrimaryLabels || c.isSelected || c.hasError;
+      }
+      if (c.ownedNoteBodyText !== null) {
+        c.ownedNoteBodyText.visible = lod.showUnselectedPrimaryLabels || c.isSelected || c.hasError;
       }
       for (const m of c.microObjects) {
         m.visible = lod.showMicroLabels;
@@ -1608,7 +1627,8 @@ export class SchematicScene {
         customDef === undefined
           ? ''
           : `${customDef.name}:${customDef.inputs.map((p) => p.name).join(',')}:${customDef.outputs.map((p) => p.name).join(',')}`;
-      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.readOnly ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${comp.params.width ?? ''}|${comp.params.height ?? ''}|${comp.params.lineStyle ?? ''}|${comp.params.fontSize ?? ''}|${comp.params.pinned === true}|${isSelected}|${hasError}|${customFp}`;
+      const noteText = comp.params.text ?? '';
+      const sig = `${comp.typeId}|${comp.x},${comp.y}|${comp.rotation}|${comp.label}|${comp.params.color ?? ''}|${comp.params.readOnly ?? ''}|${comp.params.defaultState ?? ''}|${comp.params.halfPeriodTicks ?? ''}|${comp.params.value ?? ''}|${comp.params.radix ?? ''}|${comp.params.signed ?? ''}|${comp.params.activeLow ?? ''}|${comp.params.width ?? ''}|${comp.params.height ?? ''}|${comp.params.lineStyle ?? ''}|${comp.params.fontSize ?? ''}|${noteText.length}:${noteText}|${comp.params.pinned === true}|${isSelected}|${hasError}|${customFp}`;
 
       const existing = this.componentMap.get(comp.id);
       if (existing !== undefined && existing.signature === sig) {
@@ -1664,6 +1684,15 @@ export class SchematicScene {
         });
       }
     }
+    if (entry.ownedNoteBodyText !== null && !entry.ownedNoteBodyText.destroyed) {
+      entry.ownedNoteBodyText.mask = null;
+    }
+    if (entry.ownedAnnoClipMaskGfx !== null && !entry.ownedAnnoClipMaskGfx.destroyed) {
+      entry.ownedAnnoClipMaskGfx.destroy({ context: true });
+    }
+    if (entry.ownedNoteTextStyle !== null) {
+      entry.ownedNoteTextStyle.destroy();
+    }
     if (entry.warningPillGfx !== null && !entry.warningPillGfx.destroyed) {
       entry.warningPillGfx.destroy({ context: true });
     }
@@ -1706,13 +1735,13 @@ export class SchematicScene {
     outerContainer.position.set(baseX, baseY);
 
     const bodyContainer = new Container();
-    if (comp.typeId !== 'anno_box' && comp.typeId !== 'anno_label') {
+    if (!isAnnotationTypeId(comp.typeId)) {
       applyTopLeftRotationTransform(bodyContainer, baseW * UNIT_PX, baseH * UNIT_PX, comp.rotation);
     }
     outerContainer.addChild(bodyContainer);
 
     const labelContainer = new Container();
-    if (comp.typeId === 'anno_box') {
+    if (comp.typeId === 'anno_box' || comp.typeId === 'anno_inline_note') {
       this.annotationBackLayer.addChild(outerContainer);
     } else if (comp.typeId !== 'anno_label') {
       this.componentLayer.addChild(outerContainer);
@@ -1769,6 +1798,9 @@ export class SchematicScene {
     let dotMatrixVramStaging: Uint8Array | null = null;
     const lastVramDirtyGen = -1;
     let ownedAnnoBoxGfx: Graphics | null = null;
+    let ownedNoteBodyText: Text | null = null;
+    let ownedNoteTextStyle: TextStyle | null = null;
+    let ownedAnnoClipMaskGfx: Graphics | null = null;
     let primaryLabelText: Text | null = null;
     let primaryLabelIsWarning = false;
     let warningPillGfx: Graphics | null = null;
@@ -2594,7 +2626,7 @@ export class SchematicScene {
         labelContainer.addChild(pinLabel);
         microObjects.push(pinLabel);
       }
-    } else if (comp.typeId === 'anno_box') {
+    } else if (comp.typeId === 'anno_box' || comp.typeId === 'anno_inline_note') {
       const boxGrid = getAnnotationBoxGridSize(comp);
       const boxW = boxGrid.width * UNIT_PX;
       const boxH = boxGrid.height * UNIT_PX;
@@ -2625,6 +2657,13 @@ export class SchematicScene {
           cap: 'butt',
         });
       }
+      if (comp.typeId === 'anno_inline_note' && trimmedLabel.length > 0) {
+        const dividerY = RENDERER_METRICS.annoInlineNoteHeaderHeightPx;
+        annoBoxGfx
+          .moveTo(6, dividerY)
+          .lineTo(Math.max(6, boxW - 6), dividerY)
+          .stroke({ width: 1, color: RENDERER_COLORS.annoNoteDivider });
+      }
       bodyContainer.addChild(annoBoxGfx);
       ownedAnnoBoxGfx = annoBoxGfx;
 
@@ -2634,13 +2673,92 @@ export class SchematicScene {
           style: this.assets.annoBoxHeaderStyle,
           anchor: { x: 0, y: 0 },
         });
-        headerText.position.set(8, 6);
+        headerText.position.set(RENDERER_METRICS.annoInlineNotePadXPx, 6);
         headerText.tint = isSelected
           ? RENDERER_COLORS.annoLabelSelected
           : RENDERER_COLORS.labelSecondary;
         bodyContainer.addChild(headerText);
         primaryLabelText = headerText;
       }
+
+      if (comp.typeId === 'anno_inline_note') {
+        const padX = RENDERER_METRICS.annoInlineNotePadXPx;
+        const bottomPad = RENDERER_METRICS.annoInlineNoteBottomPadPx;
+        const bodyTopY =
+          trimmedLabel.length > 0
+            ? RENDERER_METRICS.annoInlineNoteBodyTopWithHeaderPx
+            : RENDERER_METRICS.annoInlineNoteBodyTopNoHeaderPx;
+        const normalizedText = normalizeNoteText(comp.params.text ?? '');
+        const isEmptyBody = normalizedText.trim().length === 0;
+        const innerW = Math.max(16, boxW - padX * 2);
+        const innerH = boxH - bodyTopY - bottomPad;
+
+        if ((!isEmptyBody || isSelected) && innerH > 0) {
+          const fontSizeKey: AnnotationFontSize =
+            comp.params.fontSize === 'md' || comp.params.fontSize === 'lg'
+              ? comp.params.fontSize
+              : 'sm';
+          const px = RENDERER_TYPOGRAPHY.annoLabelSizes[fontSizeKey];
+          ownedNoteTextStyle = new TextStyle({
+            fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+            fontSize: px,
+            fontWeight: '500',
+            fill: RENDERER_COLORS.white,
+            wordWrap: true,
+            wordWrapWidth: innerW,
+            breakWords: true,
+            lineHeight: Math.round(px * RENDERER_TYPOGRAPHY.annoInlineNoteLineHeightFactor),
+          });
+          ownedNoteBodyText = new Text({
+            text: isEmptyBody ? '[Double-click to edit note...]' : normalizedText,
+            style: ownedNoteTextStyle,
+            anchor: { x: 0, y: 0 },
+          });
+          ownedNoteBodyText.position.set(padX, bodyTopY);
+          ownedNoteBodyText.tint = isEmptyBody
+            ? RENDERER_COLORS.annoLabelPlaceholder
+            : RENDERER_COLORS.annoLabelDefault;
+          ownedNoteBodyText.alpha = isEmptyBody ? RENDERER_ALPHAS.annoLabelPlaceholder : 1;
+
+          ownedAnnoClipMaskGfx = new Graphics()
+            .rect(padX, bodyTopY, innerW, innerH)
+            .fill(RENDERER_COLORS.white);
+          ownedNoteBodyText.mask = ownedAnnoClipMaskGfx;
+          bodyContainer.addChild(ownedAnnoClipMaskGfx, ownedNoteBodyText);
+        }
+      }
+    } else if (comp.typeId === 'anno_note') {
+      const isPopulated = normalizeNoteText(comp.params.text ?? '').trim().length > 0;
+      bodyContainer.addChild(new Graphics(this.assets.annoNoteCardFill));
+      const cardOutline = new Graphics(this.assets.annoNoteCardOutline);
+      cardOutline.tint = isSelected
+        ? RENDERER_COLORS.annoNoteSelected
+        : RENDERER_COLORS.annoNoteCardStroke;
+      bodyContainer.addChild(cardOutline);
+
+      const flapOutline = new Graphics(this.assets.annoNoteFlapOutline);
+      flapOutline.tint = isSelected
+        ? RENDERER_COLORS.annoNoteSelected
+        : RENDERER_COLORS.annoNoteFlapStroke;
+      bodyContainer.addChild(flapOutline);
+
+      const linesGfx = new Graphics(
+        isPopulated ? this.assets.annoNoteLinesPopulated : this.assets.annoNoteLinesEmpty,
+      );
+      linesGfx.tint = isPopulated
+        ? RENDERER_COLORS.annoNoteLinePopulated
+        : RENDERER_COLORS.annoNoteLineEmpty;
+      bodyContainer.addChild(linesGfx);
+
+      addComponentLayerUprightText(
+        'NOTE',
+        10,
+        13,
+        { x: 0, y: 0.5 },
+        isSelected ? RENDERER_COLORS.annoNoteSelected : RENDERER_COLORS.annoNoteBadge,
+        this.assets.annoNoteBadgeStyle,
+        true,
+      );
     } else if (comp.typeId === 'anno_label') {
       const fontSize: AnnotationFontSize =
         comp.params.fontSize === 'sm' || comp.params.fontSize === 'lg'
@@ -2728,7 +2846,11 @@ export class SchematicScene {
     // 3. Primary upright 0-deg label or empty-port warning pill
     const isPort = comp.typeId === 'port_input' || comp.typeId === 'port_output';
 
-    if (comp.typeId !== 'anno_box' && comp.typeId !== 'anno_label') {
+    if (
+      comp.typeId !== 'anno_box' &&
+      comp.typeId !== 'anno_label' &&
+      comp.typeId !== 'anno_inline_note'
+    ) {
       if (trimmedLabel.length > 0) {
         const anchor = getComponentLabelAnchor(comp, isSelected, customIcs);
         primaryLabelText = new Text({
@@ -2804,6 +2926,9 @@ export class SchematicScene {
       primaryLabelIsWarning,
       warningPillGfx,
       ownedAnnoBoxGfx,
+      ownedNoteBodyText,
+      ownedNoteTextStyle,
+      ownedAnnoClipMaskGfx,
       microObjects,
       pinEntries,
       ledLensGfx,

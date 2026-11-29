@@ -1,4 +1,4 @@
-import { BufferImageSource, Container, Graphics, Sprite, Text } from 'pixi.js';
+import { BufferImageSource, Container, Graphics, Sprite, Text, TextStyle } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type CompilerDiagnostic,
@@ -2021,6 +2021,298 @@ describe('SchematicScene.ts', () => {
       expect(scene.pinnedHudLayer.visible).toBe(true);
       expect(scene.pinnedHudLayer.children).toHaveLength(10);
       expect(scene.componentLayer.children[8]).toBe(prevWorldMatrixComp);
+    } finally {
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+  });
+
+  it('renders anno_inline_note in annotationBackLayer with wrapped/masked Text, placeholder, LOD, sig rebuilds, and deterministic GPU/style disposal', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1200, height: 900 });
+
+    const populatedNote: PlacedComponent = {
+      id: asComponentId(401),
+      typeId: 'anno_inline_note',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'Opcode Reference',
+      params: {
+        width: 10,
+        height: 6,
+        lineStyle: 'solid',
+        fontSize: 'sm',
+        text: '000 ADD : A + B\n001 SUB : A - B',
+      },
+    };
+    const headerlessNote: PlacedComponent = {
+      id: asComponentId(402),
+      typeId: 'anno_inline_note',
+      x: asGridX(14),
+      y: asGridY(2),
+      rotation: 0,
+      label: '',
+      params: {
+        width: 8,
+        height: 5,
+        lineStyle: 'dashed',
+        fontSize: 'lg',
+        text: 'Headerless multiline\nbody text',
+      },
+    };
+    const emptyNote: PlacedComponent = {
+      id: asComponentId(403),
+      typeId: 'anno_inline_note',
+      x: asGridX(2),
+      y: asGridY(10),
+      rotation: 0,
+      label: 'Empty Note',
+      params: { width: 10, height: 5, lineStyle: 'dashed', fontSize: 'sm', text: '' },
+    };
+
+    const styleDestroySpy = vi.spyOn(TextStyle.prototype, 'destroy');
+    try {
+      scene.syncState({
+        components: [populatedNote, headerlessNote, emptyNote],
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [emptyNote.id],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+      });
+
+      expect(scene.annotationBackLayer.children).toHaveLength(3);
+      expect(scene.componentLayer.children).toHaveLength(0);
+      expect(scene.labelLayer.children).toHaveLength(3);
+      // labelContainers remain empty for anno_inline_note
+      for (const lc of scene.labelLayer.children) {
+        expect((lc as Container).children).toHaveLength(0);
+      }
+
+      // 1. Populated note with header + divider + wrapped masked body
+      const popBody = (scene.annotationBackLayer.children[0] as Container).children[0] as Container;
+      const popGfx = popBody.children[0] as Graphics;
+      const popHeader = popBody.children[1] as Text;
+      const popMask = popBody.children[2] as Graphics;
+      const popBodyText = popBody.children[3] as Text;
+      expect(popHeader.text).toBe('Opcode Reference');
+      expect(popHeader.position.x).toBe(8);
+      expect(popHeader.position.y).toBe(6);
+      expect(popBodyText.text).toBe('000 ADD : A + B\n001 SUB : A - B');
+      expect(popBodyText.position.x).toBe(8);
+      expect(popBodyText.position.y).toBe(30);
+      expect(popBodyText.mask).toBe(popMask);
+      expect(popBodyText.style.wordWrap).toBe(true);
+      expect(popBodyText.style.wordWrapWidth).toBe(10 * 24 - 16);
+      expect(popBodyText.style.breakWords).toBe(true);
+      expect(popBodyText.style.fontSize).toBe(12);
+      expect(popBodyText.style.lineHeight).toBe(Math.round(12 * 1.4));
+      expect(popBodyText.tint).toBe(RENDERER_COLORS.annoLabelDefault);
+
+      // 2. Headerless note collapses bodyTopY to 8 and uses lg=18px
+      const hdrlessBody = (scene.annotationBackLayer.children[1] as Container)
+        .children[0] as Container;
+      const hdrlessBodyText = hdrlessBody.children.find((ch): ch is Text => ch instanceof Text);
+      expect(hdrlessBodyText?.position.y).toBe(8);
+      expect(hdrlessBodyText?.style.fontSize).toBe(18);
+      expect(hdrlessBodyText?.style.lineHeight).toBe(Math.round(18 * 1.4));
+
+      // 3. Empty & selected note shows '[Double-click to edit note...]' placeholder
+      const emptyBody = (scene.annotationBackLayer.children[2] as Container)
+        .children[0] as Container;
+      const placeholderText = emptyBody.children.filter((ch): ch is Text => ch instanceof Text)[1];
+      expect(placeholderText?.text).toBe('[Double-click to edit note...]');
+      expect(placeholderText?.tint).toBe(RENDERER_COLORS.annoLabelPlaceholder);
+      expect(placeholderText?.alpha).toBe(RENDERER_ALPHAS.annoLabelPlaceholder);
+
+      // Shared assets.annoLabelStyles were never mutated
+      expect(assets.annoLabelStyles.sm.wordWrap).toBe(false);
+      expect(assets.annoLabelStyles.md.wordWrap).toBe(false);
+      expect(assets.annoLabelStyles.lg.wordWrap).toBe(false);
+
+      // Identical syncState & updateLiveSignals do NOT rebuild
+      const popOuterBefore = scene.annotationBackLayer.children[0];
+      scene.syncState({
+        components: [populatedNote, headerlessNote, emptyNote],
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [emptyNote.id],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+      });
+      expect(scene.annotationBackLayer.children[0]).toBe(popOuterBefore);
+      expect(() =>
+        scene.updateLiveSignals(new Uint8Array(8), 0, new Set(), () => undefined),
+      ).not.toThrow();
+
+      // LOD < 0.35 hides unselected body/header, keeps selected visible; 0.35 shows all
+      scene.setCamera({ panX: 0, panY: 0, zoom: 0.3 }, { width: 1200, height: 900 });
+      expect(popHeader.visible).toBe(false);
+      expect(popBodyText.visible).toBe(false);
+      expect(placeholderText?.visible).toBe(true);
+      scene.setCamera({ panX: 0, panY: 0, zoom: 0.35 }, { width: 1200, height: 900 });
+      expect(popHeader.visible).toBe(true);
+      expect(popBodyText.visible).toBe(true);
+
+      // Unselecting empty note hides placeholder cleanly, and changing params.text rebuilds sig
+      const editedPop: PlacedComponent = {
+        ...populatedNote,
+        params: { ...populatedNote.params, text: 'Updated line 1' },
+      };
+      scene.syncState({
+        components: [editedPop, headerlessNote, emptyNote],
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+      });
+      expect(scene.annotationBackLayer.children[0]).not.toBe(popOuterBefore);
+      // Old populated entry resources were deterministically disposed on rebuild
+      expect(popBodyText.mask ?? null).toBeNull();
+      expect(popBodyText.destroyed).toBe(true);
+      expect(popMask.destroyed).toBe(true);
+      expect(popGfx.destroyed).toBe(true);
+      expect(styleDestroySpy).toHaveBeenCalledTimes(2); // rebuilt pop + removed selected empty style
+
+      // Empty unselected note omits placeholder (headerlessNote stays at index 0; editedPop at 1; emptyNote rebuilt at 2)
+      const unselectedEmptyBody = (scene.annotationBackLayer.children[2] as Container)
+        .children[0] as Container;
+      expect(
+        unselectedEmptyBody.children.filter((ch): ch is Text => ch instanceof Text),
+      ).toHaveLength(1);
+
+      // Scene.destroy() clears mask and destroys remaining clip masks, box graphics, and styles
+      const editedPopBody = (scene.annotationBackLayer.children[1] as Container)
+        .children[0] as Container;
+      const editedMask = editedPopBody.children[2] as Graphics;
+      const editedBodyText = editedPopBody.children[3] as Text;
+      scene.destroy();
+      expect(editedBodyText.mask ?? null).toBeNull();
+      expect(editedBodyText.destroyed).toBe(true);
+      expect(editedMask.destroyed).toBe(true);
+      expect(styleDestroySpy).toHaveBeenCalledTimes(4);
+    } finally {
+      styleDestroySpy.mockRestore();
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+  });
+
+  it('renders anno_note in componentLayer with populated/empty indicators, below-card label in labelLayer, 0-deg lock, and LOD', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+    scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1000, height: 800 });
+
+    const populated: PlacedComponent = {
+      id: asComponentId(410),
+      typeId: 'anno_note',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 90, // forced upright 0 deg
+      label: 'Clock Note',
+      params: { text: '50MHz crystal' },
+    };
+    const emptyUnlabeled: PlacedComponent = {
+      id: asComponentId(411),
+      typeId: 'anno_note',
+      x: asGridX(6),
+      y: asGridY(2),
+      rotation: 0,
+      label: '',
+      params: { text: '   ' },
+    };
+
+    try {
+      scene.syncState({
+        components: [populated, emptyUnlabeled],
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [populated.id],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+      });
+
+      expect(scene.componentLayer.children).toHaveLength(2);
+      expect(scene.annotationBackLayer.children).toHaveLength(0);
+      expect(scene.labelLayer.children).toHaveLength(2);
+
+      // 0-deg rotation lock on bodyContainer
+      const popOuter = scene.componentLayer.children[0] as Container;
+      const popBody = popOuter.children[0] as Container;
+      expect(popBody.rotation).toBe(0);
+      // Populated lines context used
+      const popLinesGfx = popBody.children[3] as Graphics;
+      expect(popLinesGfx.context).toBe(assets.annoNoteLinesPopulated);
+      expect(popLinesGfx.tint).toBe(RENDERER_COLORS.annoNoteLinePopulated);
+      // NOTE micro-badge present
+      const badge = popOuter.children.find((ch): ch is Text => ch instanceof Text);
+      expect(badge?.text).toBe('NOTE');
+      expect(badge?.tint).toBe(RENDERER_COLORS.annoNoteSelected);
+
+      // Below-card optional label in labelLayer
+      const popLabelContainer = scene.labelLayer.children[0] as Container;
+      const popLabel = popLabelContainer.children[0] as Text;
+      expect(popLabel.text).toBe('Clock Note');
+      expect(popLabel.position.y).toBeGreaterThan(4 * 24);
+      expect(popLabel.anchor.x).toBe(0.5);
+      expect(popLabel.anchor.y).toBe(0);
+      expect(popLabel.tint).toBe(RENDERER_COLORS.labelSelected);
+
+      // Empty unlabeled anno_note uses empty lines context and produces zero labelLayer text / warning pill
+      const emptyOuter = scene.componentLayer.children[1] as Container;
+      const emptyBody = emptyOuter.children[0] as Container;
+      const emptyLinesGfx = emptyBody.children[3] as Graphics;
+      expect(emptyLinesGfx.context).toBe(assets.annoNoteLinesEmpty);
+      expect(emptyLinesGfx.tint).toBe(RENDERER_COLORS.annoNoteLineEmpty);
+      expect((scene.labelLayer.children[1] as Container).children).toHaveLength(0);
+
+      // LOD < 0.35 hides unselected label (after unselecting) and micro-badge
+      scene.syncState({
+        components: [populated, emptyUnlabeled],
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes: new Map(),
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+      });
+      // populated was rebuilt after unselecting, so it is now appended at index 1
+      const unselectedLabel = (scene.labelLayer.children[1] as Container).children[0] as Text;
+      const unselectedBadge = (scene.componentLayer.children[1] as Container).children.find(
+        (ch): ch is Text => ch instanceof Text,
+      );
+      expect(unselectedLabel).toBeDefined();
+      expect(unselectedBadge).toBeDefined();
+      scene.setCamera({ panX: 0, panY: 0, zoom: 0.3 }, { width: 1000, height: 800 });
+      expect(unselectedLabel.visible).toBe(false);
+      expect(unselectedBadge?.visible).toBe(false);
+      scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1000, height: 800 });
+      expect(unselectedLabel.visible).toBe(true);
+      expect(unselectedBadge?.visible).toBe(true);
     } finally {
       scene.destroy();
       destroyRendererAssets(assets);

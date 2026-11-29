@@ -26,6 +26,7 @@ import {
   LED_COLOR_TOKENS,
   type LedColor,
   type LogicLevel,
+  MAX_NOTE_TEXT_LENGTH,
   MEMORY_64K_BYTE_LENGTH,
   type MemoryChunkDto,
   MoveComponentsCommand,
@@ -69,8 +70,10 @@ import {
   isAnnotationTypeId,
   isCustomComponentTypeId,
   isLogicLevel,
+  isNoteAnnotationTypeId,
   isPinnableIoType,
   normalizeCustomIcTypeId,
+  normalizeNoteText,
   planWireSplitCommit,
   pointsToWireSegments,
   rotateRotationDeg,
@@ -115,7 +118,7 @@ import {
 export { parseAnnotationDimension } from './inspectorHelpers';
 
 export type ToolMode = 'select' | 'wire' | 'pan';
-export type ModalKind = 'none' | 'project-manager' | 'package-ic' | 'memory-detail';
+export type ModalKind = 'none' | 'project-manager' | 'package-ic' | 'memory-detail' | 'note-editor';
 export type ProjectManagerTab = 'saved' | 'samples';
 export type SamplesManifestStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type InspectorMode = 'empty' | 'single' | 'multi';
@@ -416,6 +419,7 @@ export interface WorkspaceLogic {
   readonly workerError: SimulationClientErrorInfo | null;
   readonly activeModal: ModalKind;
   readonly activeMemoryComponentId: ComponentId | null;
+  readonly activeNoteComponentId: ComponentId | null;
   readonly sessionEpoch: number;
   readonly projectManagerTab: ProjectManagerTab;
   readonly projectsList: readonly ProjectSummary[];
@@ -531,6 +535,7 @@ export interface WorkspaceLogic {
   openProjectManagerModal(): Promise<void>;
   openPackageIcModal(): void;
   openMemoryDetail(componentId: ComponentId): void;
+  openNoteEditor(componentId: ComponentId): void;
   closeModal(): void;
   clearModalError(): void;
   setProjectManagerTab(tab: ProjectManagerTab): void;
@@ -671,6 +676,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   // Modal & persistence state
   let activeModal: ModalKind = 'none';
   let activeMemoryComponentId: ComponentId | null = null;
+  let activeNoteComponentId: ComponentId | null = null;
   let projectManagerTab: ProjectManagerTab = 'saved';
   let projectsList: readonly ProjectSummary[] = [];
   let projectsLoading = false;
@@ -846,6 +852,22 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
   };
 
+  const clearNoteEditorIfTargetMissing = (): void => {
+    if (
+      activeModal === 'note-editor' &&
+      activeNoteComponentId !== null &&
+      peekIcStack.length === 0
+    ) {
+      const stillPresent = activeProject.schematic.components.some(
+        (c) => c.id === activeNoteComponentId && isNoteAnnotationTypeId(c.typeId),
+      );
+      if (!stillPresent) {
+        activeModal = 'none';
+        activeNoteComponentId = null;
+      }
+    }
+  };
+
   const isSameMemoryChunks = (
     a: readonly MemoryChunkDto[] | undefined,
     b: readonly MemoryChunkDto[] | undefined,
@@ -900,6 +922,155 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     'md',
     'lg',
   ]);
+
+  const validateComponentParams = (
+    rawParamsInput: unknown,
+    typeId: ComponentTypeId,
+  ): ComponentParams | null => {
+    if (
+      typeof rawParamsInput !== 'object' ||
+      rawParamsInput === null ||
+      Array.isArray(rawParamsInput)
+    ) {
+      return null;
+    }
+    const rawParams = rawParamsInput as ComponentParams;
+    const validatedParams: {
+      defaultState?: LogicLevel;
+      halfPeriodTicks?: number;
+      color?: LedColor;
+      value?: number;
+      radix?: DisplayRadix;
+      signed?: boolean;
+      activeLow?: boolean;
+      readOnly?: boolean;
+      initialChunks?: readonly MemoryChunkDto[];
+      width?: number;
+      height?: number;
+      lineStyle?: AnnotationLineStyle;
+      fontSize?: AnnotationFontSize;
+      text?: string;
+      pinned?: boolean;
+    } = {};
+    if (rawParams.defaultState !== undefined) {
+      if (!isLogicLevel(rawParams.defaultState)) {
+        return null;
+      }
+      validatedParams.defaultState = rawParams.defaultState === 0 ? 0 : 1;
+    }
+    if (rawParams.halfPeriodTicks !== undefined) {
+      const ticks = rawParams.halfPeriodTicks;
+      if (typeof ticks !== 'number' || !Number.isSafeInteger(ticks) || ticks < 1) {
+        return null;
+      }
+      validatedParams.halfPeriodTicks = ticks;
+    }
+    if (rawParams.color !== undefined) {
+      if (typeof rawParams.color !== 'string' || !VALID_LED_COLORS.has(rawParams.color)) {
+        return null;
+      }
+      validatedParams.color = rawParams.color;
+    }
+    if (rawParams.value !== undefined) {
+      const val = rawParams.value;
+      if (typeof val !== 'number' || !Number.isSafeInteger(val) || val < 0 || val > 255) {
+        return null;
+      }
+      validatedParams.value = val === 0 ? 0 : val;
+    }
+    if (rawParams.radix !== undefined) {
+      if (typeof rawParams.radix !== 'string' || !VALID_DISPLAY_RADICES.has(rawParams.radix)) {
+        return null;
+      }
+      validatedParams.radix = rawParams.radix;
+    }
+    if (rawParams.signed !== undefined) {
+      if (typeof rawParams.signed !== 'boolean') {
+        return null;
+      }
+      validatedParams.signed = rawParams.signed;
+    }
+    if (rawParams.activeLow !== undefined) {
+      if (typeof rawParams.activeLow !== 'boolean') {
+        return null;
+      }
+      validatedParams.activeLow = rawParams.activeLow;
+    }
+    if (rawParams.readOnly !== undefined) {
+      if (typeof rawParams.readOnly !== 'boolean') {
+        return null;
+      }
+      validatedParams.readOnly = rawParams.readOnly;
+    }
+    if (rawParams.initialChunks !== undefined) {
+      let checkedChunks: readonly ValidatedMemoryChunk[];
+      try {
+        checkedChunks = validateMemoryChunks(rawParams.initialChunks, {
+          requireOrdered: true,
+        });
+      } catch {
+        return null;
+      }
+      validatedParams.initialChunks = checkedChunks.map((chunk) => ({
+        offset: chunk.offset,
+        dataB64: chunk.dataB64,
+      }));
+    }
+    if (rawParams.width !== undefined) {
+      const w = rawParams.width;
+      if (typeof w !== 'number' || !Number.isSafeInteger(w) || w < 2 || w > 100) {
+        return null;
+      }
+      validatedParams.width = w;
+    }
+    if (rawParams.height !== undefined) {
+      const h = rawParams.height;
+      if (typeof h !== 'number' || !Number.isSafeInteger(h) || h < 2 || h > 100) {
+        return null;
+      }
+      validatedParams.height = h;
+    }
+    if (rawParams.lineStyle !== undefined) {
+      if (
+        typeof rawParams.lineStyle !== 'string' ||
+        !VALID_ANNOTATION_LINE_STYLES.has(rawParams.lineStyle)
+      ) {
+        return null;
+      }
+      validatedParams.lineStyle = rawParams.lineStyle;
+    }
+    if (rawParams.fontSize !== undefined) {
+      if (
+        typeof rawParams.fontSize !== 'string' ||
+        !VALID_ANNOTATION_FONT_SIZES.has(rawParams.fontSize)
+      ) {
+        return null;
+      }
+      validatedParams.fontSize = rawParams.fontSize;
+    }
+    if (rawParams.text !== undefined) {
+      if (typeof rawParams.text !== 'string') {
+        return null;
+      }
+      const normalizedText = normalizeNoteText(rawParams.text);
+      if (normalizedText.length > MAX_NOTE_TEXT_LENGTH) {
+        return null;
+      }
+      validatedParams.text = normalizedText;
+    }
+    if (rawParams.pinned !== undefined) {
+      if (typeof rawParams.pinned !== 'boolean') {
+        return null;
+      }
+      if (rawParams.pinned === true && !isPinnableIoType(typeId)) {
+        return null;
+      }
+      if (isPinnableIoType(typeId)) {
+        validatedParams.pinned = rawParams.pinned;
+      }
+    }
+    return validatedParams;
+  };
 
   const hasRotatableSelection = (ids: readonly ComponentId[]): boolean => {
     const idSet = new Set<ComponentId>(ids);
@@ -1384,10 +1555,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     resolvingUnsavedAction = false;
     unsavedActionResolveToken += 1;
     cancelInFlightSampleFetch(false);
-    if (activeModal === 'memory-detail') {
+    if (activeModal === 'memory-detail' || activeModal === 'note-editor') {
       activeModal = 'none';
     }
     activeMemoryComponentId = null;
+    activeNoteComponentId = null;
     clearStatusNotice(false);
     pendingLoadNetlistCount = 0;
     releaseAllButtons();
@@ -1531,6 +1703,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     pruneSelectionToSchematic(activeProject.schematic);
     clearMemoryDetailIfTargetMissing();
+    clearNoteEditorIfTargetMissing();
     compileAndUpload('preserveState');
   };
 
@@ -1550,6 +1723,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     pruneSelectionToSchematic(activeProject.schematic);
     clearMemoryDetailIfTargetMissing();
+    clearNoteEditorIfTargetMissing();
     compileAndUpload('preserveState');
     return true;
   };
@@ -1573,6 +1747,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     pruneSelectionToSchematic(activeProject.schematic);
     clearMemoryDetailIfTargetMissing();
+    clearNoteEditorIfTargetMissing();
     compileAndUpload('preserveState');
     return true;
   };
@@ -1903,6 +2078,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     cancelInFlightSampleFetch(false);
     activeModal = 'none';
     activeMemoryComponentId = null;
+    activeNoteComponentId = null;
     modalError = null;
     pendingUnsavedAction = null;
     pendingDeleteTarget = null;
@@ -2084,6 +2260,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     get activeMemoryComponentId() {
       return activeMemoryComponentId;
     },
+    get activeNoteComponentId() {
+      return activeNoteComponentId;
+    },
     get projectManagerTab() {
       return projectManagerTab;
     },
@@ -2255,6 +2434,15 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         return null;
       }
 
+      let validatedOverride: ComponentParams | undefined;
+      if (placeOptions?.params !== undefined) {
+        const checked = validateComponentParams(placeOptions.params, typeId);
+        if (checked === null) {
+          return null;
+        }
+        validatedOverride = checked;
+      }
+
       const slot =
         position !== undefined
           ? {
@@ -2265,7 +2453,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
       const mergedParams: ComponentParams = {
         ...getDefaultParams(typeId),
-        ...placeOptions?.params,
+        ...validatedOverride,
       };
 
       const rotation = isAnnotationTypeId(typeId) ? 0 : (placeOptions?.rotation ?? ghostRotation);
@@ -2434,138 +2622,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       }
       let cleanParams: ComponentParams | undefined;
       if (patch.params !== undefined) {
-        if (
-          typeof patch.params !== 'object' ||
-          patch.params === null ||
-          Array.isArray(patch.params)
-        ) {
+        const validated = validateComponentParams(patch.params, existing.typeId);
+        if (validated === null) {
           return;
         }
-        const rawParams = patch.params;
-        const validatedParams: {
-          defaultState?: LogicLevel;
-          halfPeriodTicks?: number;
-          color?: LedColor;
-          value?: number;
-          radix?: DisplayRadix;
-          signed?: boolean;
-          activeLow?: boolean;
-          readOnly?: boolean;
-          initialChunks?: readonly MemoryChunkDto[];
-          width?: number;
-          height?: number;
-          lineStyle?: AnnotationLineStyle;
-          fontSize?: AnnotationFontSize;
-          pinned?: boolean;
-        } = {};
-        if (rawParams.defaultState !== undefined) {
-          if (!isLogicLevel(rawParams.defaultState)) {
-            return;
-          }
-          validatedParams.defaultState = rawParams.defaultState === 0 ? 0 : 1;
-        }
-        if (rawParams.halfPeriodTicks !== undefined) {
-          const ticks = rawParams.halfPeriodTicks;
-          if (typeof ticks !== 'number' || !Number.isSafeInteger(ticks) || ticks < 1) {
-            return;
-          }
-          validatedParams.halfPeriodTicks = ticks;
-        }
-        if (rawParams.color !== undefined) {
-          if (typeof rawParams.color !== 'string' || !VALID_LED_COLORS.has(rawParams.color)) {
-            return;
-          }
-          validatedParams.color = rawParams.color;
-        }
-        if (rawParams.value !== undefined) {
-          const val = rawParams.value;
-          if (typeof val !== 'number' || !Number.isSafeInteger(val) || val < 0 || val > 255) {
-            return;
-          }
-          validatedParams.value = val === 0 ? 0 : val;
-        }
-        if (rawParams.radix !== undefined) {
-          if (typeof rawParams.radix !== 'string' || !VALID_DISPLAY_RADICES.has(rawParams.radix)) {
-            return;
-          }
-          validatedParams.radix = rawParams.radix;
-        }
-        if (rawParams.signed !== undefined) {
-          if (typeof rawParams.signed !== 'boolean') {
-            return;
-          }
-          validatedParams.signed = rawParams.signed;
-        }
-        if (rawParams.activeLow !== undefined) {
-          if (typeof rawParams.activeLow !== 'boolean') {
-            return;
-          }
-          validatedParams.activeLow = rawParams.activeLow;
-        }
-        if (rawParams.readOnly !== undefined) {
-          if (typeof rawParams.readOnly !== 'boolean') {
-            return;
-          }
-          validatedParams.readOnly = rawParams.readOnly;
-        }
-        if (rawParams.initialChunks !== undefined) {
-          let checkedChunks: readonly ValidatedMemoryChunk[];
-          try {
-            checkedChunks = validateMemoryChunks(rawParams.initialChunks, {
-              requireOrdered: true,
-            });
-          } catch {
-            return;
-          }
-          validatedParams.initialChunks = checkedChunks.map((chunk) => ({
-            offset: chunk.offset,
-            dataB64: chunk.dataB64,
-          }));
-        }
-        if (rawParams.width !== undefined) {
-          const w = rawParams.width;
-          if (typeof w !== 'number' || !Number.isSafeInteger(w) || w < 2 || w > 100) {
-            return;
-          }
-          validatedParams.width = w;
-        }
-        if (rawParams.height !== undefined) {
-          const h = rawParams.height;
-          if (typeof h !== 'number' || !Number.isSafeInteger(h) || h < 2 || h > 100) {
-            return;
-          }
-          validatedParams.height = h;
-        }
-        if (rawParams.lineStyle !== undefined) {
-          if (
-            typeof rawParams.lineStyle !== 'string' ||
-            !VALID_ANNOTATION_LINE_STYLES.has(rawParams.lineStyle)
-          ) {
-            return;
-          }
-          validatedParams.lineStyle = rawParams.lineStyle;
-        }
-        if (rawParams.fontSize !== undefined) {
-          if (
-            typeof rawParams.fontSize !== 'string' ||
-            !VALID_ANNOTATION_FONT_SIZES.has(rawParams.fontSize)
-          ) {
-            return;
-          }
-          validatedParams.fontSize = rawParams.fontSize;
-        }
-        if (rawParams.pinned !== undefined) {
-          if (typeof rawParams.pinned !== 'boolean') {
-            return;
-          }
-          if (rawParams.pinned === true && !isPinnableIoType(existing.typeId)) {
-            return;
-          }
-          if (isPinnableIoType(existing.typeId)) {
-            validatedParams.pinned = rawParams.pinned;
-          }
-        }
-        cleanParams = validatedParams;
+        cleanParams = validated;
       }
       const isAnnotation = isAnnotationTypeId(existing.typeId);
       const nextRotation = isAnnotation ? undefined : patch.rotation;
@@ -2574,6 +2635,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       const yChanged = cleanY !== undefined && cleanY !== existing.y;
       const labelChanged = patch.label !== undefined && patch.label !== existing.label;
       const rotChanged = effectiveRotation !== existing.rotation;
+      const defaultParams = getDefaultParams(existing.typeId);
       const paramsChanged =
         cleanParams !== undefined &&
         Object.entries(cleanParams).some(([key, value]) => {
@@ -2585,6 +2647,12 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           }
           if (key === 'pinned') {
             return (existing.params.pinned === true) !== (value === true);
+          }
+          if (key === 'text') {
+            return (existing.params.text ?? '') !== value;
+          }
+          if (key === 'width' || key === 'height' || key === 'lineStyle' || key === 'fontSize') {
+            return (existing.params[key] ?? defaultParams[key]) !== value;
           }
           return (existing.params as Record<string, unknown>)[key] !== value;
         });
@@ -2718,9 +2786,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       if (disposed || !isCustomComponentTypeId(typeId)) return;
       if (!getCustomIcRegistry().has(typeId)) return;
       if (peekIcStack.at(-1) === typeId) return;
-      if (activeModal === 'memory-detail') {
+      if (activeModal === 'memory-detail' || activeModal === 'note-editor') {
         activeModal = 'none';
         activeMemoryComponentId = null;
+        activeNoteComponentId = null;
       }
       peekIcStack = [...peekIcStack, typeId];
       selectedComponentIds = [];
@@ -2737,9 +2806,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     exitIcPeek() {
       if (disposed || peekIcStack.length === 0) return;
-      if (activeModal === 'memory-detail') {
+      if (activeModal === 'memory-detail' || activeModal === 'note-editor') {
         activeModal = 'none';
         activeMemoryComponentId = null;
+        activeNoteComponentId = null;
       }
       peekIcStack = peekIcStack.slice(0, -1);
       syncPeekCache();
@@ -2748,9 +2818,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     exitAllIcPeek() {
       if (disposed || peekIcStack.length === 0) return;
-      if (activeModal === 'memory-detail') {
+      if (activeModal === 'memory-detail' || activeModal === 'note-editor') {
         activeModal = 'none';
         activeMemoryComponentId = null;
+        activeNoteComponentId = null;
       }
       peekIcStack = [];
       syncPeekCache();
@@ -3112,6 +3183,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       projectManagerTab = 'saved';
       activeModal = 'project-manager';
       activeMemoryComponentId = null;
+      activeNoteComponentId = null;
       modalError = null;
       pendingUnsavedAction = null;
       pendingDeleteTarget = null;
@@ -3129,6 +3201,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       cancelInFlightSampleFetch(false);
       activeModal = 'package-ic';
       activeMemoryComponentId = null;
+      activeNoteComponentId = null;
       packageIcName = '';
       modalError = null;
       notify();
@@ -3152,8 +3225,33 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       modalError = null;
       pendingUnsavedAction = null;
       pendingDeleteTarget = null;
+      activeNoteComponentId = null;
       activeModal = 'memory-detail';
       activeMemoryComponentId = componentId;
+      notify();
+    },
+
+    openNoteEditor(componentId) {
+      if (disposed) return;
+      const sourceComponents =
+        cachedPeekIc !== null
+          ? cachedPeekIc.schematic.components
+          : activeProject.schematic.components;
+      const comp = sourceComponents.find((c) => c.id === componentId);
+      if (comp === undefined || !isNoteAnnotationTypeId(comp.typeId)) return;
+      modalSessionToken += 1;
+      projectsListToken += 1;
+      projectsLoading = false;
+      resolvingUnsavedAction = false;
+      unsavedActionResolveToken += 1;
+      cancelInFlightManifestFetch(false);
+      cancelInFlightSampleFetch(false);
+      modalError = null;
+      pendingUnsavedAction = null;
+      pendingDeleteTarget = null;
+      activeMemoryComponentId = null;
+      activeModal = 'note-editor';
+      activeNoteComponentId = componentId;
       notify();
     },
 

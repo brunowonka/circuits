@@ -49,15 +49,17 @@
         },
         {
           "id": 4,
-          "typeId": "anno_box",
+          "typeId": "anno_inline_note",
           "x": 42,
           "y": 5,
           "rotation": 0,
           "label": "Opcode Reference (op[2:0])",
           "params": {
             "width": 18,
-            "height": 19,
-            "lineStyle": "solid"
+            "height": 10,
+            "lineStyle": "solid",
+            "fontSize": "sm",
+            "text": "000 ADD : A + B\n001 SUB : A - B\n010 ROL : Rotate A Left\n011 ROR : Rotate A Right\n100 AND : A & B\n101 OR  : A | B\n110 XOR : A ^ B\n111 NEG : -A (2's comp)"
           }
         },
         {
@@ -168,94 +170,6 @@
           "y": 34,
           "rotation": 0,
           "label": "op[2:0] only; bits [7:3] unused",
-          "params": {
-            "fontSize": "sm"
-          }
-        },
-        {
-          "id": 15,
-          "typeId": "anno_label",
-          "x": 43,
-          "y": 7,
-          "rotation": 0,
-          "label": "000 ADD : A + B",
-          "params": {
-            "fontSize": "sm"
-          }
-        },
-        {
-          "id": 16,
-          "typeId": "anno_label",
-          "x": 43,
-          "y": 9,
-          "rotation": 0,
-          "label": "001 SUB : A - B",
-          "params": {
-            "fontSize": "sm"
-          }
-        },
-        {
-          "id": 17,
-          "typeId": "anno_label",
-          "x": 43,
-          "y": 11,
-          "rotation": 0,
-          "label": "010 ROL : Rotate A Left",
-          "params": {
-            "fontSize": "sm"
-          }
-        },
-        {
-          "id": 18,
-          "typeId": "anno_label",
-          "x": 43,
-          "y": 13,
-          "rotation": 0,
-          "label": "011 ROR : Rotate A Right",
-          "params": {
-            "fontSize": "sm"
-          }
-        },
-        {
-          "id": 19,
-          "typeId": "anno_label",
-          "x": 43,
-          "y": 15,
-          "rotation": 0,
-          "label": "100 AND : A & B",
-          "params": {
-            "fontSize": "sm"
-          }
-        },
-        {
-          "id": 20,
-          "typeId": "anno_label",
-          "x": 43,
-          "y": 17,
-          "rotation": 0,
-          "label": "101 OR  : A | B",
-          "params": {
-            "fontSize": "sm"
-          }
-        },
-        {
-          "id": 21,
-          "typeId": "anno_label",
-          "x": 43,
-          "y": 19,
-          "rotation": 0,
-          "label": "110 XOR : A ^ B",
-          "params": {
-            "fontSize": "sm"
-          }
-        },
-        {
-          "id": 22,
-          "typeId": "anno_label",
-          "x": 43,
-          "y": 21,
-          "rotation": 0,
-          "label": "111 NEG : -A (2's comp)",
           "params": {
             "fontSize": "sm"
           }

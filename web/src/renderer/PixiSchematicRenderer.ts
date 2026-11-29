@@ -120,6 +120,8 @@ export interface SchematicRendererCallbacks {
   ) => void;
   /** Invoked when the user double-clicks a `mem_rw_64k` component body in Select mode. */
   readonly onOpenMemoryDetail?: (componentId: ComponentId) => void;
+  /** Invoked when the user double-clicks an `anno_note` or `anno_inline_note` in Select mode. */
+  readonly onOpenNoteEditor?: (componentId: ComponentId) => void;
 }
 
 export interface PixiApplicationLike {
@@ -597,6 +599,9 @@ export class PixiSchematicRenderer {
         case 'open-memory-detail':
           this.callbacks.onOpenMemoryDetail?.(eff.componentId);
           break;
+        case 'open-note-editor':
+          this.callbacks.onOpenNoteEditor?.(eff.componentId);
+          break;
       }
     }
   }
@@ -684,7 +689,10 @@ export class PixiSchematicRenderer {
       const input = toPointerInput(ev);
       const effects = this.interaction.handlePointerUp(input, false);
       handledDoubleClickInPointerUp = effects.some(
-        (eff) => eff.type === 'open-memory-detail' || eff.type === 'camera-changed',
+        (eff) =>
+          eff.type === 'open-memory-detail' ||
+          eff.type === 'open-note-editor' ||
+          eff.type === 'camera-changed',
       );
       this.applyInteractionPass(effects);
     };

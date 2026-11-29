@@ -2364,4 +2364,168 @@ describe('interaction.ts', () => {
     ).toEqual([{ type: 'press-button', componentId: btn.id }]);
     expect(ctrl.handleWindowBlur()).toEqual([{ type: 'release-button', componentId: btn.id }]);
   });
+
+  it('supports 4-corner resize, 0-deg armed ghost, hollow marquee, and double-click open-note-editor (editable + readOnly Peek) for anno_note & anno_inline_note', () => {
+    const inlineNote: PlacedComponent = {
+      id: asComponentId(601),
+      typeId: 'anno_inline_note',
+      x: asGridX(10),
+      y: asGridY(10),
+      rotation: 0,
+      label: 'Notes',
+      params: { width: 10, height: 6, lineStyle: 'dashed', fontSize: 'sm', text: 'Line 1\nLine 2' },
+    }; // [240..480, 240..384], NW handle (234, 234), SE handle (486, 390)
+    const noteCard: PlacedComponent = {
+      id: asComponentId(602),
+      typeId: 'anno_note',
+      x: asGridX(2),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'Card',
+      params: { text: 'Hello' },
+    }; // [48..96, 48..96], center (72, 72)
+    const wireBehindCard = makeWire('w_note', 1, 3, 5, 3); // y=72 passes behind noteCard
+    const ram = makeComp(603, 'mem_rw_64k', 24, 2); // [576..744, 48..768], body center (672, 168)
+    const enclosedGate = makeComp(604, 'gate_not', 14, 13); // inside lower hollow interior of inlineNote
+    const schematic: SchematicDocument = {
+      components: [inlineNote, noteCard, ram, enclosedGate],
+      wires: [wireBehindCard],
+    };
+
+    // 1. Armed ghost preview locks both note types to 0 deg
+    for (const typeId of ['anno_note', 'anno_inline_note'] as const) {
+      const ghostCtrl = createCanvasInteractionController(
+        makeCtx({ armedComponentTypeId: typeId, ghostRotation: 90 }),
+      );
+      ghostCtrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 200, screenY: 200 });
+      expect(ghostCtrl.getSnapshot().ghostPreview?.rotation).toBe(0);
+    }
+
+    // 2. 4-corner resize on anno_inline_note with [2..100] clamping & updateContext retention
+    const resizeCtrl = createCanvasInteractionController(
+      makeCtx({ schematic, selectedComponentIds: [inlineNote.id] }),
+    );
+    resizeCtrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 486, screenY: 390 });
+    expect(resizeCtrl.getSnapshot().mode).toBe('resizing-annotation');
+    resizeCtrl.updateContext(makeCtx({ schematic, selectedComponentIds: [inlineNote.id] }));
+    expect(resizeCtrl.getSnapshot().mode).toBe('resizing-annotation');
+    resizeCtrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 486 + 2 * UNIT_PX,
+      screenY: 390 + 1 * UNIT_PX,
+    });
+    expect(
+      resizeCtrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 486 + 2 * UNIT_PX,
+        screenY: 390 + 1 * UNIT_PX,
+      }),
+    ).toEqual([
+      {
+        type: 'resize-annotation-box',
+        componentId: inlineNote.id,
+        x: asGridX(10),
+        y: asGridY(10),
+        width: 12,
+        height: 7,
+      },
+    ]);
+
+    // 3. Hollow-interior marquee starting in unoccupied interior (440, 370) sweeping across body text skips inlineNote, selects enclosedGate
+    const ctrl = createCanvasInteractionController(makeCtx({ schematic }));
+    ctrl.handlePointerDown({ pointerId: 2, button: 0, screenX: 440, screenY: 370 });
+    ctrl.handlePointerMove({ pointerId: 2, button: 0, screenX: 250, screenY: 272 });
+    expect(ctrl.handlePointerUp({ pointerId: 2, button: 0, screenX: 250, screenY: 272 })).toEqual([
+      { type: 'select', componentIds: [enclosedGate.id], wireIds: [] },
+    ]);
+
+    // 4. Editable double-click emits open-note-editor on anno_note (even over wire) and anno_inline_note (header, body, border)
+    ctrl.handlePointerDown({ pointerId: 3, button: 0, screenX: 72, screenY: 72, detail: 1 });
+    ctrl.handlePointerUp({ pointerId: 3, button: 0, screenX: 72, screenY: 72, detail: 1 });
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 72, screenY: 72, detail: 2 }),
+    ).toEqual([{ type: 'open-note-editor', componentId: noteCard.id }]);
+
+    // Synthetic detail: 2 on inlineNote body text (256, 278)
+    expect(
+      ctrl.handlePointerDown({ pointerId: 4, button: 0, screenX: 256, screenY: 278, detail: 2 }),
+    ).toEqual([{ type: 'select', componentIds: [inlineNote.id], wireIds: [] }]);
+    expect(
+      ctrl.handlePointerUp({ pointerId: 4, button: 0, screenX: 256, screenY: 278, detail: 2 }),
+    ).toEqual([{ type: 'open-note-editor', componentId: inlineNote.id }]);
+
+    // Unoccupied hollow interior of inlineNote (460, 368) does NOT open note editor
+    ctrl.handlePointerDown({ pointerId: 5, button: 0, screenX: 460, screenY: 368, detail: 2 });
+    ctrl.handlePointerUp({ pointerId: 5, button: 0, screenX: 460, screenY: 368, detail: 2 });
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 460, screenY: 368, detail: 2 }),
+    ).toEqual([]);
+
+    // Drag > 4px on noteCard suppresses double-click
+    ctrl.handlePointerDown({ pointerId: 6, button: 0, screenX: 72, screenY: 72, detail: 1 });
+    ctrl.handlePointerMove({ pointerId: 6, button: 0, screenX: 82, screenY: 72 });
+    ctrl.handlePointerUp({ pointerId: 6, button: 0, screenX: 82, screenY: 72, detail: 1 });
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 82, screenY: 72, detail: 2 }),
+    ).toEqual([]);
+
+    // 5. Custom IC Peek (readOnly: true): allows open-note-editor (synthetic & native, <= 4px jitter), blocks > 4px pan, middle-mouse, toolMode: 'pan', and mem_rw_64k
+    ctrl.updateContext(makeCtx({ schematic, readOnly: true }));
+
+    // Native detail: 0 -> dblclick(detail: 2) with <= 3px jitter on noteCard
+    ctrl.handlePointerDown({ pointerId: 10, button: 0, screenX: 72, screenY: 72, detail: 0 });
+    ctrl.handlePointerMove({ pointerId: 10, button: 0, screenX: 74, screenY: 73 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 10, button: 0, screenX: 74, screenY: 73, detail: 0 }),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 74, screenY: 73, detail: 2 }),
+    ).toEqual([{ type: 'open-note-editor', componentId: noteCard.id }]);
+
+    // Synthetic detail: 2 on inlineNote in readOnly mode
+    ctrl.handlePointerDown({ pointerId: 11, button: 0, screenX: 256, screenY: 278, detail: 2 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 11, button: 0, screenX: 256, screenY: 278, detail: 2 }),
+    ).toEqual([{ type: 'open-note-editor', componentId: inlineNote.id }]);
+
+    // > 4px pan starting on noteCard in readOnly suppresses open-note-editor
+    ctrl.handlePointerDown({ pointerId: 12, button: 0, screenX: 72, screenY: 72, detail: 1 });
+    ctrl.handlePointerMove({ pointerId: 12, button: 0, screenX: 80, screenY: 72 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 12, button: 0, screenX: 80, screenY: 72, detail: 2 }),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 80, screenY: 72, detail: 2 }),
+    ).toEqual([]);
+
+    // Middle-mouse click on noteCard suppresses open-note-editor
+    ctrl.handlePointerDown({ pointerId: 13, button: 1, screenX: 72, screenY: 72, detail: 2 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 13, button: 1, screenX: 72, screenY: 72, detail: 2 }),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 1, screenX: 72, screenY: 72, detail: 2 }),
+    ).toEqual([]);
+
+    // mem_rw_64k stays strictly blocked in readOnly: true
+    ctrl.handlePointerDown({ pointerId: 14, button: 0, screenX: 672, screenY: 168, detail: 2 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 14, button: 0, screenX: 672, screenY: 168, detail: 2 }),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 672, screenY: 168, detail: 2 }),
+    ).toEqual([]);
+
+    // toolMode: 'pan' in readOnly suppresses open-note-editor
+    ctrl.updateContext(makeCtx({ schematic, readOnly: true, toolMode: 'pan' }));
+    ctrl.handlePointerDown({ pointerId: 15, button: 0, screenX: 72, screenY: 72, detail: 2 });
+    expect(
+      ctrl.handlePointerUp({ pointerId: 15, button: 0, screenX: 72, screenY: 72, detail: 2 }),
+    ).toEqual([]);
+    expect(
+      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 72, screenY: 72, detail: 2 }),
+    ).toEqual([]);
+  });
 });

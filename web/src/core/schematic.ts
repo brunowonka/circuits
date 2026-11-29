@@ -3,7 +3,7 @@ import type { BuiltinComponentTypeId, MemoryChunkDto } from './netlist';
 
 export type PortMarkerTypeId = 'port_input' | 'port_output';
 
-export type AnnotationTypeId = 'anno_box' | 'anno_label';
+export type AnnotationTypeId = 'anno_box' | 'anno_label' | 'anno_note' | 'anno_inline_note';
 
 export type AnnotationLineStyle = 'dashed' | 'solid';
 
@@ -39,6 +39,7 @@ export interface ComponentParams {
   readonly height?: number;
   readonly lineStyle?: AnnotationLineStyle;
   readonly fontSize?: AnnotationFontSize;
+  readonly text?: string;
   readonly pinned?: boolean;
 }
 
@@ -176,8 +177,44 @@ export function isPortMarkerTypeId(typeId: string): typeId is PortMarkerTypeId {
   return typeId === 'port_input' || typeId === 'port_output';
 }
 
+export const MAX_NOTE_TEXT_LENGTH = 16_384;
+
 export function isAnnotationTypeId(typeId: string): typeId is AnnotationTypeId {
-  return typeId === 'anno_box' || typeId === 'anno_label';
+  return (
+    typeId === 'anno_box' ||
+    typeId === 'anno_label' ||
+    typeId === 'anno_note' ||
+    typeId === 'anno_inline_note'
+  );
+}
+
+export function isNoteAnnotationTypeId(typeId: string): typeId is 'anno_note' | 'anno_inline_note' {
+  return typeId === 'anno_note' || typeId === 'anno_inline_note';
+}
+
+export function isResizableAnnotationTypeId(
+  typeId: string,
+): typeId is 'anno_box' | 'anno_inline_note' {
+  return typeId === 'anno_box' || typeId === 'anno_inline_note';
+}
+
+export function normalizeNoteText(raw: string): string {
+  const lf = raw.replace(/\r\n?/g, '\n');
+  let out = '';
+  let start = 0;
+  for (let i = 0; i < lf.length; i++) {
+    const code = lf.charCodeAt(i);
+    if ((code < 0x20 && code !== 0x09 && code !== 0x0a) || code === 0x7f) {
+      if (i > start) {
+        out += lf.slice(start, i);
+      }
+      start = i + 1;
+    }
+  }
+  if (start === 0) {
+    return lf;
+  }
+  return start < lf.length ? out + lf.slice(start) : out;
 }
 
 export function isCustomComponentTypeId(typeId: string): typeId is CustomComponentTypeId {

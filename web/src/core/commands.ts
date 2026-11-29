@@ -26,6 +26,7 @@ import {
   type CustomIcRegistry,
   type DisplayRadix,
   type LedColor,
+  MAX_NOTE_TEXT_LENGTH,
   type PlacedComponent,
   type ProjectDocument,
   type RotationDeg,
@@ -34,6 +35,7 @@ import {
   type WireSegment,
   isAnnotationTypeId,
   isPinnableIoType,
+  normalizeNoteText,
   rotateRotationDeg,
   withComponentIsolatedPins,
 } from './schematic';
@@ -463,6 +465,7 @@ export function mergeComponentParams(
     height?: number;
     lineStyle?: AnnotationLineStyle;
     fontSize?: AnnotationFontSize;
+    text?: string;
     pinned?: boolean;
   } = {};
 
@@ -512,6 +515,22 @@ export function mergeComponentParams(
 
   const fontSize = Object.hasOwn(patch, 'fontSize') ? patch.fontSize : base.fontSize;
   if (fontSize !== undefined) merged.fontSize = fontSize;
+
+  const text = Object.hasOwn(patch, 'text') ? patch.text : base.text;
+  if (typeof text === 'string') {
+    const normalized = normalizeNoteText(text);
+    if (normalized.length > MAX_NOTE_TEXT_LENGTH) {
+      const high = normalized.charCodeAt(MAX_NOTE_TEXT_LENGTH - 1);
+      const low = normalized.charCodeAt(MAX_NOTE_TEXT_LENGTH);
+      const cut =
+        high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff
+          ? MAX_NOTE_TEXT_LENGTH - 1
+          : MAX_NOTE_TEXT_LENGTH;
+      merged.text = normalized.slice(0, cut);
+    } else {
+      merged.text = normalized;
+    }
+  }
 
   const pinned = Object.hasOwn(patch, 'pinned') ? patch.pinned : base.pinned;
   if (pinned === true) merged.pinned = true;

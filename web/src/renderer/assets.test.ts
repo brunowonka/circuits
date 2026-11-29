@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createRendererAssets,
   destroyRendererAssets,
@@ -97,6 +97,11 @@ describe('assets.ts', () => {
       assets.asciiDisplayHousing,
       assets.dotMatrixHousing,
       assets.dotMatrixGridOverlay,
+      assets.annoNoteCardFill,
+      assets.annoNoteCardOutline,
+      assets.annoNoteFlapOutline,
+      assets.annoNoteLinesPopulated,
+      assets.annoNoteLinesEmpty,
       assets.unknownFallback,
     ];
     for (const ctx of sharedContexts) {
@@ -106,9 +111,14 @@ describe('assets.ts', () => {
     expect(assets.badgeMicroStyle.fontSize).toBe(8);
     expect(assets.asciiDisplayStyle.fontSize).toBe(13);
     expect(assets.annoBoxHeaderStyle.fontSize).toBe(11);
+    expect(assets.annoNoteBadgeStyle.fontSize).toBe(7);
+    expect(assets.annoNoteBadgeStyle.fontWeight).toBe('700');
     expect(assets.annoLabelStyles.sm.fontSize).toBe(12);
     expect(assets.annoLabelStyles.md.fontSize).toBe(14);
     expect(assets.annoLabelStyles.lg.fontSize).toBe(18);
+    expect(assets.annoLabelStyles.sm.wordWrap).toBe(false);
+    expect(assets.annoLabelStyles.md.wordWrap).toBe(false);
+    expect(assets.annoLabelStyles.lg.wordWrap).toBe(false);
 
     // Custom IC body cache reuses identical height contexts
     const ic3a = getOrCreateCustomIcBodyContext(assets, 3);
@@ -117,8 +127,10 @@ describe('assets.ts', () => {
     expect(ic3a).toBe(ic3b);
     expect(ic5).not.toBe(ic3a);
 
+    const badgeStyleDestroySpy = vi.spyOn(assets.annoNoteBadgeStyle, 'destroy');
     destroyRendererAssets(assets);
     expect(assets.destroyed).toBe(true);
+    expect(badgeStyleDestroySpy).toHaveBeenCalledTimes(1);
     expect(assets.ledHaloTexture.destroyed).toBe(true);
     expect(assets.gridDotTexture.destroyed).toBe(true);
     for (const ctx of sharedContexts) {

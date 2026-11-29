@@ -43,6 +43,16 @@ export const RENDERER_METRICS = {
   dotMatrixViewportPx: 224,
   muxTrapezoidInsetPx: 8,
   muxTrapezoidVerticalMarginPx: 6,
+  // Multiline note & inline note metrics (`REQ-EDIT-010`, `14-multiline-notes.md`)
+  annoNoteSizePx: 48,
+  annoNoteCardInsetPx: 6,
+  annoNoteCardSizePx: 36,
+  annoNoteDogEarPx: 10,
+  annoInlineNotePadXPx: 8,
+  annoInlineNoteHeaderHeightPx: 24,
+  annoInlineNoteBodyTopWithHeaderPx: 30,
+  annoInlineNoteBodyTopNoHeaderPx: 8,
+  annoInlineNoteBottomPadPx: 8,
 } as const;
 
 /** Dark Hardware CAD 24-bit RGB hex tokens synchronized 1:1 with `web/src/ui/styles/tokens.css`. */
@@ -127,6 +137,17 @@ export const RENDERER_COLORS = {
   annoLabelDefault: 0xe6edf3,
   annoLabelSelected: 0x93c5fd,
   annoLabelPlaceholder: 0x8b949e,
+  // Multiline note & inline note (`REQ-EDIT-010`, `14-multiline-notes.md`)
+  annoNoteCardFill: 0x161b22,
+  annoNoteFlapFill: 0x1c2128,
+  annoNoteCardStroke: 0xb1bac4,
+  annoNoteFlapStroke: 0x6e7681,
+  annoNoteBadge: 0x8b949e,
+  annoNoteHover: 0x60a5fa,
+  annoNoteSelected: 0x93c5fd,
+  annoNoteDivider: 0x30363d,
+  annoNoteLinePopulated: 0xe6edf3,
+  annoNoteLineEmpty: 0x484f58,
   // Corner-anchored pinned HUD (`REQ-REND-006`, `13-zoom-pinned-io-components.md`)
   pinnedSkirt: 0x010409,
   pinnedTrayFill: 0x161b22,
@@ -235,6 +256,11 @@ export const RENDERER_STROKES = {
   annoBoxStrokePx: 1.5,
   annoBoxDash: [6, 4] as readonly [number, number],
   annoBoxCornerRadiusPx: 4,
+  annoNoteCardStrokePx: 1.75,
+  annoNoteFlapStrokePx: 1.25,
+  annoNoteLineStrokePx: 1.75,
+  annoNoteEmptyLineStrokePx: 1.5,
+  annoNoteEmptyLineDash: [3, 2] as readonly [number, number],
 } as const;
 
 export interface RendererLedColorPair {
@@ -272,6 +298,9 @@ export const RENDERER_TYPOGRAPHY = {
   labelMarginLedPx: 14,
   annoBoxHeaderSizePx: 11,
   annoBoxHeaderWeight: '600',
+  annoNoteBadgeSizePx: 7,
+  annoNoteBadgeWeight: '700',
+  annoInlineNoteLineHeightFactor: 1.4,
   pinnedLabelSizePx: 10,
   pinnedLabelWeight: '600',
   annoLabelSizes: {
@@ -279,4 +308,32 @@ export const RENDERER_TYPOGRAPHY = {
     md: 14,
     lg: 18,
   } as const,
+} as const;
+
+/** Structured dark-CAD theme constants for `anno_note` and `anno_inline_note` (`REQ-EDIT-010`). */
+export const RENDERER_ANNO_NOTE = {
+  colors: {
+    cardFill: RENDERER_COLORS.annoNoteCardFill,
+    flapFill: RENDERER_COLORS.annoNoteFlapFill,
+    cardStroke: RENDERER_COLORS.annoNoteCardStroke,
+    border: RENDERER_COLORS.annoNoteFlapStroke,
+    foldAndBadge: RENDERER_COLORS.annoNoteBadge,
+    hoverAccent: RENDERER_COLORS.annoNoteHover,
+    selectedAccent: RENDERER_COLORS.annoNoteSelected,
+    headerDivider: RENDERER_COLORS.annoNoteDivider,
+    linePopulated: RENDERER_COLORS.annoNoteLinePopulated,
+    lineEmpty: RENDERER_COLORS.annoNoteLineEmpty,
+  },
+  metrics: {
+    sizePx: RENDERER_METRICS.annoNoteSizePx,
+    cardInsetPx: RENDERER_METRICS.annoNoteCardInsetPx,
+    cardSizePx: RENDERER_METRICS.annoNoteCardSizePx,
+    dogEarPx: RENDERER_METRICS.annoNoteDogEarPx,
+    padXPx: RENDERER_METRICS.annoInlineNotePadXPx,
+    headerHeightPx: RENDERER_METRICS.annoInlineNoteHeaderHeightPx,
+    bodyTopWithHeaderPx: RENDERER_METRICS.annoInlineNoteBodyTopWithHeaderPx,
+    bodyTopNoHeaderPx: RENDERER_METRICS.annoInlineNoteBodyTopNoHeaderPx,
+    bottomPadPx: RENDERER_METRICS.annoInlineNoteBottomPadPx,
+    lineHeightFactor: RENDERER_TYPOGRAPHY.annoInlineNoteLineHeightFactor,
+  },
 } as const;

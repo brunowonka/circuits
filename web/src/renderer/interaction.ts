@@ -18,6 +18,8 @@ import {
   computeRubberBandPlan,
   getComponentDescriptor,
   isAnnotationTypeId,
+  isNoteAnnotationTypeId,
+  isResizableAnnotationTypeId,
 } from '../core';
 import {
   type CameraState,
@@ -160,7 +162,8 @@ export type InteractionEffect =
       readonly width: number;
       readonly height: number;
     }
-  | { readonly type: 'open-memory-detail'; readonly componentId: ComponentId };
+  | { readonly type: 'open-memory-detail'; readonly componentId: ComponentId }
+  | { readonly type: 'open-note-editor'; readonly componentId: ComponentId };
 
 export interface InteractionHoverState {
   readonly kind: 'none' | 'component' | 'pin' | 'wire' | 'inner-actuator' | 'resize-handle';
@@ -230,8 +233,12 @@ export interface InteractionSnapshot {
 interface InternalPanState {
   readonly pointerId: number;
   readonly button: number;
+  readonly startScreenX: number;
+  readonly startScreenY: number;
   readonly lastScreenX: number;
   readonly lastScreenY: number;
+  readonly movedBeyondThreshold: boolean;
+  readonly openableNoteId: ComponentId | null;
 }
 
 interface InternalMarqueeState {
@@ -250,6 +257,7 @@ interface InternalDragState {
   readonly pointerId: number;
   readonly componentIds: readonly ComponentId[];
   readonly openableMemoryId: ComponentId | null;
+  readonly openableNoteId: ComponentId | null;
   readonly interruptedByPan: boolean;
   readonly startScreenX: number;
   readonly startScreenY: number;
@@ -489,6 +497,36 @@ export function createCanvasInteractionController(
       },
     );
     if (hit?.kind === 'component' && hit.component.typeId === 'mem_rw_64k') {
+      return hit.component.id;
+    }
+    return null;
+  };
+
+  const hitNoteBodyForOpen = (ev: PointerInputEvent): ComponentId | null => {
+    if (
+      ctx.toolMode !== 'select' ||
+      ctx.armedComponentTypeId !== null ||
+      panState !== null ||
+      ev.button !== BUTTON_LEFT ||
+      Boolean(ev.shiftKey) ||
+      Boolean(ev.ctrlKey) ||
+      Boolean(ev.metaKey)
+    ) {
+      return null;
+    }
+    const world = screenToWorld(ev.screenX, ev.screenY, ctx.camera);
+    const hit = hitTestCanvasPoint(
+      world.x,
+      world.y,
+      ctx.schematic,
+      ctx.camera.zoom,
+      ctx.customIcs,
+      {
+        selectedComponentIds: ctx.selectedComponentIds,
+        readOnly: ctx.readOnly,
+      },
+    );
+    if (hit?.kind === 'component' && isNoteAnnotationTypeId(hit.component.typeId)) {
       return hit.component.id;
     }
     return null;
@@ -799,7 +837,7 @@ export function createCanvasInteractionController(
           nextCtx.selectedComponentIds.length === 1 &&
           nextCtx.selectedComponentIds[0] === resizeState.componentId &&
           nextCtx.schematic.components.some(
-            (c) => c.id === resizeState?.componentId && c.typeId === 'anno_box',
+            (c) => c.id === resizeState?.componentId && isResizableAnnotationTypeId(c.typeId),
           );
         if (!stillValid) {
           resizeState = null;
@@ -847,8 +885,12 @@ export function createCanvasInteractionController(
         panState = {
           pointerId: ev.pointerId,
           button: ev.button,
+          startScreenX: ev.screenX,
+          startScreenY: ev.screenY,
           lastScreenX: ev.screenX,
           lastScreenY: ev.screenY,
+          movedBeyondThreshold: false,
+          openableNoteId: null,
         };
         return effects;
       }
@@ -897,8 +939,12 @@ export function createCanvasInteractionController(
         panState = {
           pointerId: ev.pointerId,
           button: ev.button,
+          startScreenX: ev.screenX,
+          startScreenY: ev.screenY,
           lastScreenX: ev.screenX,
           lastScreenY: ev.screenY,
+          movedBeyondThreshold: false,
+          openableNoteId: ctx.readOnly ? hitNoteBodyForOpen(ev) : null,
         };
         return effects;
       }
@@ -1177,6 +1223,7 @@ export function createCanvasInteractionController(
         pointerId: ev.pointerId,
         componentIds: activeDragIds,
         openableMemoryId: hitMemoryBodyForOpen(ev),
+        openableNoteId: hitNoteBodyForOpen(ev),
         interruptedByPan: false,
         startScreenX: ev.screenX,
         startScreenY: ev.screenY,
@@ -1202,10 +1249,17 @@ export function createCanvasInteractionController(
       if (panState !== null && panState.pointerId === ev.pointerId) {
         const dx = ev.screenX - panState.lastScreenX;
         const dy = ev.screenY - panState.lastScreenY;
+        const distFromStart = Math.hypot(
+          ev.screenX - panState.startScreenX,
+          ev.screenY - panState.startScreenY,
+        );
+        const movedBeyondThreshold =
+          panState.movedBeyondThreshold || distFromStart > DRAG_THRESHOLD_SCREEN_PX;
         panState = {
           ...panState,
           lastScreenX: ev.screenX,
           lastScreenY: ev.screenY,
+          movedBeyondThreshold,
         };
         if (dx !== 0 || dy !== 0) {
           const nextCam: CameraState = {
@@ -1337,8 +1391,30 @@ export function createCanvasInteractionController(
 
       if (panState !== null && panState.pointerId === ev.pointerId) {
         if (panState.button === ev.button) {
+          const finishedPan = panState;
           panState = null;
-          suppressNextDoubleClick = true;
+          const movedOnRelease =
+            finishedPan.movedBeyondThreshold ||
+            Math.hypot(
+              ev.screenX - finishedPan.startScreenX,
+              ev.screenY - finishedPan.startScreenY,
+            ) > DRAG_THRESHOLD_SCREEN_PX;
+          const releaseNoteId =
+            ctx.readOnly &&
+            finishedPan.button === BUTTON_LEFT &&
+            !outside &&
+            !movedOnRelease &&
+            finishedPan.openableNoteId !== null
+              ? hitNoteBodyForOpen(ev)
+              : null;
+          const validNote = releaseNoteId !== null && releaseNoteId === finishedPan.openableNoteId;
+          if (validNote) {
+            if ((ev.detail ?? 1) >= 2) {
+              effects.push({ type: 'open-note-editor', componentId: releaseNoteId });
+            }
+          } else {
+            suppressNextDoubleClick = true;
+          }
           if (
             suspendedWiringState !== null &&
             ctx.toolMode === 'wire' &&
@@ -1455,10 +1531,17 @@ export function createCanvasInteractionController(
           suppressNextDoubleClick = true;
         } else {
           const releaseMemId = hitMemoryBodyForOpen(ev);
-          if (d.openableMemoryId === null || releaseMemId !== d.openableMemoryId) {
+          const releaseNoteId = hitNoteBodyForOpen(ev);
+          const validMem = d.openableMemoryId !== null && releaseMemId === d.openableMemoryId;
+          const validNote = d.openableNoteId !== null && releaseNoteId === d.openableNoteId;
+          if (!validMem && !validNote) {
             suppressNextDoubleClick = true;
           } else if ((ev.detail ?? 1) >= 2) {
-            effects.push({ type: 'open-memory-detail', componentId: releaseMemId });
+            if (validMem) {
+              effects.push({ type: 'open-memory-detail', componentId: releaseMemId });
+            } else if (validNote) {
+              effects.push({ type: 'open-note-editor', componentId: releaseNoteId });
+            }
           }
         }
         updateHoverAtScreen(ev.screenX, ev.screenY);
@@ -1590,6 +1673,10 @@ export function createCanvasInteractionController(
       const memId = hitMemoryBodyForOpen(ev);
       if (memId !== null) {
         return [{ type: 'open-memory-detail', componentId: memId }];
+      }
+      const noteId = hitNoteBodyForOpen(ev);
+      if (noteId !== null) {
+        return [{ type: 'open-note-editor', componentId: noteId }];
       }
       return [];
     },

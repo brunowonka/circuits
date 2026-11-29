@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   LED_COLOR_TOKENS,
+  MAX_NOTE_TEXT_LENGTH,
   PALETTE_CATEGORY_ORDER,
   asComponentId,
   asGridX,
@@ -30,6 +31,7 @@ import schematicViewportSvelteRaw from '../components/SchematicViewport.svelte?r
 import statusStripSvelteRaw from '../components/StatusStrip.svelte?raw';
 import topBarSvelteRaw from '../components/TopBar.svelte?raw';
 import memoryDetailModalSvelteRaw from '../modals/MemoryDetailModal.svelte?raw';
+import noteEditorModalSvelteRaw from '../modals/NoteEditorModal.svelte?raw';
 import projectManagerModalSvelteRaw from '../modals/ProjectManagerModal.svelte?raw';
 import { createWorkspaceStore } from './workspace.svelte';
 import {
@@ -1576,9 +1578,14 @@ describe('workspaceLogic (Option A headless controller)', () => {
     disposables.push(logic);
     await logic.init();
 
-    // 1. Catalog search matches Annotations category, box, label, and REQ-EDIT-009
+    // 1. Catalog search matches Annotations category, box, label, note, inline note, and REQ-EDIT-009
     logic.setPaletteSearchQuery('anno');
-    expect(logic.filteredCatalog.map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
+    expect(logic.filteredCatalog.map((d) => d.typeId)).toEqual([
+      'anno_box',
+      'anno_label',
+      'anno_note',
+      'anno_inline_note',
+    ]);
     logic.setPaletteSearchQuery('REQ-EDIT-009');
     expect(logic.filteredCatalog.map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
     logic.setPaletteSearchQuery('');
@@ -3068,5 +3075,352 @@ describe('workspaceLogic (Option A headless controller)', () => {
     } finally {
       store.dispose();
     }
+  });
+
+  it('M4: manages NoteEditorModal state across openNoteEditor, Peek read-only, clearing lifecycle, updateComponentProps text validation, and UI templates', async () => {
+    const { logic, storageService } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    const note = logic.placeComponent('anno_note', { x: 2, y: 2 });
+    const inlineNote = logic.placeComponent('anno_inline_note', { x: 8, y: 2 });
+    const box = logic.placeComponent('anno_box', { x: 24, y: 2 });
+    const andGate = logic.placeComponent('gate_and', { x: 2, y: 10 });
+    expect(note && inlineNote && box && andGate).toBeTruthy();
+    if (!note || !inlineNote || !box || !andGate) return;
+
+    // 1. openNoteEditor rejects non-note and missing component IDs
+    logic.openNoteEditor(box.id);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    logic.openNoteEditor(andGate.id);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    logic.openNoteEditor(asComponentId(999_999));
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    // 2. openNoteEditor opens for anno_note & anno_inline_note and clears on closeModal / modal switch
+    logic.openNoteEditor(note.id);
+    expect(logic.activeModal).toBe('note-editor');
+    expect(logic.activeNoteComponentId).toBe(note.id);
+    expect(logic.activeMemoryComponentId).toBeNull();
+
+    // Escape inside TEXTAREA or INPUT closes note-editor
+    expect(logic.handleKeyDown({ key: 'Enter', targetTagName: 'TEXTAREA' })).toEqual({
+      handled: false,
+      preventDefault: false,
+    });
+    expect(logic.handleKeyDown({ key: 'Enter', ctrlKey: true, targetTagName: 'TEXTAREA' })).toEqual(
+      {
+        handled: false,
+        preventDefault: false,
+      },
+    );
+    expect(logic.handleKeyDown({ key: 'Escape', targetTagName: 'TEXTAREA' })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    logic.openNoteEditor(inlineNote.id);
+    expect(logic.activeModal).toBe('note-editor');
+    expect(logic.activeNoteComponentId).toBe(inlineNote.id);
+
+    logic.closeModal();
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    // Switching to other modals clears activeNoteComponentId
+    logic.openNoteEditor(note.id);
+    await logic.openProjectManagerModal();
+    expect(logic.activeModal).toBe('project-manager');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    logic.openNoteEditor(note.id);
+    logic.openPackageIcModal();
+    expect(logic.activeModal).toBe('package-ic');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    const mem = logic.placeComponent('mem_rw_64k', { x: 40, y: 2 });
+    expect(mem).not.toBeNull();
+    if (!mem) return;
+    logic.openNoteEditor(note.id);
+    logic.openMemoryDetail(mem.id);
+    expect(logic.activeModal).toBe('memory-detail');
+    expect(logic.activeMemoryComponentId).toBe(mem.id);
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    logic.openNoteEditor(note.id);
+    expect(logic.activeModal).toBe('note-editor');
+    expect(logic.activeNoteComponentId).toBe(note.id);
+    expect(logic.activeMemoryComponentId).toBeNull();
+    logic.closeModal();
+
+    // 3. Delete / Undo / Redo clearNoteEditorIfTargetMissing behavior
+    logic.openNoteEditor(note.id);
+    // Unrelated update on inlineNote keeps note-editor open
+    logic.updateComponentProps(inlineNote.id, { params: { lineStyle: 'solid' } });
+    expect(logic.activeModal).toBe('note-editor');
+    expect(logic.activeNoteComponentId).toBe(note.id);
+
+    // Deleting active note target closes modal; undo keeps closed; deleting after reopen closes
+    logic.deleteComponents([note.id]);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+    expect(logic.undo()).toBe(true);
+    expect(logic.activeProject.schematic.components.some((c) => c.id === note.id)).toBe(true);
+
+    // Reopen note, then redo the delete -> clearNoteEditorIfTargetMissing closes modal
+    logic.openNoteEditor(note.id);
+    expect(logic.activeModal).toBe('note-editor');
+    expect(logic.redo()).toBe(true);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    // Undo restoring note, then place+open another note and undo its placement -> closes modal
+    expect(logic.undo()).toBe(true);
+    const tempNote = logic.placeComponent('anno_note', { x: 30, y: 10 });
+    expect(tempNote).not.toBeNull();
+    if (!tempNote) return;
+    logic.openNoteEditor(tempNote.id);
+    expect(logic.activeModal).toBe('note-editor');
+    expect(logic.undo()).toBe(true);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    // 4. updateComponentProps text normalization, length guard, empty undefined-vs-'' no-op, and anno_inline_note props
+    await logic.saveActiveProject();
+    expect(logic.isDirty).toBe(false);
+
+    // Build a component missing params.text (legacy/imported shape) via executeCommand or check initial
+    const legacyId = asComponentId(8888);
+    const legacyDoc = {
+      ...logic.activeProject,
+      schematic: {
+        ...logic.activeProject.schematic,
+        components: [
+          ...logic.activeProject.schematic.components,
+          {
+            id: legacyId,
+            typeId: 'anno_note' as const,
+            x: asGridX(10),
+            y: asGridY(12),
+            rotation: 0 as const,
+            label: 'Legacy Note',
+            params: {},
+          },
+        ],
+      },
+    };
+    const legacyLogic = createWorkspaceLogic({
+      initialProject: legacyDoc,
+      storageService,
+      autoStartPolling: false,
+      rafScheduler: new MockRafScheduler(),
+    });
+    disposables.push(legacyLogic);
+    await legacyLogic.init();
+    expect(legacyLogic.canUndo).toBe(false);
+    expect(legacyLogic.isDirty).toBe(false);
+
+    // Saving empty text '' on component with params.text === undefined must NOT push no-op undo entry
+    legacyLogic.updateComponentProps(legacyId, { label: 'Legacy Note', params: { text: '' } });
+    expect(legacyLogic.canUndo).toBe(false);
+    expect(legacyLogic.isDirty).toBe(false);
+
+    // Non-string or > MAX_NOTE_TEXT_LENGTH rejected silently
+    legacyLogic.updateComponentProps(legacyId, {
+      params: { text: 123 as unknown as string },
+    });
+    expect(legacyLogic.canUndo).toBe(false);
+    legacyLogic.updateComponentProps(legacyId, {
+      params: { text: 'a'.repeat(MAX_NOTE_TEXT_LENGTH + 1) },
+    });
+    expect(legacyLogic.canUndo).toBe(false);
+
+    // Normalization of \r\n, \r, and stripping control chars (keeping \n and \t) in atomic command
+    legacyLogic.updateComponentProps(legacyId, {
+      label: 'Updated Title',
+      rotation: 90,
+      params: { text: 'Line 1\r\nLine\t2\u0007\rLine 3' },
+    });
+    expect(legacyLogic.canUndo).toBe(true);
+    const updatedLegacy = legacyLogic.activeProject.schematic.components.find(
+      (c) => c.id === legacyId,
+    );
+    expect(updatedLegacy?.label).toBe('Updated Title');
+    expect(updatedLegacy?.rotation).toBe(0);
+    expect(updatedLegacy?.params.text).toBe('Line 1\nLine\t2\nLine 3');
+    expect(legacyLogic.undo()).toBe(true);
+    const undoneLegacy = legacyLogic.activeProject.schematic.components.find(
+      (c) => c.id === legacyId,
+    );
+    expect(undoneLegacy?.label).toBe('Legacy Note');
+    expect(undoneLegacy?.params.text).toBeUndefined();
+
+    // anno_inline_note width/height (2..100), lineStyle, fontSize validation
+    logic.updateComponentProps(inlineNote.id, {
+      label: 'Opcode Ref',
+      params: {
+        width: 18,
+        height: 10,
+        lineStyle: 'dashed',
+        fontSize: 'lg',
+        text: '000 ADD\n001 SUB',
+      },
+    });
+    const editedInline = logic.activeProject.schematic.components.find(
+      (c) => c.id === inlineNote.id,
+    );
+    expect(editedInline?.label).toBe('Opcode Ref');
+    expect(editedInline?.params.width).toBe(18);
+    expect(editedInline?.params.height).toBe(10);
+    expect(editedInline?.params.lineStyle).toBe('dashed');
+    expect(editedInline?.params.fontSize).toBe('lg');
+    expect(editedInline?.params.text).toBe('000 ADD\n001 SUB');
+
+    // Out-of-range dimensions rejected
+    logic.updateComponentProps(inlineNote.id, { params: { width: 1 } });
+    logic.updateComponentProps(inlineNote.id, { params: { height: 101 } });
+    const afterInvalidDim = logic.activeProject.schematic.components.find(
+      (c) => c.id === inlineNote.id,
+    );
+    expect(afterInvalidDim?.params.width).toBe(18);
+    expect(afterInvalidDim?.params.height).toBe(10);
+
+    // 5. Custom IC Peek read-only note access & peek transitions clear modal
+    const pIn = logic.placeComponent('port_input', { x: 0, y: 20 }, { label: 'A' });
+    const pOut = logic.placeComponent('port_output', { x: 6, y: 20 }, { label: 'Y' });
+    const icNote = logic.placeComponent(
+      'anno_note',
+      { x: 2, y: 24 },
+      { label: 'Internal Note', params: { text: 'Inside IC' } },
+    );
+    expect(pIn && pOut && icNote).toBeTruthy();
+    if (!pIn || !pOut || !icNote) return;
+    logic.openPackageIcModal();
+    logic.setPackageIcName('Note Peek Chip');
+    expect(logic.confirmPackageIc()).toBe(true);
+    const customIc = logic.placeComponent('custom_note_peek_chip', { x: 20, y: 20 });
+    expect(customIc).not.toBeNull();
+    if (!customIc) return;
+
+    // Entering IC Peek closes any open note-editor
+    logic.openNoteEditor(note.id);
+    expect(logic.activeModal).toBe('note-editor');
+    logic.enterIcPeek(customIc.typeId);
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    // Opening note inside Peek resolves from cachedPeekIc.schematic.components
+    const peekNoteComp = logic.activePeekIc?.schematic.components.find(
+      (c) => c.typeId === 'anno_note' && c.label === 'Internal Note',
+    );
+    expect(peekNoteComp).toBeDefined();
+    if (!peekNoteComp) return;
+    logic.openNoteEditor(peekNoteComp.id);
+    expect(logic.activeModal).toBe('note-editor');
+    expect(logic.activeNoteComponentId).toBe(peekNoteComp.id);
+
+    // Exiting Peek closes note-editor
+    logic.exitIcPeek();
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    // Re-enter and test exitAllIcPeek
+    logic.enterIcPeek(customIc.typeId);
+    logic.openNoteEditor(peekNoteComp.id);
+    expect(logic.activeModal).toBe('note-editor');
+    logic.exitAllIcPeek();
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    // resetSessionForLoadedProject (new blank project) closes note-editor
+    logic.openNoteEditor(note.id);
+    await logic.saveActiveProject();
+    await logic.requestNewBlankProject();
+    expect(logic.activeModal).toBe('none');
+    expect(logic.activeNoteComponentId).toBeNull();
+
+    // 6. WorkspaceStore exposes activeNoteComponentId & openNoteEditor
+    const store = createWorkspaceStore({
+      storageService,
+      autoStartPolling: false,
+      rafScheduler: new MockRafScheduler(),
+    });
+    try {
+      await store.init();
+      const sNote = store.placeComponent('anno_note', { x: 4, y: 4 });
+      expect(sNote).not.toBeNull();
+      if (!sNote) return;
+      const revBefore = store.revision;
+      store.openNoteEditor(sNote.id);
+      expect(store.activeModal).toBe('note-editor');
+      expect(store.activeNoteComponentId).toBe(sNote.id);
+      expect(store.revision).toBeGreaterThan(revBefore);
+      store.closeModal();
+      expect(store.activeModal).toBe('none');
+      expect(store.activeNoteComponentId).toBeNull();
+    } finally {
+      store.dispose();
+    }
+
+    // 7. ?raw template contracts for NoteEditorModal, App, PixiCanvas, PropertyInspector, PartsPalette
+    for (const token of [
+      'role="dialog"',
+      'aria-modal="true"',
+      'aria-labelledby="note-editor-title"',
+      'setupModalFocus',
+      'trapModalTabKey',
+      'MAX_NOTE_TEXT_LENGTH',
+      'normalizeNoteText',
+      'readonly={isPeekMode}',
+      'disabled={isPeekMode}',
+      'Custom IC Peek Mode (Read-Only)',
+      'Save Note',
+      'Unsaved changes',
+    ]) {
+      expect(noteEditorModalSvelteRaw).toContain(token);
+    }
+    expect(noteEditorModalSvelteRaw).not.toContain('contenteditable');
+    expect(noteEditorModalSvelteRaw).not.toContain('execCommand');
+    expect(noteEditorModalSvelteRaw).not.toContain('<script src="http');
+
+    expect(appSvelteRaw).toContain('NoteEditorModal');
+    expect(appSvelteRaw).toContain("'note-editor'");
+    expect(appSvelteRaw).toContain('onkeydown={handleGlobalKeyDown}');
+    expect(appSvelteRaw).toContain('onblur={() => workspace.handleWindowBlur()}');
+
+    expect(pixiCanvasSvelteRaw).toContain('onOpenNoteEditor');
+    expect(pixiCanvasSvelteRaw).toContain('workspace.openNoteEditor(componentId)');
+
+    for (const token of [
+      "selectedComp.typeId === 'anno_box'",
+      "selectedComp.typeId === 'anno_label'",
+      "selectedComp.typeId === 'anno_note'",
+      "selectedComp.typeId === 'anno_inline_note'",
+      "comp.typeId === 'anno_inline_note' ? 10 : 8",
+      'Header Label',
+      'Edit Note Text...',
+      'View Note Text...',
+      'openNoteEditor',
+      'white-space: pre-wrap',
+      'Width (u)',
+      'Height (u)',
+      'Line Style',
+      'Text Size',
+    ]) {
+      expect(propertyInspectorSvelteRaw).toContain(token);
+    }
+
+    expect(partsPaletteSvelteRaw).toContain("item.typeId === 'anno_box'");
+    expect(partsPaletteSvelteRaw).toContain("item.typeId === 'anno_label'");
+    expect(partsPaletteSvelteRaw).toContain("item.typeId === 'anno_note'");
+    expect(partsPaletteSvelteRaw).toContain("item.typeId === 'anno_inline_note'");
+    expect(partsPaletteSvelteRaw).not.toContain('W×H');
   });
 });

@@ -21,10 +21,15 @@ import {
 } from './catalog';
 import { asComponentId, asGridX, asGridY, asSubcircuitId, asWireId } from './ids';
 import {
+  MAX_NOTE_TEXT_LENGTH,
   type PlacedComponent,
   type SubcircuitDefinition,
   createCustomIcRegistry,
   createEmptySchematic,
+  isAnnotationTypeId,
+  isNoteAnnotationTypeId,
+  isResizableAnnotationTypeId,
+  normalizeNoteText,
 } from './schematic';
 
 describe('core component catalog (COMP-001..COMP-036)', () => {
@@ -347,11 +352,11 @@ describe('core component catalog (COMP-001..COMP-036)', () => {
     expect(rgb332ToColor(0x03)).toBe(0x0000ff);
   });
 
-  it('defines ANNOTATION_CATALOG (anno_box, anno_label) with default params/labels and zero pins', () => {
+  it('defines ANNOTATION_CATALOG (anno_box, anno_label, anno_note, anno_inline_note) with default params/labels and zero pins', () => {
     expect(BUILTIN_CATALOG).toHaveLength(36);
     expect(PORT_MARKER_CATALOG).toHaveLength(2);
-    expect(ANNOTATION_CATALOG).toHaveLength(2);
-    expect(getAllCatalogDescriptors()).toHaveLength(40);
+    expect(ANNOTATION_CATALOG).toHaveLength(4);
+    expect(getAllCatalogDescriptors()).toHaveLength(42);
 
     const boxDesc = getComponentDescriptor('anno_box');
     expect(boxDesc).toMatchObject({
@@ -385,6 +390,38 @@ describe('core component catalog (COMP-001..COMP-036)', () => {
       defaultParams: { fontSize: 'md' },
     });
 
+    const noteDesc = getComponentDescriptor('anno_note');
+    expect(noteDesc).toMatchObject({
+      typeId: 'anno_note',
+      reqId: 'REQ-EDIT-010',
+      name: 'Note',
+      category: 'Annotations',
+      gridWidth: 2,
+      gridHeight: 2,
+      inputs: [],
+      outputs: [],
+      hasInnerActuator: false,
+      isAnnotation: true,
+      defaultLabel: 'Note',
+      defaultParams: { text: '' },
+    });
+
+    const inlineNoteDesc = getComponentDescriptor('anno_inline_note');
+    expect(inlineNoteDesc).toMatchObject({
+      typeId: 'anno_inline_note',
+      reqId: 'REQ-EDIT-010',
+      name: 'Inline Note',
+      category: 'Annotations',
+      gridWidth: 10,
+      gridHeight: 6,
+      inputs: [],
+      outputs: [],
+      hasInnerActuator: false,
+      isAnnotation: true,
+      defaultLabel: 'Inline Note',
+      defaultParams: { width: 10, height: 6, lineStyle: 'dashed', fontSize: 'sm', text: '' },
+    });
+
     const b1 = getDefaultParams('anno_box');
     const b2 = getDefaultParams('anno_box');
     expect(b1).toEqual({ width: 8, height: 6, lineStyle: 'dashed' });
@@ -395,12 +432,24 @@ describe('core component catalog (COMP-001..COMP-036)', () => {
     expect(l1).toEqual({ fontSize: 'md' });
     expect(l1).not.toBe(l2);
 
+    const n1 = getDefaultParams('anno_note');
+    const n2 = getDefaultParams('anno_note');
+    expect(n1).toEqual({ text: '' });
+    expect(n1).not.toBe(n2);
+
+    const in1 = getDefaultParams('anno_inline_note');
+    const in2 = getDefaultParams('anno_inline_note');
+    expect(in1).toEqual({ width: 10, height: 6, lineStyle: 'dashed', fontSize: 'sm', text: '' });
+    expect(in1).not.toBe(in2);
+
     expect(getDefaultLabel('anno_box')).toBe('Group');
     expect(getDefaultLabel('anno_label')).toBe('Label');
+    expect(getDefaultLabel('anno_note')).toBe('Note');
+    expect(getDefaultLabel('anno_inline_note')).toBe('Inline Note');
     expect(getDefaultLabel('gate_not')).toBe('');
     expect(getDefaultLabel('custom_half_adder')).toBe('');
 
-    for (const typeId of ['anno_box', 'anno_label'] as const) {
+    for (const typeId of ['anno_box', 'anno_label', 'anno_note', 'anno_inline_note'] as const) {
       for (const rotation of [0, 90, 180, 270] as const) {
         expect(
           getComponentPinWorldPositions({
@@ -416,10 +465,50 @@ describe('core component catalog (COMP-001..COMP-036)', () => {
       }
     }
 
-    expect(searchCatalog('Annotations').map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
+    expect(searchCatalog('Annotations').map((d) => d.typeId)).toEqual([
+      'anno_box',
+      'anno_label',
+      'anno_note',
+      'anno_inline_note',
+    ]);
     expect(searchCatalog('Box').map((d) => d.typeId)).toEqual(['anno_box']);
     expect(searchCatalog('Label').map((d) => d.typeId)).toEqual(['anno_label']);
+    expect(searchCatalog('Note').map((d) => d.typeId)).toEqual(['anno_note', 'anno_inline_note']);
+    expect(searchCatalog('Inline Note').map((d) => d.typeId)).toEqual(['anno_inline_note']);
     expect(searchCatalog('REQ-EDIT-009').map((d) => d.typeId)).toEqual(['anno_box', 'anno_label']);
+    expect(searchCatalog('REQ-EDIT-010').map((d) => d.typeId)).toEqual([
+      'anno_note',
+      'anno_inline_note',
+    ]);
+  });
+
+  it('provides annotation type guards and normalizeNoteText helper', () => {
+    expect(MAX_NOTE_TEXT_LENGTH).toBe(16_384);
+
+    for (const typeId of ['anno_box', 'anno_label', 'anno_note', 'anno_inline_note']) {
+      expect(isAnnotationTypeId(typeId)).toBe(true);
+    }
+    expect(isAnnotationTypeId('gate_not')).toBe(false);
+    expect(isAnnotationTypeId('anno_circle')).toBe(false);
+
+    expect(isNoteAnnotationTypeId('anno_note')).toBe(true);
+    expect(isNoteAnnotationTypeId('anno_inline_note')).toBe(true);
+    expect(isNoteAnnotationTypeId('anno_box')).toBe(false);
+    expect(isNoteAnnotationTypeId('anno_label')).toBe(false);
+
+    expect(isResizableAnnotationTypeId('anno_box')).toBe(true);
+    expect(isResizableAnnotationTypeId('anno_inline_note')).toBe(true);
+    expect(isResizableAnnotationTypeId('anno_note')).toBe(false);
+    expect(isResizableAnnotationTypeId('anno_label')).toBe(false);
+
+    expect(normalizeNoteText('line1\r\nline2\rline3\n\tindented')).toBe(
+      'line1\nline2\nline3\n\tindented',
+    );
+    expect(normalizeNoteText('a\u0000b\u0008c\u000bd\u000ce\u001ff\u007fg')).toBe('abcdefg');
+    expect(normalizeNoteText('keep \t tab and \n newline — αβγ 🚀')).toBe(
+      'keep \t tab and \n newline — αβγ 🚀',
+    );
+    expect(normalizeNoteText('')).toBe('');
   });
 
   it('defines COMP-022..COMP-036 descriptors, exact pins/coords, ALU_OPCODE_TABLE, and rotated pin positions', () => {

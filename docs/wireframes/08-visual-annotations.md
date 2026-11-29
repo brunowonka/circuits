@@ -2,6 +2,8 @@
 
 **Covered Requirements**: `REQ-EDIT-009`, `REQ-EDIT-002`, `REQ-EDIT-003`, `REQ-EDIT-008`, `REQ-UI-001`, `REQ-UI-003`, `REQ-COMP-004`, `REQ-REND-001`, `REQ-STOR-003`, `ARCH-003`, `ARCH-005`
 
+> **Extension Note**: Multiline plain-text annotations (`anno_note` and `anno_inline_note`) and Modal E (`NoteEditorModal.svelte`) extend this **`Annotations`** category and layer stack in [14-multiline-notes.md](./14-multiline-notes.md).
+
 ## 1. Wireframe Artboard (`1280 x 920`)
 
 ![08 — Visual Organizational Annotations Low-Fi Wireframe](./assets/08-visual-annotations.svg)

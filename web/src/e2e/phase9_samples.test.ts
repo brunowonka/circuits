@@ -586,8 +586,45 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
     ).toHaveLength(0);
     const boxes = schematic.components.filter((c) => c.typeId === 'anno_box');
     const labels = schematic.components.filter((c) => c.typeId === 'anno_label');
-    expect(boxes).toHaveLength(4);
-    expect(labels).toHaveLength(9);
+    const inlineNotes = schematic.components.filter((c) => c.typeId === 'anno_inline_note');
+    expect(boxes).toHaveLength(3);
+    expect(labels).toHaveLength(1);
+    expect(inlineNotes).toHaveLength(1);
+
+    expect(labels[0]).toMatchObject({
+      id: 14,
+      typeId: 'anno_label',
+      x: 2,
+      y: 34,
+      rotation: 0,
+      label: 'op[2:0] only; bits [7:3] unused',
+      params: { fontSize: 'sm' },
+    });
+
+    expect(inlineNotes[0]).toMatchObject({
+      id: 4,
+      typeId: 'anno_inline_note',
+      x: 42,
+      y: 5,
+      rotation: 0,
+      label: 'Opcode Reference (op[2:0])',
+      params: {
+        width: 18,
+        height: 10,
+        lineStyle: 'solid',
+        fontSize: 'sm',
+        text: [
+          '000 ADD : A + B',
+          '001 SUB : A - B',
+          '010 ROL : Rotate A Left',
+          '011 ROR : Rotate A Right',
+          '100 AND : A & B',
+          '101 OR  : A | B',
+          '110 XOR : A ^ B',
+          "111 NEG : -A (2's comp)",
+        ].join('\n'),
+      },
+    });
 
     const opA = findComponentByLabel(schematic, 'Operand A', 'io_input_8');
     const opB = findComponentByLabel(schematic, 'Operand B', 'io_input_8');

@@ -147,6 +147,13 @@ export interface RendererAssets {
   readonly pinnedDotMatrixHousing: GraphicsContext;
   readonly pinnedCardContexts: Map<string, PinnedCardContexts>;
 
+  // Compact note (`anno_note`, `REQ-EDIT-010`)
+  readonly annoNoteCardFill: GraphicsContext;
+  readonly annoNoteCardOutline: GraphicsContext;
+  readonly annoNoteFlapOutline: GraphicsContext;
+  readonly annoNoteLinesPopulated: GraphicsContext;
+  readonly annoNoteLinesEmpty: GraphicsContext;
+
   readonly unknownFallback: GraphicsContext;
   readonly customIcBodies: Map<number, GraphicsContext>;
 
@@ -160,6 +167,7 @@ export interface RendererAssets {
   readonly badgeMicroStyle: TextStyle;
   readonly asciiDisplayStyle: TextStyle;
   readonly annoBoxHeaderStyle: TextStyle;
+  readonly annoNoteBadgeStyle: TextStyle;
   readonly pinnedLabelStyle: TextStyle;
   readonly annoLabelStyles: Readonly<Record<AnnotationFontSize, TextStyle>>;
 }
@@ -370,6 +378,19 @@ function makeMuxTrapezoidBody(
   if (dividerYs.length > 0) {
     ctx.stroke({ width: 1, color: RENDERER_COLORS.dividerStroke });
   }
+  return ctx;
+}
+
+function makeAnnoNoteLinesEmptyContext(): GraphicsContext {
+  const ctx = new GraphicsContext();
+  const [dash, gap] = RENDERER_STROKES.annoNoteEmptyLineDash;
+  addDashedSpan(ctx, 11, 24, 34, 24, dash, gap);
+  addDashedSpan(ctx, 11, 31, 25, 31, dash, gap);
+  ctx.stroke({
+    width: RENDERER_STROKES.annoNoteEmptyLineStrokePx,
+    color: RENDERER_COLORS.white,
+    cap: 'butt',
+  });
   return ctx;
 }
 
@@ -1004,6 +1025,35 @@ export function createRendererAssets(): RendererAssets {
 
     pinnedCardContexts: new Map<string, PinnedCardContexts>(),
 
+    annoNoteCardFill: new GraphicsContext()
+      .poly([6, 6, 32, 6, 42, 16, 42, 42, 6, 42])
+      .fill(RENDERER_COLORS.annoNoteCardFill)
+      .poly([32, 6, 32, 16, 42, 16])
+      .fill(RENDERER_COLORS.annoNoteFlapFill),
+    annoNoteCardOutline: new GraphicsContext().poly([6, 6, 32, 6, 42, 16, 42, 42, 6, 42]).stroke({
+      width: RENDERER_STROKES.annoNoteCardStrokePx,
+      color: RENDERER_COLORS.white,
+      join: 'round',
+    }),
+    annoNoteFlapOutline: new GraphicsContext().poly([32, 6, 32, 16, 42, 16]).stroke({
+      width: RENDERER_STROKES.annoNoteFlapStrokePx,
+      color: RENDERER_COLORS.white,
+      join: 'round',
+    }),
+    annoNoteLinesPopulated: new GraphicsContext()
+      .moveTo(11, 22)
+      .lineTo(35, 22)
+      .moveTo(11, 28)
+      .lineTo(35, 28)
+      .moveTo(11, 34)
+      .lineTo(26, 34)
+      .stroke({
+        width: RENDERER_STROKES.annoNoteLineStrokePx,
+        color: RENDERER_COLORS.white,
+        cap: 'round',
+      }),
+    annoNoteLinesEmpty: makeAnnoNoteLinesEmptyContext(),
+
     unknownFallback: new GraphicsContext().roundRect(2, 2, 44, 44, 4).fill(bodyFill).stroke({
       width: RENDERER_METRICS.primaryStrokePx,
       color: RENDERER_COLORS.warningBright,
@@ -1063,6 +1113,12 @@ export function createRendererAssets(): RendererAssets {
       fontFamily: RENDERER_TYPOGRAPHY.fontMono,
       fontSize: RENDERER_TYPOGRAPHY.annoBoxHeaderSizePx,
       fontWeight: RENDERER_TYPOGRAPHY.annoBoxHeaderWeight,
+      fill: RENDERER_COLORS.white,
+    }),
+    annoNoteBadgeStyle: new TextStyle({
+      fontFamily: RENDERER_TYPOGRAPHY.fontMono,
+      fontSize: RENDERER_TYPOGRAPHY.annoNoteBadgeSizePx,
+      fontWeight: RENDERER_TYPOGRAPHY.annoNoteBadgeWeight,
       fill: RENDERER_COLORS.white,
     }),
     pinnedLabelStyle: new TextStyle({
@@ -1205,6 +1261,11 @@ function getAssetContextsAndStyles(assets: RendererAssets): {
       assets.pinnedScope8Housing,
       assets.pinnedAsciiDisplayHousing,
       assets.pinnedDotMatrixHousing,
+      assets.annoNoteCardFill,
+      assets.annoNoteCardOutline,
+      assets.annoNoteFlapOutline,
+      assets.annoNoteLinesPopulated,
+      assets.annoNoteLinesEmpty,
       assets.unknownFallback,
       ...assets.customIcBodies.values(),
       ...Array.from(assets.pinnedCardContexts.values()).flatMap((c) => [
@@ -1224,6 +1285,7 @@ function getAssetContextsAndStyles(assets: RendererAssets): {
       assets.badgeMicroStyle,
       assets.asciiDisplayStyle,
       assets.annoBoxHeaderStyle,
+      assets.annoNoteBadgeStyle,
       assets.pinnedLabelStyle,
       assets.annoLabelStyles.sm,
       assets.annoLabelStyles.md,

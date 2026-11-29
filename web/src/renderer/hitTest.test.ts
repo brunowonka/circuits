@@ -16,11 +16,13 @@ import {
 } from '../core';
 import {
   computePinnedHudLayout,
+  getAnnotationBoxGridSize,
   getAnnotationBoxHeaderRect,
   getAnnotationResizeHandles,
   getComponentLabelAnchor,
   getComponentWorldBounds,
   getEffectiveComponentWorldBounds,
+  getInlineNoteBodyHitRect,
   getInnerActuatorBounds,
   getInnerActuatorZones,
   getPinHitRadiusWorld,
@@ -33,7 +35,8 @@ import {
   pointInActuatorZone,
   resolveWireSnapTarget,
 } from './hitTest';
-import { PINNED_HUD_LAYOUT, UNIT_PX } from './theme';
+import * as rendererBarrel from './index';
+import { PINNED_HUD_LAYOUT, RENDERER_TYPOGRAPHY, UNIT_PX } from './theme';
 
 function makeComp(
   id: number,
@@ -818,5 +821,237 @@ describe('hitTest.ts', () => {
         )?.kind,
       ).toBe('pin');
     }
+  });
+
+  it('computes bounds, header rects, inline body hit rects, Priority 3/6 hit-testing, below-card label anchor, and hollow marquee for anno_note & anno_inline_note', () => {
+    // Barrel exports check
+    expect(rendererBarrel.getInlineNoteBodyHitRect).toBe(getInlineNoteBodyHitRect);
+    expect(rendererBarrel.getAnnotationBoxHeaderRect).toBe(getAnnotationBoxHeaderRect);
+    expect(rendererBarrel.getAnnotationResizeHandles).toBe(getAnnotationResizeHandles);
+
+    // 1. anno_note fixed 2x2 (48x48px) upright bounds & below-card label anchor
+    const noteCard: PlacedComponent = {
+      id: asComponentId(301),
+      typeId: 'anno_note',
+      x: asGridX(4),
+      y: asGridY(4),
+      rotation: 90, // even malformed non-zero rotation keeps 2x2 upright bounds
+      label: 'Design Note',
+      params: { text: 'Setup notes' },
+    };
+    expect(getComponentWorldBounds(noteCard)).toEqual({
+      minX: 4 * UNIT_PX,
+      minY: 4 * UNIT_PX,
+      maxX: 6 * UNIT_PX,
+      maxY: 6 * UNIT_PX,
+    });
+    expect(getAnnotationBoxHeaderRect(noteCard)).toBeNull();
+    expect(getInlineNoteBodyHitRect(noteCard)).toBeNull();
+    expect(getAnnotationResizeHandles(noteCard)).toEqual([]);
+
+    const noteAnchor = getComponentLabelAnchor(noteCard, false);
+    expect(noteAnchor).toEqual({
+      x: 5 * UNIT_PX,
+      y: 6 * UNIT_PX + RENDERER_TYPOGRAPHY.labelMarginDefaultPx,
+      anchorX: 0.5,
+      anchorY: 0.0,
+      rotation: 0,
+    });
+
+    // 2. anno_inline_note default 10x6 grid size, clamping [2..100], and overrideGridPos
+    const defaultInlineNote: PlacedComponent = {
+      id: asComponentId(302),
+      typeId: 'anno_inline_note',
+      x: asGridX(10),
+      y: asGridY(2),
+      rotation: 0,
+      label: 'Opcode Reference',
+      params: { text: '000 ADD : A + B\n001 SUB : A - B' },
+    };
+    expect(getAnnotationBoxGridSize(defaultInlineNote)).toEqual({ width: 10, height: 6 });
+    expect(getComponentWorldBounds(defaultInlineNote)).toEqual({
+      minX: 10 * UNIT_PX,
+      minY: 2 * UNIT_PX,
+      maxX: 20 * UNIT_PX,
+      maxY: 8 * UNIT_PX,
+    });
+    expect(
+      getAnnotationBoxGridSize({
+        ...defaultInlineNote,
+        params: { width: Number.NaN, height: 200 },
+      }),
+    ).toEqual({ width: 10, height: 100 });
+    expect(
+      getAnnotationBoxGridSize({
+        ...defaultInlineNote,
+        params: { width: 1, height: 0 },
+      }),
+    ).toEqual({ width: 2, height: 2 });
+
+    // Header rect present when labeled, null when empty
+    const headerRect = getAnnotationBoxHeaderRect(defaultInlineNote);
+    expect(headerRect).not.toBeNull();
+    expect(getAnnotationBoxHeaderRect({ ...defaultInlineNote, label: '   ' })).toBeNull();
+
+    // 3. getInlineNoteBodyHitRect variants: populated, headerless, empty prompt, lg scaling, clamped, overrideGridPos
+    const populatedRect = getInlineNoteBodyHitRect(defaultInlineNote);
+    expect(populatedRect).not.toBeNull();
+    if (populatedRect !== null) {
+      expect(populatedRect.minX).toBe(10 * UNIT_PX + 8);
+      expect(populatedRect.minY).toBe(2 * UNIT_PX + 30);
+      // Two 12px lines at 1.4x (lineHeight=17) => 34px tall, leaving lower interior hollow
+      expect(populatedRect.maxY).toBe(2 * UNIT_PX + 30 + 34);
+      expect(populatedRect.maxY).toBeLessThan(8 * UNIT_PX - 8);
+    }
+
+    const headerlessRect = getInlineNoteBodyHitRect({ ...defaultInlineNote, label: '' });
+    expect(headerlessRect?.minY).toBe(2 * UNIT_PX + 8);
+
+    const emptyInlineNote: PlacedComponent = {
+      ...defaultInlineNote,
+      params: { width: 10, height: 6, fontSize: 'sm', text: '   ' },
+    };
+    const emptyPromptRect = getInlineNoteBodyHitRect(emptyInlineNote);
+    expect(emptyPromptRect).not.toBeNull();
+    if (emptyPromptRect !== null) {
+      expect(emptyPromptRect.minX).toBe(10 * UNIT_PX + 8);
+      expect(emptyPromptRect.minY).toBe(2 * UNIT_PX + 30);
+      expect(emptyPromptRect.maxY).toBe(2 * UNIT_PX + 30 + 17);
+    }
+
+    const lgTallRect = getInlineNoteBodyHitRect({
+      ...defaultInlineNote,
+      params: {
+        width: 4,
+        height: 4,
+        fontSize: 'lg',
+        text: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6',
+      },
+    });
+    expect(lgTallRect?.maxY).toBe(6 * UNIT_PX - 8); // clamped to bodyMaxY
+
+    const shiftedRect = getInlineNoteBodyHitRect(defaultInlineNote, { x: 20, y: 10 });
+    expect(shiftedRect?.minX).toBe(20 * UNIT_PX + 8);
+    expect(shiftedRect?.minY).toBe(10 * UNIT_PX + 30);
+
+    // 4. Priority 0 resize handles for anno_inline_note (4 handles when single-selected & editable)
+    const inlineHandles = getAnnotationResizeHandles(defaultInlineNote);
+    expect(inlineHandles).toHaveLength(4);
+    const seHandle = inlineHandles.find((h) => h.corner === 'se');
+    expect(seHandle).toBeDefined();
+    if (seHandle !== undefined) {
+      expect(
+        hitTestCanvasPoint(
+          seHandle.x,
+          seHandle.y,
+          { components: [defaultInlineNote], wires: [] },
+          1.0,
+          undefined,
+          {
+            selectedComponentIds: [defaultInlineNote.id],
+            readOnly: false,
+          },
+        ),
+      ).toMatchObject({ kind: 'resize-handle', component: defaultInlineNote, corner: 'se' });
+
+      expect(
+        hitTestCanvasPoint(
+          seHandle.x,
+          seHandle.y,
+          { components: [defaultInlineNote], wires: [] },
+          1.0,
+          undefined,
+          {
+            selectedComponentIds: [defaultInlineNote.id],
+            readOnly: true,
+          },
+        )?.kind,
+      ).not.toBe('resize-handle');
+    }
+
+    // 5. Priority 3 anno_note wins over wire (4), anno_label (5), and anno_inline_note (6), while pin (2) beats anno_note
+    const inlineFrame: PlacedComponent = {
+      id: asComponentId(303),
+      typeId: 'anno_inline_note',
+      x: asGridX(1),
+      y: asGridY(1),
+      rotation: 0,
+      label: 'Region',
+      params: { width: 14, height: 10, text: 'Header note line\nSecond line' },
+    }; // [24..360, 24..264]
+    const wireBehindNote = makeWire('w_behind', 3, 5, 8, 5); // y=120 passes straight through noteCard at (4,4) [96..144, 96..144]
+    const flLabel: PlacedComponent = {
+      id: asComponentId(304),
+      typeId: 'anno_label',
+      x: asGridX(4),
+      y: asGridY(4),
+      rotation: 0,
+      label: 'Overlapped Label',
+      params: { fontSize: 'md' },
+    };
+    const enclosedGate = makeComp(305, 'gate_not', 10, 3); // [240..288, 72..120], input pin at (240, 96)
+    const doc: SchematicDocument = {
+      components: [inlineFrame, flLabel, noteCard, enclosedGate],
+      wires: [wireBehindNote],
+    };
+
+    // Priority 3: anno_note card beats wire & anno_label & anno_inline_note
+    expect(hitTestCanvasPoint(120, 120, doc, 1.0)).toMatchObject({
+      kind: 'component',
+      component: noteCard,
+    });
+    // Priority 2: pin beats anno_note/parts
+    expect(hitTestCanvasPoint(240, 96, doc, 1.0)?.kind).toBe('pin');
+
+    // Priority 6: anno_inline_note hits header, body text rect, and border, while missing unoccupied interior
+    const frameHeader = getAnnotationBoxHeaderRect(inlineFrame);
+    expect(frameHeader).not.toBeNull();
+    if (frameHeader !== null) {
+      expect(
+        hitTestCanvasPoint(
+          (frameHeader.minX + frameHeader.maxX) / 2,
+          (frameHeader.minY + frameHeader.maxY) / 2,
+          doc,
+          1.0,
+        ),
+      ).toMatchObject({ kind: 'component', component: inlineFrame });
+    }
+    const frameBodyRect = getInlineNoteBodyHitRect(inlineFrame);
+    expect(frameBodyRect).not.toBeNull();
+    if (frameBodyRect !== null) {
+      expect(
+        hitTestCanvasPoint(frameBodyRect.minX + 4, frameBodyRect.minY + 4, doc, 1.0),
+      ).toMatchObject({ kind: 'component', component: inlineFrame });
+    }
+    // Right border hits anno_inline_note
+    expect(hitTestCanvasPoint(360, 150, doc, 1.0)).toMatchObject({
+      kind: 'component',
+      component: inlineFrame,
+    });
+    // Unoccupied lower interior misses completely
+    expect(hitTestCanvasPoint(300, 220, doc, 1.0)).toBeNull();
+
+    // Enclosed gate inside anno_inline_note text area beats Priority 6 anno_inline_note
+    const inlineWithGateUnderText: PlacedComponent = {
+      ...inlineFrame,
+      params: { width: 14, height: 10, text: 'Long text line covering (10,3) gate position' },
+    };
+    const gateUnderText = makeComp(306, 'gate_not', 3, 2); // [72..120, 48..96], overlaps bodyTop=54
+    expect(
+      hitTestCanvasPoint(
+        96,
+        72,
+        { components: [inlineWithGateUnderText, gateUnderText], wires: [] },
+        1.0,
+      ),
+    ).toMatchObject({ kind: 'component', component: gateUnderText });
+
+    // 6. marqueeSelect: hollow interior for anno_inline_note (even across body text!), solid for anno_note
+    const marqueeAcrossBody = marqueeSelect(
+      { minX: 30, minY: 56, maxX: 310, maxY: 220 },
+      { components: [inlineFrame, enclosedGate, noteCard], wires: [] },
+    );
+    expect(marqueeAcrossBody.componentIds).toEqual([enclosedGate.id, noteCard.id]);
+    expect(marqueeAcrossBody.componentIds).not.toContain(inlineFrame.id);
   });
 });

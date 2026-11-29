@@ -1,0 +1,454 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 1020" width="1280" height="1020" role="img" aria-labelledby="title desc">
+  <title id="title">14 — Multiline Note Elements (anno_note, anno_inline_note) &amp; Note Editor Modal Low-Fi Wireframe</title>
+  <desc id="desc">Low-fidelity wireframe specification for anno_note (2x2u compact note element), anno_inline_note (resizable multiline note region), NoteEditorModal (Modal E), contextual PropertyInspector panels, and the Simple 8-Bit ALU sample inline-note consolidation.</desc>
+  <defs>
+    <style>
+      .bg-canvas { fill: #F8F9FA; }
+      .card { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.5; }
+      .modal { fill: #FFFFFF; stroke: #495057; stroke-width: 1.75; }
+      .panel-subtle { fill: #F1F3F5; stroke: #CED4DA; stroke-width: 1; }
+      .cad-preview { fill: #0d1117; stroke: #30363d; stroke-width: 1.5; }
+      .ctrl { fill: #E9ECEF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-white { fill: #FFFFFF; stroke: #ADB5BD; stroke-width: 1.25; }
+      .ctrl-primary { fill: #DBEAFE; stroke: #2563EB; stroke-width: 1.5; }
+      .ctrl-warn { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.5; }
+      .divider { stroke: #DEE2E6; stroke-width: 1; }
+      .dashed-sel { fill: #2563eb; fill-opacity: 0.08; stroke: #3b82f6; stroke-width: 1.5; stroke-dasharray: 4 3; }
+      .txt-title { font: 700 13.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-h2 { font: 700 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #495057; letter-spacing: 0.04em; }
+      .txt-body { font: 500 11.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #212529; }
+      .txt-sm { font: 500 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #343A40; }
+      .txt-muted { font: 400 10px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #6C757D; }
+      .txt-mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #212529; }
+      .txt-mono-sm { font: 500 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #495057; }
+      .txt-accent { font: 600 10.5px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #1D4ED8; }
+      .txt-warn { font: 700 10px ui-sans-serif, system-ui, -apple-system, sans-serif; fill: #92400E; }
+      .txt-cad { font: 600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #e6edf3; }
+      .txt-cad-sm { font: 500 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #e6edf3; }
+      .txt-cad-muted { font: 500 9.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #8b949e; }
+      .txt-cad-sel { font: 600 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #93c5fd; }
+      .callout-circle { fill: #FEF3C7; stroke: #D97706; stroke-width: 1.75; }
+      .callout-num { font: 700 10px ui-monospace, SFMono-Regular, monospace; fill: #92400E; text-anchor: middle; dominant-baseline: central; }
+    </style>
+
+    <pattern id="cadGrid24" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.1" fill="#30363d" fill-opacity="0.75" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1280" height="1020" class="bg-canvas" />
+
+  <!-- Sheet Header -->
+  <text x="16" y="28" class="txt-title">MULTILINE NOTE ELEMENTS — PALETTE, anno_note (2×2u), anno_inline_note REGION, MODAL E &amp; ALU SAMPLE (REQ-EDIT-010 / REQ-UI-007)</text>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 1, COL 1: PARTS PALETTE + anno_note CANVAS STATES (x=16, y=44)      -->
+  <!-- ======================================================================= -->
+  <g transform="translate(16, 44)">
+    <rect x="0" y="0" width="256" height="476" rx="6" class="card" />
+    <text x="12" y="22" class="txt-h2">PARTS PALETTE: ANNOTATIONS (4)</text>
+    <g transform="translate(238, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">1</text>
+    </g>
+    <line x1="10" y1="32" x2="246" y2="32" class="divider" />
+
+    <!-- Annotations Category (Expanded) -->
+    <rect x="10" y="40" width="236" height="156" rx="5" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.25" stroke-dasharray="4 3" />
+    <text x="18" y="57" class="txt-accent">▾ ANNOTATIONS (4)</text>
+    <g transform="translate(16, 65)">
+      <!-- Box -->
+      <rect x="0" y="0" width="224" height="26" rx="4" class="panel-subtle" />
+      <rect x="9" y="6" width="14" height="13" rx="1.5" fill="none" stroke="#495057" stroke-width="1.4" stroke-dasharray="3 2" />
+      <text x="32" y="17" class="txt-sm">Box</text>
+
+      <!-- Label -->
+      <rect x="0" y="31" width="224" height="26" rx="4" class="panel-subtle" />
+      <path d="M11 38h10M16 38v10M14 48h4" fill="none" stroke="#495057" stroke-width="1.5" stroke-linecap="round" />
+      <text x="32" y="48" class="txt-sm">Label</text>
+
+      <!-- Note (new) -->
+      <rect x="0" y="62" width="224" height="26" rx="4" class="ctrl-primary" />
+      <path d="M10 67h7l3 3v10H10V67z" fill="none" stroke="#1D4ED8" stroke-width="1.4" stroke-linejoin="round" />
+      <path d="M17 67v3h3M12 73.5h6M12 76.5h4" fill="none" stroke="#1D4ED8" stroke-width="1.2" stroke-linecap="round" />
+      <text x="32" y="79" class="txt-accent">Note (Placing)</text>
+
+      <!-- Inline Note (new) -->
+      <rect x="0" y="93" width="224" height="26" rx="4" class="panel-subtle" />
+      <rect x="9" y="98" width="14" height="14" rx="1.5" fill="none" stroke="#212529" stroke-width="1.4" stroke-dasharray="3 1.5" />
+      <path d="M12 102.5h8M12 105.5h8M12 108.5h5" fill="none" stroke="#212529" stroke-width="1.2" stroke-linecap="round" />
+      <text x="32" y="110" class="txt-sm">Inline Note</text>
+    </g>
+
+    <line x1="10" y1="206" x2="246" y2="206" class="divider" />
+
+    <!-- anno_note Canvas States (2x2u = 48x48px) -->
+    <text x="12" y="224" class="txt-h2">CANVAS: anno_note (2×2u, 0° LOCK)</text>
+    <g transform="translate(238, 220)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">2</text>
+    </g>
+
+    <g transform="translate(10, 232)">
+      <rect x="0" y="0" width="236" height="176" rx="5" class="cad-preview" />
+      <rect x="2" y="2" width="232" height="172" fill="url(#cadGrid24)" />
+
+      <!-- State A: Populated Note (2x2u = 48x48px) -->
+      <text x="60" y="20" text-anchor="middle" class="txt-cad-muted">Populated</text>
+      <g transform="translate(36, 30)">
+        <!-- 2x2 grid frame hint -->
+        <rect x="0" y="0" width="48" height="48" fill="none" stroke="#30363d" stroke-width="1" stroke-dasharray="2 2" />
+        <!-- Folded-corner note card (36x36px inset 6px) -->
+        <path d="M6,6 L32,6 L42,16 L42,42 L6,42 Z" fill="#161b22" stroke="#b1bac4" stroke-width="1.75" stroke-linejoin="round" />
+        <path d="M32,6 L32,16 L42,16 Z" fill="#1c2128" stroke="#6e7681" stroke-width="1.25" stroke-linejoin="round" />
+        <text x="10" y="16" font-family="ui-monospace, monospace" font-size="7" font-weight="700" fill="#8b949e">NOTE</text>
+        <!-- Crisp populated text bars -->
+        <line x1="11" y1="22" x2="35" y2="22" stroke="#e6edf3" stroke-width="1.75" stroke-linecap="round" />
+        <line x1="11" y1="28" x2="35" y2="28" stroke="#e6edf3" stroke-width="1.75" stroke-linecap="round" />
+        <line x1="11" y1="34" x2="26" y2="34" stroke="#e6edf3" stroke-width="1.75" stroke-linecap="round" />
+        <!-- Upright 0 deg label below -->
+        <text x="24" y="60" text-anchor="middle" class="txt-cad">Design Note</text>
+      </g>
+
+      <!-- State B: Empty + Selected Note -->
+      <text x="174" y="20" text-anchor="middle" class="txt-cad-muted">Empty + Selected</text>
+      <g transform="translate(150, 30)">
+        <!-- Dashed selection frame (outset 6px) -->
+        <rect x="-4" y="-4" width="56" height="56" class="dashed-sel" />
+        <rect x="-6" y="-6" width="5" height="5" fill="#3b82f6" />
+        <rect x="49" y="-6" width="5" height="5" fill="#3b82f6" />
+        <rect x="-6" y="49" width="5" height="5" fill="#3b82f6" />
+        <rect x="49" y="49" width="5" height="5" fill="#3b82f6" />
+        <!-- Empty folded card -->
+        <path d="M6,6 L32,6 L42,16 L42,42 L6,42 Z" fill="#161b22" stroke="#93c5fd" stroke-width="1.75" stroke-linejoin="round" />
+        <path d="M32,6 L32,16 L42,16 Z" fill="#1c2128" stroke="#93c5fd" stroke-width="1.25" stroke-linejoin="round" />
+        <text x="10" y="16" font-family="ui-monospace, monospace" font-size="7" font-weight="700" fill="#93c5fd">NOTE</text>
+        <!-- Dim dashed placeholder lines -->
+        <line x1="11" y1="24" x2="34" y2="24" stroke="#484f58" stroke-width="1.5" stroke-dasharray="3 2" />
+        <line x1="11" y1="31" x2="25" y2="31" stroke="#484f58" stroke-width="1.5" stroke-dasharray="3 2" />
+        <text x="24" y="60" text-anchor="middle" class="txt-cad-sel">Note (Empty)</text>
+      </g>
+
+      <!-- Hover & Double-click note -->
+      <rect x="10" y="114" width="216" height="52" rx="4" fill="#161b22" stroke="#30363d" stroke-width="1" />
+      <text x="18" y="131" class="txt-cad-sm">• Hover: pointer cursor + 3px frame</text>
+      <text x="18" y="146" class="txt-cad-sm">• Dbl-click: opens Modal E (NoteEditor)</text>
+      <text x="18" y="161" class="txt-cad-muted">• Hit priority 5 (above anno_box)</text>
+    </g>
+
+    <rect x="10" y="416" width="236" height="48" rx="4" class="panel-subtle" />
+    <text x="18" y="434" class="txt-mono-sm">Footprint: 2×2u (48×48px), 0 pins.</text>
+    <text x="18" y="450" class="txt-mono-sm">Upright 0° lock; stripped from netlist.</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 1, COL 2: anno_inline_note REGION + ALU SAMPLE (x=286, y=44, w=514) -->
+  <!-- ======================================================================= -->
+  <g transform="translate(286, 44)">
+    <rect x="0" y="0" width="514" height="476" rx="6" class="card" />
+    <text x="14" y="22" class="txt-h2">CANVAS: anno_inline_note RESIZABLE REGION, WRAPPING &amp; CLIPPING</text>
+    <g transform="translate(494, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">3</text>
+    </g>
+    <line x1="12" y1="32" x2="502" y2="32" class="divider" />
+
+    <!-- 2A: Dark-CAD Inline Note Region Examples -->
+    <g transform="translate(12, 40)">
+      <rect x="0" y="0" width="490" height="222" rx="5" class="cad-preview" />
+      <rect x="2" y="2" width="486" height="218" fill="url(#cadGrid24)" />
+
+      <!-- Left: Populated + Selected Inline Note (10x6u = 240x144px scaled cleanly) -->
+      <g transform="translate(14, 16)">
+        <!-- Selection outset + 4-corner resize handles -->
+        <rect x="-4" y="-4" width="248" height="152" class="dashed-sel" />
+        <rect x="-6" y="-6" width="6" height="6" fill="#3b82f6" stroke="#e6edf3" stroke-width="1" />
+        <rect x="240" y="-6" width="6" height="6" fill="#3b82f6" stroke="#e6edf3" stroke-width="1" />
+        <rect x="-6" y="144" width="6" height="6" fill="#3b82f6" stroke="#e6edf3" stroke-width="1" />
+        <rect x="240" y="144" width="6" height="6" fill="#3b82f6" stroke="#e6edf3" stroke-width="1" />
+
+        <!-- Region frame (annotationBackLayer) -->
+        <rect x="0" y="0" width="240" height="144" rx="4" fill="#161b22" fill-opacity="0.25" stroke="#6e7681" stroke-width="1.5" stroke-dasharray="6 4" />
+        <!-- Optional single-line header + divider -->
+        <text x="8" y="17" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600" fill="#93c5fd">Timing &amp; Reset Note</text>
+        <line x1="6" y1="24" x2="234" y2="24" stroke="#30363d" stroke-width="1" />
+
+        <!-- Multiline plain-text body (labelLayer, monospace, 8px pad, wrapped & masked) -->
+        <text x="8" y="40" class="txt-cad-sm">1. Hold RST high for 2 ticks</text>
+        <text x="8" y="56" class="txt-cad-sm">   before enabling CLK.</text>
+        <text x="8" y="74" class="txt-cad-sm">2. Setup time margin: 1 tick</text>
+        <text x="8" y="90" class="txt-cad-sm">   across D-FF pipeline stage.</text>
+        <text x="8" y="108" class="txt-cad-sm">3. Long lines wrap at innerW</text>
+        <text x="8" y="124" class="txt-cad-sm">   (boxW - 16px), clipped at</text>
+        <text x="8" y="138" class="txt-cad-muted">   bottom edge if taller…</text>
+
+        <text x="0" y="166" class="txt-cad-muted">Default 10×6u • 4-corner resize (2..100u)</text>
+      </g>
+
+      <!-- Right: Empty & Headerless Variants -->
+      <g transform="translate(274, 16)">
+        <!-- Empty + Selected Placeholder -->
+        <rect x="0" y="0" width="202" height="72" rx="4" fill="#161b22" fill-opacity="0.25" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="6 4" />
+        <text x="8" y="16" font-family="ui-monospace, monospace" font-size="10" font-weight="600" fill="#93c5fd">Inline Note</text>
+        <line x1="6" y1="22" x2="196" y2="22" stroke="#30363d" stroke-width="1" />
+        <text x="8" y="40" class="txt-cad-muted">[Double-click to edit note...]</text>
+        <text x="8" y="60" class="txt-cad-muted">Empty &amp; selected prompt</text>
+
+        <!-- Solid border, header omitted when label=="" -->
+        <rect x="0" y="88" width="202" height="72" rx="4" fill="#161b22" fill-opacity="0.25" stroke="#6e7681" stroke-width="1.5" />
+        <text x="8" y="106" class="txt-cad-sm">Header hidden if label=""</text>
+        <text x="8" y="122" class="txt-cad-sm">Body starts at y + 8px;</text>
+        <text x="8" y="138" class="txt-cad-sm">solid border + sm/md/lg</text>
+        <text x="8" y="152" class="txt-cad-muted">Hit: border, header, or text</text>
+      </g>
+
+      <text x="14" y="210" class="txt-cad-muted">Marquee stays hollow-interior (skips box unless crossing border/header) so enclosed gates select cleanly.</text>
+    </g>
+
+    <!-- 2B: ALU Sample (SAMPLE-07) Consolidation -->
+    <line x1="12" y1="274" x2="502" y2="274" class="divider" />
+    <text x="14" y="294" class="txt-h2">ALU SAMPLER REFACTOR (simple-8-bit-alu.json • SAMPLE-07)</text>
+    <g transform="translate(494, 290)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">4</text>
+    </g>
+
+    <g transform="translate(12, 304)">
+      <!-- Before box -->
+      <rect x="0" y="0" width="218" height="160" rx="5" class="panel-subtle" />
+      <text x="10" y="18" class="txt-h2">BEFORE (9 ELEMENTS)</text>
+      <text x="10" y="36" class="txt-mono-sm">• id:4 anno_box (42,5) 18×19</text>
+      <text x="10" y="52" class="txt-mono-sm">• id:15..22: 8 × anno_label</text>
+      <rect x="10" y="62" width="198" height="88" rx="4" class="cad-preview" />
+      <rect x="18" y="68" width="182" height="76" rx="3" fill="none" stroke="#6e7681" stroke-width="1.25" />
+      <text x="24" y="81" class="txt-cad-muted">Opcode Reference (op[2:0])</text>
+      <text x="24" y="96" class="txt-cad-sm">000 ADD : A + B  [id:15]</text>
+      <text x="24" y="110" class="txt-cad-sm">001 SUB : A - B  [id:16]</text>
+      <text x="24" y="124" class="txt-cad-muted">... (8 separate labels)</text>
+      <text x="24" y="138" class="txt-cad-muted">111 NEG : -A     [id:22]</text>
+
+      <!-- Arrow -->
+      <text x="234" y="84" text-anchor="middle" class="txt-accent">→</text>
+
+      <!-- After box -->
+      <rect x="250" y="0" width="240" height="160" rx="5" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.25" />
+      <text x="260" y="18" class="txt-accent">AFTER (1 INLINE NOTE)</text>
+      <text x="260" y="36" class="txt-mono-sm">• id:4 anno_inline_note (42,5)</text>
+      <text x="260" y="52" class="txt-mono-sm">  18×10u • solid • fontSize:"sm"</text>
+      <rect x="260" y="62" width="220" height="88" rx="4" class="cad-preview" />
+      <rect x="268" y="68" width="204" height="76" rx="3" fill="#161b22" stroke="#93c5fd" stroke-width="1.25" />
+      <text x="274" y="80" class="txt-cad-sel">Opcode Reference (op[2:0])</text>
+      <line x1="272" y1="84" x2="468" y2="84" stroke="#30363d" stroke-width="1" />
+      <text x="274" y="96" class="txt-cad-sm">000 ADD : A + B</text>
+      <text x="274" y="109" class="txt-cad-sm">001 SUB : A - B  ... 110 XOR</text>
+      <text x="274" y="122" class="txt-cad-sm">111 NEG : -A (2's comp)</text>
+      <text x="274" y="137" class="txt-cad-muted">(id:14 anno_label kept in Inputs)</text>
+    </g>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 1, COL 3: PROPERTY INSPECTOR PANELS (x=814, y=44, w=450)            -->
+  <!-- ======================================================================= -->
+  <!-- Inspector Card A: anno_note Selected (h=214) -->
+  <g transform="translate(814, 44)">
+    <rect x="0" y="0" width="450" height="214" rx="6" class="card" />
+    <text x="14" y="21" class="txt-h2">PROPERTY INSPECTOR</text>
+    <rect x="150" y="8" width="76" height="19" rx="4" class="panel-subtle" />
+    <text x="188" y="21" text-anchor="middle" class="txt-mono-sm">anno_note</text>
+    <g transform="translate(430, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">5</text>
+    </g>
+    <line x1="12" y1="31" x2="438" y2="31" class="divider" />
+
+    <text x="14" y="48" class="txt-sm">Component ID</text>
+    <text x="132" y="48" class="txt-mono">#14 (Note)  •  Pos (12, 8) • 2×2u</text>
+
+    <text x="14" y="75" class="txt-sm">Label</text>
+    <rect x="132" y="59" width="304" height="24" rx="4" class="ctrl-white" />
+    <text x="140" y="75" class="txt-mono">Design Note</text>
+
+    <text x="14" y="104" class="txt-sm">Note Text</text>
+    <rect x="132" y="90" width="304" height="46" rx="4" class="panel-subtle" />
+    <text x="140" y="105" class="txt-mono-sm">Reset pulse must stay high</text>
+    <text x="140" y="119" class="txt-mono-sm">for at least 2 clock cycles...</text>
+    <text x="140" y="132" class="txt-muted">3 lines • 84 chars (plain text)</text>
+
+    <rect x="132" y="142" width="304" height="26" rx="4" class="ctrl-primary" />
+    <text x="284" y="159" text-anchor="middle" class="txt-accent">Edit Note Text...</text>
+
+    <line x1="12" y1="176" x2="438" y2="176" class="divider" />
+    <rect x="14" y="183" width="204" height="23" rx="4" class="ctrl" /><text x="116" y="198" text-anchor="middle" class="txt-sm">Duplicate (⌘D)</text>
+    <rect x="230" y="183" width="206" height="23" rx="4" class="ctrl" /><text x="333" y="198" text-anchor="middle" class="txt-sm">Delete (⌫)</text>
+  </g>
+
+  <!-- Inspector Card B: anno_inline_note Selected (y=268, h=252) -->
+  <g transform="translate(814, 268)">
+    <rect x="0" y="0" width="450" height="252" rx="6" class="card" />
+    <text x="14" y="21" class="txt-h2">PROPERTY INSPECTOR</text>
+    <rect x="150" y="8" width="114" height="19" rx="4" class="panel-subtle" />
+    <text x="207" y="21" text-anchor="middle" class="txt-mono-sm">anno_inline_note</text>
+    <g transform="translate(430, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">6</text>
+    </g>
+    <line x1="12" y1="31" x2="438" y2="31" class="divider" />
+
+    <text x="14" y="48" class="txt-sm">Header Label</text>
+    <rect x="132" y="35" width="304" height="22" rx="4" class="ctrl-white" />
+    <text x="140" y="50" class="txt-mono">Opcode Reference (op[2:0])</text>
+
+    <text x="14" y="78" class="txt-sm">Note Text</text>
+    <rect x="132" y="64" width="194" height="32" rx="4" class="panel-subtle" />
+    <text x="140" y="78" class="txt-mono-sm">000 ADD : A + B ...</text>
+    <text x="140" y="91" class="txt-muted">8 lines • 184 chars</text>
+    <rect x="332" y="64" width="104" height="32" rx="4" class="ctrl-primary" />
+    <text x="384" y="84" text-anchor="middle" class="txt-accent">Edit Note...</text>
+
+    <!-- Width & Height Steppers -->
+    <text x="14" y="118" class="txt-sm">Width (u)</text>
+    <rect x="132" y="103" width="24" height="22" rx="3" class="ctrl" /><text x="144" y="118" text-anchor="middle" class="txt-mono">−</text>
+    <rect x="160" y="103" width="60" height="22" rx="3" class="ctrl-white" /><text x="190" y="118" text-anchor="middle" class="txt-mono">18</text>
+    <rect x="224" y="103" width="24" height="22" rx="3" class="ctrl" /><text x="236" y="118" text-anchor="middle" class="txt-mono">+</text>
+
+    <text x="262" y="118" class="txt-sm">Height</text>
+    <rect x="312" y="103" width="24" height="22" rx="3" class="ctrl" /><text x="324" y="118" text-anchor="middle" class="txt-mono">−</text>
+    <rect x="340" y="103" width="68" height="22" rx="3" class="ctrl-white" /><text x="374" y="118" text-anchor="middle" class="txt-mono">10</text>
+    <rect x="412" y="103" width="24" height="22" rx="3" class="ctrl" /><text x="424" y="118" text-anchor="middle" class="txt-mono">+</text>
+
+    <!-- Line Style -->
+    <text x="14" y="148" class="txt-sm">Line Style</text>
+    <rect x="132" y="133" width="148" height="22" rx="4" class="ctrl" /><text x="206" y="148" text-anchor="middle" class="txt-sm">Dashed</text>
+    <rect x="288" y="133" width="148" height="22" rx="4" class="ctrl-primary" /><text x="362" y="148" text-anchor="middle" class="txt-accent">● Solid</text>
+
+    <!-- Text Size -->
+    <text x="14" y="178" class="txt-sm">Text Size</text>
+    <rect x="132" y="163" width="96" height="22" rx="4" class="ctrl-primary" /><text x="180" y="178" text-anchor="middle" class="txt-accent">● S (12px)</text>
+    <rect x="234" y="163" width="98" height="22" rx="4" class="ctrl" /><text x="283" y="178" text-anchor="middle" class="txt-sm">M (14px)</text>
+    <rect x="338" y="163" width="98" height="22" rx="4" class="ctrl" /><text x="387" y="178" text-anchor="middle" class="txt-sm">L (18px)</text>
+
+    <text x="14" y="204" class="txt-muted">Rotation (R) &amp; LIVE PINS hidden • Click preview or Edit Note... for Modal E</text>
+
+    <line x1="12" y1="214" x2="438" y2="214" class="divider" />
+    <rect x="14" y="221" width="204" height="23" rx="4" class="ctrl" /><text x="116" y="236" text-anchor="middle" class="txt-sm">Duplicate (⌘D)</text>
+    <rect x="230" y="221" width="206" height="23" rx="4" class="ctrl" /><text x="333" y="236" text-anchor="middle" class="txt-sm">Delete (⌫)</text>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 2, LEFT: MODAL E — NoteEditorModal.svelte (x=16, y=534, w=784)      -->
+  <!-- ======================================================================= -->
+  <g transform="translate(16, 534)">
+    <rect x="0" y="0" width="784" height="470" rx="6" class="panel-subtle" />
+    <text x="14" y="20" class="txt-h2">MODAL E: NoteEditorModal.svelte (activeModal = 'note-editor', role="dialog" aria-modal="true")</text>
+
+    <!-- Centered Dialog Box inside Backdrop -->
+    <g transform="translate(52, 32)">
+      <rect x="0" y="0" width="680" height="422" rx="8" class="modal" />
+
+      <!-- Modal Header -->
+      <text x="20" y="28" class="txt-title">Edit Inline Note — Inline Note (#4)</text>
+      <text x="20" y="45" class="txt-muted">Plain-text multiline annotation • Stripped from simulation netlist</text>
+      <rect x="478" y="16" width="136" height="22" rx="4" class="panel-subtle" />
+      <text x="546" y="31" text-anchor="middle" class="txt-mono-sm">anno_inline_note • 18×10u</text>
+      <rect x="630" y="14" width="30" height="26" rx="4" class="ctrl" />
+      <text x="645" y="31" text-anchor="middle" class="txt-body">✕</text>
+      <g transform="translate(462, 22)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">7</text>
+      </g>
+      <line x1="0" y1="56" x2="680" y2="56" class="divider" />
+
+      <!-- Read-Only Peek Mode Conditional Banner -->
+      <rect x="20" y="66" width="640" height="28" rx="4" class="ctrl-warn" />
+      <text x="32" y="84" class="txt-warn">ℹ Custom IC Peek Variant (when activePeekIc !== null): Read-Only — textarea readonly, Save disabled.</text>
+      <g transform="translate(652, 80)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">8</text>
+      </g>
+
+      <!-- Title / Header Field -->
+      <text x="20" y="114" class="txt-sm">Header Title (Optional Canvas Label)</text>
+      <rect x="20" y="120" width="640" height="28" rx="4" class="ctrl-white" />
+      <text x="30" y="138" class="txt-mono">Opcode Reference (op[2:0])</text>
+
+      <!-- Plain-Text Textarea -->
+      <text x="20" y="168" class="txt-sm">Note Text (Plain Text — No Rich Formatting)</text>
+      <text x="660" y="168" text-anchor="end" class="txt-muted">8 lines • 184 chars</text>
+
+      <rect x="20" y="176" width="640" height="162" rx="5" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.75" />
+      <text x="32" y="196" class="txt-mono">000 ADD : A + B</text>
+      <text x="32" y="214" class="txt-mono">001 SUB : A - B</text>
+      <text x="32" y="232" class="txt-mono">010 ROL : Rotate A Left</text>
+      <text x="32" y="250" class="txt-mono">011 ROR : Rotate A Right</text>
+      <text x="32" y="268" class="txt-mono">100 AND : A &amp; B</text>
+      <text x="32" y="286" class="txt-mono">101 OR  : A | B</text>
+      <text x="32" y="304" class="txt-mono">110 XOR : A ^ B</text>
+      <text x="32" y="322" class="txt-mono">111 NEG : -A (2's comp)|</text>
+      <g transform="translate(652, 184)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">9</text>
+      </g>
+
+      <text x="20" y="356" class="txt-muted">Enter = newline  •  Ctrl/Cmd+Enter = Save Note  •  Esc / Backdrop = Cancel  •  Tab trapped via modalFocus.ts</text>
+
+      <!-- Modal Footer -->
+      <line x1="0" y1="368" x2="680" y2="368" class="divider" />
+      <rect x="20" y="382" width="128" height="24" rx="4" class="ctrl-warn" />
+      <text x="84" y="398" text-anchor="middle" class="txt-warn">Unsaved changes</text>
+
+      <rect x="444" y="380" width="96" height="28" rx="5" class="ctrl" />
+      <text x="492" y="398" text-anchor="middle" class="txt-sm">Cancel (Esc)</text>
+      <rect x="550" y="380" width="110" height="28" rx="5" class="ctrl-primary" />
+      <text x="605" y="398" text-anchor="middle" class="txt-accent">Save Note</text>
+      <g transform="translate(662, 380)">
+        <circle cx="0" cy="0" r="10" class="callout-circle" />
+        <text x="0" y="0" class="callout-num">10</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- ======================================================================= -->
+  <!-- ROW 2, RIGHT: DATA CONTRACT, ARCH & RENDERER SPEC CARD (x=814, y=534)   -->
+  <!-- ======================================================================= -->
+  <g transform="translate(814, 534)">
+    <rect x="0" y="0" width="450" height="470" rx="6" class="card" />
+    <text x="14" y="22" class="txt-h2">DATA MODEL, PERSISTENCE &amp; ARCHITECTURE CONTRACT</text>
+    <g transform="translate(430, 18)">
+      <circle cx="0" cy="0" r="10" class="callout-circle" />
+      <text x="0" y="0" class="callout-num">11</text>
+    </g>
+    <line x1="12" y1="32" x2="438" y2="32" class="divider" />
+
+    <!-- Type & Params Contract -->
+    <rect x="14" y="42" width="422" height="106" rx="5" class="panel-subtle" />
+    <text x="24" y="60" class="txt-h2">1. CATALOG &amp; SCHEMA (schemaVersion: 1)</text>
+    <text x="24" y="78" class="txt-mono-sm">• AnnotationTypeId: + 'anno_note' | 'anno_inline_note'</text>
+    <text x="24" y="94" class="txt-mono-sm">• Static catalog total: 40 → 42 (Annotations: 4)</text>
+    <text x="24" y="110" class="txt-mono-sm">• comp.label: short title ('Note' / 'Inline Note')</text>
+    <text x="24" y="126" class="txt-mono-sm">• comp.params.text?: string (\r\n → \n; max 16,384 chars)</text>
+    <text x="24" y="140" class="txt-mono-sm">• codec.ts parseComponentParams validates &amp; preserves text</text>
+
+    <!-- Compiler & Undo/Redo -->
+    <rect x="14" y="158" width="422" height="98" rx="5" class="panel-subtle" />
+    <text x="24" y="176" class="txt-h2">2. NETLIST ISOLATION &amp; COMMANDS (ARCH-003)</text>
+    <text x="24" y="194" class="txt-mono-sm">• compileSchematic() skips isAnnotationTypeId (0 nodes)</text>
+    <text x="24" y="210" class="txt-mono-sm">• Zero Rust / sim-core / sim-wasm / Worker awareness</text>
+    <text x="24" y="226" class="txt-mono-sm">• UpdateComponentPropsCommand records (label, text)</text>
+    <text x="24" y="242" class="txt-mono-sm">• Duplicate clones params.text; Rotate (R) keeps 0°</text>
+
+    <!-- Renderer & Double-Click -->
+    <rect x="14" y="266" width="422" height="114" rx="5" class="panel-subtle" />
+    <text x="24" y="284" class="txt-h2">3. RENDERING &amp; INTERACTION (ARCH-005)</text>
+    <text x="24" y="302" class="txt-mono-sm">• SchematicScene sig includes comp.label &amp; params.text</text>
+    <text x="24" y="318" class="txt-mono-sm">• anno_inline_note mask cached &amp; destroyed on dispose</text>
+    <text x="24" y="334" class="txt-mono-sm">• Zero per-frame Graphics/Text rebuilds in 60fps loop</text>
+    <text x="24" y="350" class="txt-mono-sm">• Double-click in Select (V) emits 'open-note-editor'</text>
+    <text x="24" y="366" class="txt-mono-sm">• Deduplicated via handledDoubleClickInPointerUp</text>
+
+    <!-- Modal Inventory Note -->
+    <rect x="14" y="390" width="422" height="66" rx="5" fill="#EFF6FF" stroke="#2563EB" stroke-width="1" />
+    <text x="24" y="408" class="txt-accent">4. MODAL INVENTORY RECONCILIATION</text>
+    <text x="24" y="426" class="txt-mono-sm">Modal A: ProjectManager | Modal B: PackageIc</text>
+    <text x="24" y="442" class="txt-mono-sm">Modal D: MemoryDetail   | Modal E: NoteEditorModal</text>
+  </g>
+</svg>

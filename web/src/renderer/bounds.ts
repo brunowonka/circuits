@@ -8,6 +8,8 @@ import {
   type SchematicDocument,
   getComponentDescriptor,
   isPinnableIoType,
+  isResizableAnnotationTypeId,
+  normalizeNoteText,
 } from '../core';
 import type { ViewportSize } from './camera';
 import { PINNED_HUD_LAYOUT, RENDERER_METRICS, RENDERER_TYPOGRAPHY, UNIT_PX } from './theme';
@@ -36,8 +38,9 @@ export function getAnnotationBoxGridSize(comp: PlacedComponent): {
   readonly width: number;
   readonly height: number;
 } {
+  const defaultW = comp.typeId === 'anno_inline_note' ? 10 : 8;
   return {
-    width: clampAnnotationBoxDim(comp.params.width, 8),
+    width: clampAnnotationBoxDim(comp.params.width, defaultW),
     height: clampAnnotationBoxDim(comp.params.height, 6),
   };
 }
@@ -84,13 +87,22 @@ export function getComponentWorldBounds(
   const gx = overrideGridPos?.x ?? comp.x;
   const gy = overrideGridPos?.y ?? comp.y;
 
-  if (comp.typeId === 'anno_box') {
+  if (isResizableAnnotationTypeId(comp.typeId)) {
     const { width, height } = getAnnotationBoxGridSize(comp);
     return {
       minX: gx * UNIT_PX,
       minY: gy * UNIT_PX,
       maxX: (gx + width) * UNIT_PX,
       maxY: (gy + height) * UNIT_PX,
+    };
+  }
+
+  if (comp.typeId === 'anno_note') {
+    return {
+      minX: gx * UNIT_PX,
+      minY: gy * UNIT_PX,
+      maxX: (gx + 2) * UNIT_PX,
+      maxY: (gy + 2) * UNIT_PX,
     };
   }
 
@@ -126,7 +138,7 @@ export function getAnnotationBoxHeaderRect(
   comp: PlacedComponent,
   overrideGridPos?: { readonly x: number; readonly y: number },
 ): WorldRect | null {
-  if (comp.typeId !== 'anno_box') {
+  if (!isResizableAnnotationTypeId(comp.typeId)) {
     return null;
   }
   const trimmed = comp.label.trim();
@@ -139,7 +151,107 @@ export function getAnnotationBoxHeaderRect(
     minX: bounds.minX + 4,
     minY: bounds.minY + 2,
     maxX: Math.min(bounds.maxX - 4, bounds.minX + 8 + textW + 4),
-    maxY: Math.min(bounds.maxY - 4, bounds.minY + 24),
+    maxY: Math.min(bounds.maxY - 4, bounds.minY + RENDERER_METRICS.annoInlineNoteHeaderHeightPx),
+  };
+}
+
+const INLINE_NOTE_EMPTY_PROMPT = '[Double-click to edit note...]';
+
+export function getInlineNoteBodyHitRect(
+  comp: PlacedComponent,
+  overrideGridPos?: { readonly x: number; readonly y: number },
+): WorldRect | null {
+  if (comp.typeId !== 'anno_inline_note') {
+    return null;
+  }
+  const bounds = getComponentWorldBounds(comp, undefined, overrideGridPos);
+  const boxW = bounds.maxX - bounds.minX;
+  const padX = RENDERER_METRICS.annoInlineNotePadXPx;
+  const innerW = Math.max(16, boxW - padX * 2);
+  const hasHeader = comp.label.trim().length > 0;
+  const bodyTopOffset = hasHeader
+    ? RENDERER_METRICS.annoInlineNoteBodyTopWithHeaderPx
+    : RENDERER_METRICS.annoInlineNoteBodyTopNoHeaderPx;
+  const bodyMinY = bounds.minY + bodyTopOffset;
+  const bodyMaxY = bounds.maxY - RENDERER_METRICS.annoInlineNoteBottomPadPx;
+  if (bodyMaxY <= bodyMinY) {
+    return null;
+  }
+
+  const fontSize: AnnotationFontSize =
+    comp.params.fontSize === 'md' || comp.params.fontSize === 'lg' ? comp.params.fontSize : 'sm';
+  const px = RENDERER_TYPOGRAPHY.annoLabelSizes[fontSize];
+  const lineHeight = Math.round(px * RENDERER_TYPOGRAPHY.annoInlineNoteLineHeightFactor);
+  const charW = px * 0.62;
+  const normalizedText = normalizeNoteText(comp.params.text ?? '');
+
+  if (normalizedText.trim().length === 0) {
+    const promptW = Math.min(innerW, Math.ceil(INLINE_NOTE_EMPTY_PROMPT.length * charW));
+    return {
+      minX: bounds.minX + padX,
+      minY: bodyMinY,
+      maxX: Math.min(bounds.maxX - padX, bounds.minX + padX + promptW),
+      maxY: Math.min(bodyMaxY, bodyMinY + lineHeight),
+    };
+  }
+
+  const maxChars = Math.max(1, Math.floor(innerW / charW));
+  const paragraphs = normalizedText.split('\n');
+  let totalLines = 0;
+  let maxLineChars = 0;
+
+  for (const paragraph of paragraphs) {
+    let currentLen = 0;
+    const tokens = paragraph.split(' ');
+    for (let t = 0; t < tokens.length; t++) {
+      const token = tokens[t];
+      if (token === undefined) continue;
+      if (t > 0) {
+        if (currentLen + 1 <= maxChars) {
+          currentLen += 1;
+          if (currentLen > maxLineChars) {
+            maxLineChars = currentLen;
+          }
+        } else {
+          totalLines += 1;
+          currentLen = 0;
+        }
+      }
+      if (token.length === 0) {
+        continue;
+      }
+      if (currentLen > 0 && currentLen + token.length <= maxChars) {
+        currentLen += token.length;
+        if (currentLen > maxLineChars) {
+          maxLineChars = currentLen;
+        }
+      } else {
+        if (currentLen > 0) {
+          totalLines += 1;
+          currentLen = 0;
+        }
+        let remaining = token.length;
+        while (remaining > maxChars) {
+          totalLines += 1;
+          maxLineChars = maxChars;
+          remaining -= maxChars;
+        }
+        currentLen = remaining;
+        if (currentLen > maxLineChars) {
+          maxLineChars = currentLen;
+        }
+      }
+    }
+    totalLines += 1;
+  }
+
+  const contentW = Math.min(innerW, Math.max(24, Math.ceil(maxLineChars * charW)));
+  const contentH = Math.max(lineHeight, totalLines * lineHeight);
+  return {
+    minX: bounds.minX + padX,
+    minY: bodyMinY,
+    maxX: Math.min(bounds.maxX - padX, bounds.minX + padX + contentW),
+    maxY: Math.min(bodyMaxY, bodyMinY + contentH),
   };
 }
 

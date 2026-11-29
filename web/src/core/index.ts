@@ -130,6 +130,7 @@ export {
   type RubberBandPlan,
 } from './rubberband';
 export {
+  MAX_NOTE_TEXT_LENGTH,
   PINNABLE_IO_TYPE_IDS,
   createCustomIcRegistry,
   createEmptyProject,
@@ -138,8 +139,11 @@ export {
   isAnnotationTypeId,
   isBuiltinComponentTypeId,
   isCustomComponentTypeId,
+  isNoteAnnotationTypeId,
   isPinnableIoType,
   isPortMarkerTypeId,
+  isResizableAnnotationTypeId,
+  normalizeNoteText,
   rotateRotationDeg,
   withComponentIsolatedPins,
   type AnnotationFontSize,
