@@ -5,6 +5,7 @@ export {
   LED_COLOR_TOKENS,
   PALETTE_CATEGORY_ORDER,
   PORT_MARKER_CATALOG,
+  TUNNEL_CATALOG,
   buildCustomIcDescriptor,
   findOverlappingPinNames,
   formatByteValue,
@@ -143,6 +144,7 @@ export {
   isPinnableIoType,
   isPortMarkerTypeId,
   isResizableAnnotationTypeId,
+  isTunnelTypeId,
   normalizeNoteText,
   rotateRotationDeg,
   withComponentIsolatedPins,
@@ -163,5 +165,6 @@ export {
   type RotationDeg,
   type SchematicDocument,
   type SubcircuitDefinition,
+  type TunnelTypeId,
   type WireSegment,
 } from './schematic';

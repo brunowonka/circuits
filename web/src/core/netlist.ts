@@ -1,6 +1,6 @@
 import type { ComponentId, LogicLevel, NodeId } from './ids';
 
-/** Canonical built-in component `typeId`s (`COMPONENTS.md` COMP-001..COMP-036, `REQ-COMP-002`). */
+/** Canonical built-in component `typeId`s (`COMPONENTS.md` COMP-001..COMP-047, `REQ-COMP-002`). */
 export type BuiltinComponentTypeId =
   | 'gate_not'
   | 'gate_and'
@@ -18,6 +18,10 @@ export type BuiltinComponentTypeId =
   | 'mux_2to1_8'
   | 'mux_4to1_1'
   | 'mux_4to1_4'
+  | 'mux_4to1_8'
+  | 'mux_8to1_1'
+  | 'dec_2to4'
+  | 'dec_3to8'
   | 'ff_d'
   | 'ff_sr'
   | 'ff_jk'
@@ -25,6 +29,11 @@ export type BuiltinComponentTypeId =
   | 'seq_latch_8'
   | 'seq_counter_8'
   | 'seq_roll_latch_8'
+  | 'seq_reg_8'
+  | 'seq_reg_4'
+  | 'seq_pc_8'
+  | 'seq_regfile_4x8'
+  | 'seq_ring_4'
   | 'arith_adder_8'
   | 'arith_alu_8'
   | 'mem_rw_64k'
@@ -32,6 +41,8 @@ export type BuiltinComponentTypeId =
   | 'io_switch'
   | 'io_clock'
   | 'io_input_8'
+  | 'io_ascii_input'
+  | 'io_const_1'
   | 'io_led'
   | 'io_7seg'
   | 'io_color_led'
@@ -105,6 +116,10 @@ export type NetlistComponent =
   | NetlistComponentBase<'mux_2to1_8', EmptyParams>
   | NetlistComponentBase<'mux_4to1_1', EmptyParams>
   | NetlistComponentBase<'mux_4to1_4', EmptyParams>
+  | NetlistComponentBase<'mux_4to1_8', EmptyParams>
+  | NetlistComponentBase<'mux_8to1_1', EmptyParams>
+  | NetlistComponentBase<'dec_2to4', EmptyParams>
+  | NetlistComponentBase<'dec_3to8', EmptyParams>
   | NetlistComponentBase<'ff_d', EmptyParams>
   | NetlistComponentBase<'ff_sr', EmptyParams>
   | NetlistComponentBase<'ff_jk', EmptyParams>
@@ -112,6 +127,11 @@ export type NetlistComponent =
   | NetlistComponentBase<'seq_latch_8', EmptyParams>
   | NetlistComponentBase<'seq_counter_8', EmptyParams>
   | NetlistComponentBase<'seq_roll_latch_8', EmptyParams>
+  | NetlistComponentBase<'seq_reg_8', EmptyParams>
+  | NetlistComponentBase<'seq_reg_4', EmptyParams>
+  | NetlistComponentBase<'seq_pc_8', EmptyParams>
+  | NetlistComponentBase<'seq_regfile_4x8', EmptyParams>
+  | NetlistComponentBase<'seq_ring_4', EmptyParams>
   | NetlistComponentBase<'arith_adder_8', EmptyParams>
   | NetlistComponentBase<'arith_alu_8', EmptyParams>
   | NetlistComponentBase<'mem_rw_64k', MemRw64kParams>
@@ -119,6 +139,8 @@ export type NetlistComponent =
   | NetlistComponentBase<'io_switch', IoSwitchParams>
   | NetlistComponentBase<'io_clock', IoClockParams>
   | NetlistComponentBase<'io_input_8', IoInput8Params>
+  | NetlistComponentBase<'io_ascii_input', IoInput8Params>
+  | NetlistComponentBase<'io_const_1', EmptyParams>
   | NetlistComponentBase<'io_led', EmptyParams>
   | NetlistComponentBase<'io_7seg', EmptyParams>
   | NetlistComponentBase<'io_color_led', EmptyParams>

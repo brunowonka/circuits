@@ -133,6 +133,10 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
       void revision;
       return logic.armedComponentTypeId;
     },
+    get armedAsciiInputId(): ComponentId | null {
+      void revision;
+      return logic.armedAsciiInputId;
+    },
     get paletteSearchQuery(): string {
       void revision;
       return logic.paletteSearchQuery;
@@ -472,6 +476,12 @@ export function createWorkspaceStore(options?: WorkspaceLogicOptions) {
     },
     toggleArmPlacement(typeId: ComponentTypeId): void {
       logic.toggleArmPlacement(typeId);
+    },
+    armAsciiInput(componentId: ComponentId | null): void {
+      logic.armAsciiInput(componentId);
+    },
+    toggleArmAsciiInput(componentId: ComponentId): void {
+      logic.toggleArmAsciiInput(componentId);
     },
     setPaletteSearchQuery(query: string): void {
       logic.setPaletteSearchQuery(query);

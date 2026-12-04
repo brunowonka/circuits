@@ -914,15 +914,20 @@ describe('MockSimEngine validation, truth tables, clocks & hot-reload', () => {
     expect(engine.takeVramDirtyFlag(1)).toBe(true);
     expect(engine.takeVramDirtyFlag(0)).toBe(false);
 
-    // Tick 1: ALU computes 0x41 + 0x05 = 0x46
+    // Tick 1: ALU computes 0x41 + 0x05 = 0x46; Mem reads addr 5 = 0x5A combinationally without clk!
     engine.stepSingleTick();
     let aluOut = 0;
     for (let i = 0; i < 8; i++) {
       aluOut |= engine.getNodeState(asNodeId(20 + i)) << i;
     }
     expect(aluOut).toBe(0x46);
+    let memDoutTick1 = 0;
+    for (let i = 0; i < 8; i++) {
+      memDoutTick1 |= engine.getNodeState(asNodeId(41 + i)) << i;
+    }
+    expect(memDoutTick1).toBe(0x5a);
 
-    // Rising edge on clk=16: ASCII pushes 'A', DM sets pixel 5 = 0xFF, Mem reads addr 5 = 0x5A
+    // Rising edge on clk=16: ASCII pushes 'A', DM sets pixel 5 = 0xFF, Mem stays 0x5A (readOnly=true)
     engine.applyInputPoke(asComponentId(3), INPUT_KIND_SWITCH_SET, 1);
     engine.stepSingleTick();
 
@@ -941,21 +946,141 @@ describe('MockSimEngine validation, truth tables, clocks & hot-reload', () => {
     }
     expect(memDout).toBe(0x5a);
 
-    // writeMemorySlice works even when readOnly: true without advancing currentTick
+    // writeMemorySlice works even when readOnly: true without advancing currentTick,
+    // and syncs dout on the next tick when writing to the currently addressed byte (addr 5)
     const tickBefore = engine.getCurrentTick();
-    expect(engine.writeMemorySlice(asComponentId(7), 6, new Uint8Array([0x99]))).toEqual({
+    expect(engine.writeMemorySlice(asComponentId(7), 5, new Uint8Array([0x77, 0x99]))).toEqual({
       ok: true,
     });
     const memOut = new Uint8Array(2);
     expect(engine.copyMemorySlice(asComponentId(7), 5, memOut)).toEqual({ ok: true });
-    expect([...memOut]).toEqual([0x5a, 0x99]);
+    expect([...memOut]).toEqual([0x77, 0x99]);
     expect(engine.getCurrentTick()).toBe(tickBefore);
     expect(engine.takeVramDirtyFlag(0)).toBe(false);
+    // Syncs dout on next tick
+    expect(engine.hasPendingGateChange()).toBe(true);
+    engine.stepSingleTick();
+    let memDoutSynced = 0;
+    for (let i = 0; i < 8; i++) {
+      memDoutSynced |= engine.getNodeState(asNodeId(41 + i)) << i;
+    }
+    expect(memDoutSynced).toBe(0x77);
 
     // Invalid memory RPC args
     expect(engine.copyMemorySlice(asComponentId(8), 0, memOut).ok).toBe(false);
     expect(engine.writeMemorySlice(asComponentId(7), 65_535, new Uint8Array([1, 2])).ok).toBe(
       false,
     );
+  });
+
+  it('validates and simulates COMP-037..047 including io_ascii_input default 65 and io_const_1', () => {
+    const engine = new MockSimEngine();
+    const pin = (n: number) => ({ bitWidth: 1, nodes: [asNodeId(n)] });
+    const pins = (start: number, count: number) =>
+      Array.from({ length: count }, (_, i) => pin(start + i));
+
+    // Invalid io_ascii_input params
+    const badAscii = parseAndValidateNetlist(
+      JSON.stringify({
+        schemaVersion: 1,
+        netlistGeneration: 1,
+        nodeCount: 8,
+        components: [
+          {
+            id: 1,
+            typeId: 'io_ascii_input',
+            inputs: [],
+            outputs: pins(0, 8),
+            params: { value: 256 },
+          },
+        ],
+      }),
+    );
+    expect(badAscii.ok).toBe(false);
+
+    const net: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 80,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_ascii_input',
+          inputs: [],
+          outputs: pins(0, 8),
+          params: {},
+        },
+        {
+          id: asComponentId(2),
+          typeId: 'io_const_1',
+          inputs: [],
+          outputs: [pin(8)],
+          params: {},
+        },
+        {
+          id: asComponentId(3),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(9)], // clk
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(4),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(10)], // rst
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(5),
+          typeId: 'seq_reg_8',
+          inputs: [...pins(0, 8), pin(8), pin(9), pin(10)],
+          outputs: pins(11, 8),
+          params: {},
+        },
+        {
+          id: asComponentId(6),
+          typeId: 'seq_ring_4',
+          inputs: [pin(9), pin(10), pin(10)],
+          outputs: pins(19, 4),
+          params: {},
+        },
+        {
+          id: asComponentId(7),
+          typeId: 'dec_2to4',
+          inputs: [pin(0), pin(1), pin(8)],
+          outputs: pins(23, 4),
+          params: {},
+        },
+      ],
+    };
+
+    expect(engine.loadNetlist(JSON.stringify(net), 'coldReset').ok).toBe(true);
+    // io_ascii_input defaults to 65 ('A' = 0x41)
+    let asciiOut = 0;
+    for (let i = 0; i < 8; i++) {
+      asciiOut |= engine.getNodeState(asNodeId(i)) << i;
+    }
+    expect(asciiOut).toBe(65);
+    expect(engine.getNodeState(asNodeId(8))).toBe(0);
+
+    // Tick 1 settles io_const_1=1 and seq_ring_4 t0=1
+    engine.stepSingleTick();
+    expect(engine.getNodeState(asNodeId(8))).toBe(1);
+    expect(engine.getNodeState(asNodeId(19))).toBe(1);
+
+    // Tick 2 settles dec_2to4(sel=1, en=1) -> y1=1
+    engine.stepSingleTick();
+    expect(engine.getNodeState(asNodeId(24))).toBe(1);
+
+    // Rising clk captures 65 into seq_reg_8 and advances seq_ring_4 to t1=1
+    engine.applyInputPoke(asComponentId(3), INPUT_KIND_SWITCH_SET, 1);
+    engine.stepSingleTick();
+    let regOut = 0;
+    for (let i = 0; i < 8; i++) {
+      regOut |= engine.getNodeState(asNodeId(11 + i)) << i;
+    }
+    expect(regOut).toBe(65);
+    expect(engine.getNodeState(asNodeId(20))).toBe(1);
   });
 });

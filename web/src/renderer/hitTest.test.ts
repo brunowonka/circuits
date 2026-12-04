@@ -602,6 +602,7 @@ describe('hitTest.ts', () => {
       ['io_button', 46, 46],
       ['io_switch', 46, 46],
       ['io_input_8', 96, 200],
+      ['io_ascii_input', 96, 148],
       ['io_led', 46, 46],
       ['io_7seg', 92, 200],
       ['io_color_led', 68, 68],
@@ -722,7 +723,10 @@ describe('hitTest.ts', () => {
       };
       // Place a world gate directly behind the top-right HUD card area
       const bgGate = makeComp(23, 'gate_and', 45, 0);
-      const doc: SchematicDocument = { components: [btn, sw, in8, bgGate], wires: [] };
+      const doc: SchematicDocument = {
+        components: [btn, sw, in8, bgGate],
+        wires: [],
+      };
 
       const layout = computePinnedHudLayout(doc.components, viewport, true);
       const btnCard = layout.cards[0];
@@ -758,14 +762,20 @@ describe('hitTest.ts', () => {
         doc,
         viewport,
       );
-      expect(incHit).toMatchObject({ kind: 'inner-actuator', actuatorId: 'input8-inc' });
+      expect(incHit).toMatchObject({
+        kind: 'inner-actuator',
+        actuatorId: 'input8-inc',
+      });
       const decHit = hitTestPinnedHudPoint(
         in8Card.cardCenterX,
         in8Card.cardCenterY + 65,
         doc,
         viewport,
       );
-      expect(decHit).toMatchObject({ kind: 'inner-actuator', actuatorId: 'input8-dec' });
+      expect(decHit).toMatchObject({
+        kind: 'inner-actuator',
+        actuatorId: 'input8-dec',
+      });
 
       // Clicking HUD card outer frame returns 'hud-component'
       const frameHit = hitTestPinnedHudPoint(
@@ -868,7 +878,10 @@ describe('hitTest.ts', () => {
       label: 'Opcode Reference',
       params: { text: '000 ADD : A + B\n001 SUB : A - B' },
     };
-    expect(getAnnotationBoxGridSize(defaultInlineNote)).toEqual({ width: 10, height: 6 });
+    expect(getAnnotationBoxGridSize(defaultInlineNote)).toEqual({
+      width: 10,
+      height: 6,
+    });
     expect(getComponentWorldBounds(defaultInlineNote)).toEqual({
       minX: 10 * UNIT_PX,
       minY: 2 * UNIT_PX,
@@ -904,7 +917,10 @@ describe('hitTest.ts', () => {
       expect(populatedRect.maxY).toBeLessThan(8 * UNIT_PX - 8);
     }
 
-    const headerlessRect = getInlineNoteBodyHitRect({ ...defaultInlineNote, label: '' });
+    const headerlessRect = getInlineNoteBodyHitRect({
+      ...defaultInlineNote,
+      label: '',
+    });
     expect(headerlessRect?.minY).toBe(2 * UNIT_PX + 8);
 
     const emptyInlineNote: PlacedComponent = {
@@ -930,7 +946,10 @@ describe('hitTest.ts', () => {
     });
     expect(lgTallRect?.maxY).toBe(6 * UNIT_PX - 8); // clamped to bodyMaxY
 
-    const shiftedRect = getInlineNoteBodyHitRect(defaultInlineNote, { x: 20, y: 10 });
+    const shiftedRect = getInlineNoteBodyHitRect(defaultInlineNote, {
+      x: 20,
+      y: 10,
+    });
     expect(shiftedRect?.minX).toBe(20 * UNIT_PX + 8);
     expect(shiftedRect?.minY).toBe(10 * UNIT_PX + 30);
 
@@ -952,7 +971,11 @@ describe('hitTest.ts', () => {
             readOnly: false,
           },
         ),
-      ).toMatchObject({ kind: 'resize-handle', component: defaultInlineNote, corner: 'se' });
+      ).toMatchObject({
+        kind: 'resize-handle',
+        component: defaultInlineNote,
+        corner: 'se',
+      });
 
       expect(
         hitTestCanvasPoint(
@@ -1034,7 +1057,11 @@ describe('hitTest.ts', () => {
     // Enclosed gate inside anno_inline_note text area beats Priority 6 anno_inline_note
     const inlineWithGateUnderText: PlacedComponent = {
       ...inlineFrame,
-      params: { width: 14, height: 10, text: 'Long text line covering (10,3) gate position' },
+      params: {
+        width: 14,
+        height: 10,
+        text: 'Long text line covering (10,3) gate position',
+      },
     };
     const gateUnderText = makeComp(306, 'gate_not', 3, 2); // [72..120, 48..96], overlaps bodyTop=54
     expect(
@@ -1053,5 +1080,80 @@ describe('hitTest.ts', () => {
     );
     expect(marqueeAcrossBody.componentIds).toEqual([enclosedGate.id, noteCard.id]);
     expect(marqueeAcrossBody.componentIds).not.toContain(inlineFrame.id);
+  });
+
+  it('hits io_ascii_input ascii-capture keycap zone across rotations and in Pinned HUD while leaving border/pins unobstructed', () => {
+    const rotations: readonly RotationDeg[] = [0, 90, 180, 270];
+    for (const rot of rotations) {
+      const asciiKey = makeComp(401, 'io_ascii_input', 4, 4, rot);
+      const doc: SchematicDocument = { components: [asciiKey], wires: [] };
+
+      const zones = getInnerActuatorZones(asciiKey);
+      expect(zones).toHaveLength(1);
+      const z = zones[0];
+      expect(z?.id).toBe('ascii-capture');
+      if (z !== undefined) {
+        const cx = (z.zone.bounds.minX + z.zone.bounds.maxX) / 2;
+        const cy = (z.zone.bounds.minY + z.zone.bounds.maxY) / 2;
+        const hit = hitTestCanvasPoint(cx, cy, doc, 1.0);
+        expect(hit).toMatchObject({
+          kind: 'inner-actuator',
+          component: asciiKey,
+          actuatorId: 'ascii-capture',
+        });
+      }
+
+      // Outer border at top-left (inside 5x9u body but outside keycap (14,42)..(90,148)) hits component body
+      const bounds = getComponentWorldBounds(asciiKey);
+      const borderHit = hitTestCanvasPoint(bounds.minX + 6, bounds.minY + 12, doc, 1.0);
+      expect(borderHit).toMatchObject({
+        kind: 'component',
+        component: asciiKey,
+      });
+    }
+
+    // Pinned HUD card hit-test returns ascii-capture inside keycap well and hud-component on outer border
+    const pinnedAscii: PlacedComponent = {
+      ...makeComp(402, 'io_ascii_input', 100, 100),
+      params: { pinned: true },
+    };
+    const layout = computePinnedHudLayout([pinnedAscii], { width: 1200, height: 800 }, true, 48);
+    expect(layout.cards).toHaveLength(1);
+    const card = layout.cards[0];
+    expect(card).toBeDefined();
+    if (card !== undefined) {
+      const hudDoc: SchematicDocument = {
+        components: [pinnedAscii],
+        wires: [],
+      };
+      const keyHit = hitTestPinnedHudPoint(
+        card.cardCenterX,
+        card.cardCenterY - 12,
+        hudDoc,
+        { width: 1200, height: 800 },
+        true,
+        undefined,
+        48,
+      );
+      expect(keyHit).toMatchObject({
+        kind: 'inner-actuator',
+        component: pinnedAscii,
+        actuatorId: 'ascii-capture',
+      });
+
+      const borderHudHit = hitTestPinnedHudPoint(
+        card.cardCenterX,
+        card.cardCenterY + 62,
+        hudDoc,
+        { width: 1200, height: 800 },
+        true,
+        undefined,
+        48,
+      );
+      expect(borderHudHit).toMatchObject({
+        kind: 'hud-component',
+        component: pinnedAscii,
+      });
+    }
   });
 });

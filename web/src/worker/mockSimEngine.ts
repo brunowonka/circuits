@@ -68,6 +68,17 @@ const PIN_SIGNATURES: Readonly<Record<BuiltinComponentTypeId, PinSignature>> = {
   io_scope_8: { inputs: 8, outputs: 0 },
   io_ascii_display: { inputs: 10, outputs: 0 },
   io_dot_matrix_16: { inputs: 11, outputs: 0 },
+  seq_reg_8: { inputs: 11, outputs: 8 },
+  seq_reg_4: { inputs: 7, outputs: 4 },
+  seq_pc_8: { inputs: 12, outputs: 9 },
+  seq_regfile_4x8: { inputs: 17, outputs: 16 },
+  seq_ring_4: { inputs: 3, outputs: 4 },
+  dec_2to4: { inputs: 3, outputs: 4 },
+  dec_3to8: { inputs: 4, outputs: 8 },
+  mux_4to1_8: { inputs: 34, outputs: 8 },
+  mux_8to1_1: { inputs: 11, outputs: 1 },
+  io_ascii_input: { inputs: 0, outputs: 8 },
+  io_const_1: { inputs: 0, outputs: 1 },
 };
 
 function isBuiltinTypeId(raw: unknown): raw is BuiltinComponentTypeId {
@@ -348,11 +359,11 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
         outputs: outRes.pins,
         params: { halfPeriodTicks },
       });
-    } else if (typeId === 'io_input_8') {
+    } else if (typeId === 'io_input_8' || typeId === 'io_ascii_input') {
       if (hasParamsProp && !isPlainParams) {
-        return validationFailure(`io_input_8 #${compId} params must be an object.`, {
+        return validationFailure(`${typeId} #${compId} params must be an object.`, {
           kind: 'InvalidParam',
-          message: 'io_input_8.params must be an object.',
+          message: `${typeId}.params must be an object.`,
           componentId: compId,
         });
       }
@@ -360,9 +371,9 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
       if (Object.hasOwn(rawParams, 'value') && rawParams.value !== undefined) {
         const rawVal = rawParams.value;
         if (typeof rawVal !== 'number' || !Number.isInteger(rawVal) || rawVal < 0 || rawVal > 255) {
-          return validationFailure(`io_input_8 #${compId} requires integer value in 0..=255.`, {
+          return validationFailure(`${typeId} #${compId} requires integer value in 0..=255.`, {
             kind: 'InvalidParam',
-            message: 'io_input_8.params.value must be an integer in 0..=255.',
+            message: `${typeId}.params.value must be an integer in 0..=255.`,
             componentId: compId,
           });
         }
@@ -370,7 +381,7 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
       }
       validatedComponents.push({
         id: compId,
-        typeId: 'io_input_8',
+        typeId,
         inputs: inRes.pins,
         outputs: outRes.pins,
         params: validatedValue === undefined ? {} : { value: validatedValue },
@@ -464,6 +475,24 @@ export function parseAndValidateNetlist(netlistJson: string): ParseNetlistResult
         case 'io_scope_8':
         case 'io_ascii_display':
         case 'io_dot_matrix_16':
+          validatedComponents.push({
+            id: compId,
+            typeId,
+            inputs: inRes.pins,
+            outputs: outRes.pins,
+            params: {},
+          });
+          break;
+        case 'seq_reg_8':
+        case 'seq_reg_4':
+        case 'seq_pc_8':
+        case 'seq_regfile_4x8':
+        case 'seq_ring_4':
+        case 'dec_2to4':
+        case 'dec_3to8':
+        case 'mux_4to1_8':
+        case 'mux_8to1_1':
+        case 'io_const_1':
           validatedComponents.push({
             id: compId,
             typeId,
@@ -690,6 +719,116 @@ type EvalUnitState =
       readonly pixels: Uint8Array;
       prevClk: LogicLevel;
       dirty: boolean;
+    }
+  | {
+      readonly kind: 'dec2to4';
+      readonly typeId: 'dec_2to4';
+      readonly sel0Node: NodeId;
+      readonly sel1Node: NodeId;
+      readonly enNode: NodeId;
+      readonly yNodes: readonly NodeId[];
+      outCurrent: number;
+    }
+  | {
+      readonly kind: 'dec3to8';
+      readonly typeId: 'dec_3to8';
+      readonly selNodes: readonly NodeId[];
+      readonly enNode: NodeId;
+      readonly yNodes: readonly NodeId[];
+      outCurrent: number;
+    }
+  | {
+      readonly kind: 'mux4to1_8';
+      readonly typeId: 'mux_4to1_8';
+      readonly aNodes: readonly NodeId[];
+      readonly bNodes: readonly NodeId[];
+      readonly cNodes: readonly NodeId[];
+      readonly dNodes: readonly NodeId[];
+      readonly sel0Node: NodeId;
+      readonly sel1Node: NodeId;
+      readonly outNodes: readonly NodeId[];
+      currentOutput: number;
+    }
+  | {
+      readonly kind: 'mux8to1_1';
+      readonly typeId: 'mux_8to1_1';
+      readonly inNodes: readonly NodeId[];
+      readonly selNodes: readonly NodeId[];
+      readonly outNode: NodeId;
+      currentOutput: LogicLevel;
+    }
+  | {
+      readonly kind: 'seqReg8';
+      readonly typeId: 'seq_reg_8';
+      readonly dNodes: readonly NodeId[];
+      readonly weNode: NodeId;
+      readonly clkNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly qNodes: readonly NodeId[];
+      storedValue: number;
+      prevClk: LogicLevel;
+      outCurrent: number;
+    }
+  | {
+      readonly kind: 'seqReg4';
+      readonly typeId: 'seq_reg_4';
+      readonly dNodes: readonly NodeId[];
+      readonly weNode: NodeId;
+      readonly clkNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly qNodes: readonly NodeId[];
+      storedValue: number;
+      prevClk: LogicLevel;
+      outCurrent: number;
+    }
+  | {
+      readonly kind: 'seqPc8';
+      readonly typeId: 'seq_pc_8';
+      readonly dNodes: readonly NodeId[];
+      readonly loadNode: NodeId;
+      readonly incNode: NodeId;
+      readonly clkNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly qNodes: readonly NodeId[];
+      readonly coutNode: NodeId;
+      count: number;
+      prevClk: LogicLevel;
+      outCurrent: number;
+      coutCurrent: LogicLevel;
+    }
+  | {
+      readonly kind: 'seqRegfile4x8';
+      readonly typeId: 'seq_regfile_4x8';
+      readonly dinNodes: readonly NodeId[];
+      readonly waNodes: readonly NodeId[];
+      readonly weNode: NodeId;
+      readonly raNodes: readonly NodeId[];
+      readonly rbNodes: readonly NodeId[];
+      readonly clkNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly qaNodes: readonly NodeId[];
+      readonly qbNodes: readonly NodeId[];
+      regs: [number, number, number, number];
+      prevClk: LogicLevel;
+      qaCurrent: number;
+      qbCurrent: number;
+    }
+  | {
+      readonly kind: 'seqRing4';
+      readonly typeId: 'seq_ring_4';
+      readonly clkNode: NodeId;
+      readonly haltNode: NodeId;
+      readonly rstNode: NodeId;
+      readonly tNodes: readonly NodeId[];
+      step: number;
+      prevClk: LogicLevel;
+      outCurrent: number;
+    }
+  | {
+      readonly kind: 'constOne';
+      readonly typeId: 'io_const_1';
+      readonly outNode: NodeId;
+      currentOutput: LogicLevel;
     };
 
 type MockVramRegionState = Extract<
@@ -723,7 +862,7 @@ type MockComponentState =
     }
   | {
       readonly kind: 'io_input_8';
-      readonly typeId: 'io_input_8';
+      readonly typeId: 'io_input_8' | 'io_ascii_input';
       readonly outNodes: readonly NodeId[];
       defaultValue: number;
       currentValue: number;
@@ -742,14 +881,17 @@ type PendingEvalUpdate =
     }
   | {
       readonly kind: 'muxBit';
-      readonly unit: Extract<EvalUnitState, { readonly kind: 'mux2to1_1' | 'mux4to1_1' }>;
+      readonly unit: Extract<
+        EvalUnitState,
+        { readonly kind: 'mux2to1_1' | 'mux4to1_1' | 'mux8to1_1' }
+      >;
       readonly nextOutput: LogicLevel;
     }
   | {
       readonly kind: 'muxBus';
       readonly unit: Extract<
         EvalUnitState,
-        { readonly kind: 'mux2to1_4' | 'mux2to1_8' | 'mux4to1_4' }
+        { readonly kind: 'mux2to1_4' | 'mux2to1_8' | 'mux4to1_4' | 'mux4to1_8' }
       >;
       readonly nextOutput: number;
     }
@@ -814,6 +956,55 @@ type PendingEvalUpdate =
       readonly addr: number;
       readonly val: number;
       readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'dec2to4';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'dec2to4' }>;
+      readonly nextOut: number;
+    }
+  | {
+      readonly kind: 'dec3to8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'dec3to8' }>;
+      readonly nextOut: number;
+    }
+  | {
+      readonly kind: 'seqReg8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'seqReg8' }>;
+      readonly nextVal: number;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'seqReg4';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'seqReg4' }>;
+      readonly nextVal: number;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'seqPc8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'seqPc8' }>;
+      readonly nextCount: number;
+      readonly nextCout: LogicLevel;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'seqRegfile4x8';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'seqRegfile4x8' }>;
+      readonly nextRegs: [number, number, number, number];
+      readonly nextQa: number;
+      readonly nextQb: number;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'seqRing4';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'seqRing4' }>;
+      readonly nextStep: number;
+      readonly nextOut: number;
+      readonly nextPrevClk: LogicLevel;
+    }
+  | {
+      readonly kind: 'constOne';
+      readonly unit: Extract<EvalUnitState, { readonly kind: 'constOne' }>;
+      readonly nextOutput: LogicLevel;
     };
 
 interface PhysicalButtonRecord {
@@ -835,6 +1026,17 @@ function readByte(nodeStates: Uint8Array, nodes: readonly NodeId[]): number {
     }
   }
   return byte;
+}
+
+function readU16(nodeStates: Uint8Array, nodes: readonly NodeId[]): number {
+  let acc = 0;
+  for (let i = 0; i < 16; i++) {
+    const node = nodes[i];
+    if (node !== undefined && ((nodeStates[node] ?? 0) & 1) === 1) {
+      acc |= 1 << i;
+    }
+  }
+  return acc;
 }
 
 function writeByte(nodeStates: Uint8Array, nodes: readonly NodeId[], byte: number): void {
@@ -1139,34 +1341,20 @@ function evaluateUnit(unit: EvalUnitState, nodeStates: Uint8Array): PendingEvalU
     }
     case 'memRw64k': {
       const currClk = readBit(nodeStates, unit.clkNode);
-      if (unit.prevClk === 0 && currClk === 1) {
-        const addr = readByte(nodeStates, unit.addrNodes);
-        if (readBit(nodeStates, unit.rwNode) === 0) {
-          const byte = unit.mem[addr] ?? 0;
-          return {
-            kind: 'memRw64k',
-            unit,
-            nextDout: byte,
-            nextPrevClk: currClk,
-            write: null,
-          };
-        }
-        const write = unit.readOnly ? null : ([addr, readByte(nodeStates, unit.dinNodes)] as const);
+      const addr = readU16(nodeStates, unit.addrNodes);
+      const rising = unit.prevClk === 0 && currClk === 1;
+      const write =
+        rising && !unit.readOnly && readBit(nodeStates, unit.rwNode) === 1
+          ? ([addr, readByte(nodeStates, unit.dinNodes)] as const)
+          : null;
+      const nextDout = write !== null ? write[1] : (unit.mem[addr] ?? 0);
+      if (nextDout !== unit.doutCurrent || currClk !== unit.prevClk || write !== null) {
         return {
           kind: 'memRw64k',
           unit,
-          nextDout: unit.doutCurrent,
+          nextDout,
           nextPrevClk: currClk,
           write,
-        };
-      }
-      if (currClk !== unit.prevClk) {
-        return {
-          kind: 'memRw64k',
-          unit,
-          nextDout: unit.doutCurrent,
-          nextPrevClk: currClk,
-          write: null,
         };
       }
       return null;
@@ -1248,6 +1436,175 @@ function evaluateUnit(unit: EvalUnitState, nodeStates: Uint8Array): PendingEvalU
           val: 0,
           nextPrevClk: currClk,
         };
+      }
+      return null;
+    }
+    case 'dec2to4': {
+      const en = readBit(nodeStates, unit.enNode);
+      const nextOut =
+        en === 1
+          ? 1 << ((readBit(nodeStates, unit.sel1Node) << 1) | readBit(nodeStates, unit.sel0Node))
+          : 0;
+      if (nextOut !== unit.outCurrent) {
+        return { kind: 'dec2to4', unit, nextOut };
+      }
+      return null;
+    }
+    case 'dec3to8': {
+      const en = readBit(nodeStates, unit.enNode);
+      const s =
+        readBit(nodeStates, unit.selNodes[0] ?? asNodeId(0)) |
+        (readBit(nodeStates, unit.selNodes[1] ?? asNodeId(0)) << 1) |
+        (readBit(nodeStates, unit.selNodes[2] ?? asNodeId(0)) << 2);
+      const nextOut = en === 1 ? 1 << s : 0;
+      if (nextOut !== unit.outCurrent) {
+        return { kind: 'dec3to8', unit, nextOut };
+      }
+      return null;
+    }
+    case 'mux4to1_8': {
+      const s = (readBit(nodeStates, unit.sel1Node) << 1) | readBit(nodeStates, unit.sel0Node);
+      const selected =
+        s === 0 ? unit.aNodes : s === 1 ? unit.bNodes : s === 2 ? unit.cNodes : unit.dNodes;
+      const nextOutput = readByte(nodeStates, selected);
+      if (nextOutput !== unit.currentOutput) {
+        return { kind: 'muxBus', unit, nextOutput };
+      }
+      return null;
+    }
+    case 'mux8to1_1': {
+      const s =
+        readBit(nodeStates, unit.selNodes[0] ?? asNodeId(0)) |
+        (readBit(nodeStates, unit.selNodes[1] ?? asNodeId(0)) << 1) |
+        (readBit(nodeStates, unit.selNodes[2] ?? asNodeId(0)) << 2);
+      const nextOutput = readBit(nodeStates, unit.inNodes[s] ?? asNodeId(0));
+      if (nextOutput !== unit.currentOutput) {
+        return { kind: 'muxBit', unit, nextOutput };
+      }
+      return null;
+    }
+    case 'seqReg8': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      let nextVal = unit.storedValue;
+      if (rst === 1) {
+        nextVal = 0;
+      } else if (unit.prevClk === 0 && currClk === 1) {
+        if (readBit(nodeStates, unit.weNode) === 1) {
+          nextVal = readByte(nodeStates, unit.dNodes);
+        }
+      }
+      if (nextVal !== unit.outCurrent || nextVal !== unit.storedValue || currClk !== unit.prevClk) {
+        return { kind: 'seqReg8', unit, nextVal, nextPrevClk: currClk };
+      }
+      return null;
+    }
+    case 'seqReg4': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      let nextVal = unit.storedValue;
+      if (rst === 1) {
+        nextVal = 0;
+      } else if (unit.prevClk === 0 && currClk === 1) {
+        if (readBit(nodeStates, unit.weNode) === 1) {
+          nextVal = readByte(nodeStates, unit.dNodes) & 0x0f;
+        }
+      }
+      if (nextVal !== unit.outCurrent || nextVal !== unit.storedValue || currClk !== unit.prevClk) {
+        return { kind: 'seqReg4', unit, nextVal, nextPrevClk: currClk };
+      }
+      return null;
+    }
+    case 'seqPc8': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      const load = readBit(nodeStates, unit.loadNode);
+      const inc = readBit(nodeStates, unit.incNode);
+      let nextCount = unit.count;
+      if (rst === 1) {
+        nextCount = 0;
+      } else if (unit.prevClk === 0 && currClk === 1) {
+        if (load === 1) {
+          nextCount = readByte(nodeStates, unit.dNodes);
+        } else if (inc === 1) {
+          nextCount = (unit.count + 1) & 0xff;
+        }
+      }
+      const nextCout: LogicLevel =
+        rst === 0 && load === 0 && inc === 1 && nextCount === 0xff ? 1 : 0;
+      if (
+        nextCount !== unit.outCurrent ||
+        nextCount !== unit.count ||
+        nextCout !== unit.coutCurrent ||
+        currClk !== unit.prevClk
+      ) {
+        return { kind: 'seqPc8', unit, nextCount, nextCout, nextPrevClk: currClk };
+      }
+      return null;
+    }
+    case 'seqRegfile4x8': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      const rising = unit.prevClk === 0 && currClk === 1;
+      const nextRegs: [number, number, number, number] = [
+        unit.regs[0],
+        unit.regs[1],
+        unit.regs[2],
+        unit.regs[3],
+      ];
+      if (rst === 1) {
+        nextRegs[0] = 0;
+        nextRegs[1] = 0;
+        nextRegs[2] = 0;
+        nextRegs[3] = 0;
+      } else if (rising && readBit(nodeStates, unit.weNode) === 1) {
+        const wa =
+          readBit(nodeStates, unit.waNodes[0] ?? asNodeId(0)) |
+          (readBit(nodeStates, unit.waNodes[1] ?? asNodeId(0)) << 1);
+        nextRegs[wa] = readByte(nodeStates, unit.dinNodes);
+      }
+      const ra =
+        readBit(nodeStates, unit.raNodes[0] ?? asNodeId(0)) |
+        (readBit(nodeStates, unit.raNodes[1] ?? asNodeId(0)) << 1);
+      const rb =
+        readBit(nodeStates, unit.rbNodes[0] ?? asNodeId(0)) |
+        (readBit(nodeStates, unit.rbNodes[1] ?? asNodeId(0)) << 1);
+      const nextQa = nextRegs[ra] ?? 0;
+      const nextQb = nextRegs[rb] ?? 0;
+      const regsChanged =
+        nextRegs[0] !== unit.regs[0] ||
+        nextRegs[1] !== unit.regs[1] ||
+        nextRegs[2] !== unit.regs[2] ||
+        nextRegs[3] !== unit.regs[3];
+      if (
+        regsChanged ||
+        nextQa !== unit.qaCurrent ||
+        nextQb !== unit.qbCurrent ||
+        currClk !== unit.prevClk
+      ) {
+        return { kind: 'seqRegfile4x8', unit, nextRegs, nextQa, nextQb, nextPrevClk: currClk };
+      }
+      return null;
+    }
+    case 'seqRing4': {
+      const currClk = readBit(nodeStates, unit.clkNode);
+      const rst = readBit(nodeStates, unit.rstNode);
+      const halt = readBit(nodeStates, unit.haltNode);
+      let nextStep = unit.step;
+      if (rst === 1) {
+        nextStep = 0;
+      } else if (unit.prevClk === 0 && currClk === 1 && halt === 0) {
+        nextStep = (unit.step + 1) & 3;
+      }
+      const nextOut = 1 << nextStep;
+      if (nextOut !== unit.outCurrent || nextStep !== unit.step || currClk !== unit.prevClk) {
+        return { kind: 'seqRing4', unit, nextStep, nextOut, nextPrevClk: currClk };
+      }
+      return null;
+    }
+    case 'constOne': {
+      if (unit.currentOutput !== 1) {
+        return { kind: 'constOne', unit, nextOutput: 1 };
       }
       return null;
     }
@@ -1600,9 +1957,9 @@ export class MockSimEngine {
         };
         nextComponentStates.set(comp.id, clockState);
         nextClocks.push(clockState);
-      } else if (comp.typeId === 'io_input_8') {
+      } else if (comp.typeId === 'io_input_8' || comp.typeId === 'io_ascii_input') {
         const outNodes = comp.outputs.map((p) => p.nodes[0] ?? asNodeId(0));
-        const defaultValue = comp.params.value ?? 0;
+        const defaultValue = comp.params.value ?? (comp.typeId === 'io_ascii_input' ? 65 : 0);
         let currentValue = defaultValue;
         let hasBeenActuated = false;
 
@@ -1618,7 +1975,7 @@ export class MockSimEngine {
         writeByte(nextNodeStates, outNodes, currentValue);
         nextComponentStates.set(comp.id, {
           kind: 'io_input_8',
-          typeId: 'io_input_8',
+          typeId: comp.typeId,
           outNodes,
           defaultValue,
           currentValue,
@@ -2056,6 +2413,264 @@ export class MockSimEngine {
         nextComponentStates.set(comp.id, dmState);
         nextEvalUnits.push(dmState);
         nextVramRegions.push(dmState);
+      } else if (comp.typeId === 'dec_2to4') {
+        const sel0Node = comp.inputs[0]?.nodes[0] ?? asNodeId(0);
+        const sel1Node = comp.inputs[1]?.nodes[0] ?? asNodeId(0);
+        const enNode = comp.inputs[2]?.nodes[0] ?? asNodeId(0);
+        const yNodes = comp.outputs.slice(0, 4).map((p) => p.nodes[0] ?? asNodeId(0));
+        const outCurrent =
+          mode === 'preserveState' && sameType && prev.kind === 'dec2to4' ? prev.outCurrent : 0;
+        writeByte(nextNodeStates, yNodes, outCurrent);
+        const state: Extract<EvalUnitState, { readonly kind: 'dec2to4' }> = {
+          kind: 'dec2to4',
+          typeId: 'dec_2to4',
+          sel0Node,
+          sel1Node,
+          enNode,
+          yNodes,
+          outCurrent,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'dec_3to8') {
+        const selNodes = comp.inputs.slice(0, 3).map((p) => p.nodes[0] ?? asNodeId(0));
+        const enNode = comp.inputs[3]?.nodes[0] ?? asNodeId(0);
+        const yNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const outCurrent =
+          mode === 'preserveState' && sameType && prev.kind === 'dec3to8' ? prev.outCurrent : 0;
+        writeByte(nextNodeStates, yNodes, outCurrent);
+        const state: Extract<EvalUnitState, { readonly kind: 'dec3to8' }> = {
+          kind: 'dec3to8',
+          typeId: 'dec_3to8',
+          selNodes,
+          enNode,
+          yNodes,
+          outCurrent,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'mux_4to1_8') {
+        const aNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const bNodes = comp.inputs.slice(8, 16).map((p) => p.nodes[0] ?? asNodeId(0));
+        const cNodes = comp.inputs.slice(16, 24).map((p) => p.nodes[0] ?? asNodeId(0));
+        const dNodes = comp.inputs.slice(24, 32).map((p) => p.nodes[0] ?? asNodeId(0));
+        const sel0Node = comp.inputs[32]?.nodes[0] ?? asNodeId(0);
+        const sel1Node = comp.inputs[33]?.nodes[0] ?? asNodeId(0);
+        const outNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const currentOutput =
+          mode === 'preserveState' && sameType && prev.kind === 'mux4to1_8'
+            ? prev.currentOutput
+            : 0;
+        writeByte(nextNodeStates, outNodes, currentOutput);
+        const state: Extract<EvalUnitState, { readonly kind: 'mux4to1_8' }> = {
+          kind: 'mux4to1_8',
+          typeId: 'mux_4to1_8',
+          aNodes,
+          bNodes,
+          cNodes,
+          dNodes,
+          sel0Node,
+          sel1Node,
+          outNodes,
+          currentOutput,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'mux_8to1_1') {
+        const inNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const selNodes = comp.inputs.slice(8, 11).map((p) => p.nodes[0] ?? asNodeId(0));
+        const outNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
+        const currentOutput: LogicLevel =
+          mode === 'preserveState' && sameType && prev.kind === 'mux8to1_1'
+            ? prev.currentOutput
+            : 0;
+        nextNodeStates[outNode] = currentOutput;
+        const state: Extract<EvalUnitState, { readonly kind: 'mux8to1_1' }> = {
+          kind: 'mux8to1_1',
+          typeId: 'mux_8to1_1',
+          inNodes,
+          selNodes,
+          outNode,
+          currentOutput,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'seq_reg_8') {
+        const dNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const weNode = comp.inputs[8]?.nodes[0] ?? asNodeId(0);
+        const clkNode = comp.inputs[9]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[10]?.nodes[0] ?? asNodeId(0);
+        const qNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        let storedValue = 0;
+        let prevClk: LogicLevel = 0;
+        let outCurrent = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'seqReg8') {
+          storedValue = prev.storedValue;
+          prevClk = prev.prevClk;
+          outCurrent = prev.outCurrent;
+        }
+        writeByte(nextNodeStates, qNodes, outCurrent);
+        const state: Extract<EvalUnitState, { readonly kind: 'seqReg8' }> = {
+          kind: 'seqReg8',
+          typeId: 'seq_reg_8',
+          dNodes,
+          weNode,
+          clkNode,
+          rstNode,
+          qNodes,
+          storedValue,
+          prevClk,
+          outCurrent,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'seq_reg_4') {
+        const dNodes = comp.inputs.slice(0, 4).map((p) => p.nodes[0] ?? asNodeId(0));
+        const weNode = comp.inputs[4]?.nodes[0] ?? asNodeId(0);
+        const clkNode = comp.inputs[5]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[6]?.nodes[0] ?? asNodeId(0);
+        const qNodes = comp.outputs.slice(0, 4).map((p) => p.nodes[0] ?? asNodeId(0));
+        let storedValue = 0;
+        let prevClk: LogicLevel = 0;
+        let outCurrent = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'seqReg4') {
+          storedValue = prev.storedValue;
+          prevClk = prev.prevClk;
+          outCurrent = prev.outCurrent;
+        }
+        writeByte(nextNodeStates, qNodes, outCurrent);
+        const state: Extract<EvalUnitState, { readonly kind: 'seqReg4' }> = {
+          kind: 'seqReg4',
+          typeId: 'seq_reg_4',
+          dNodes,
+          weNode,
+          clkNode,
+          rstNode,
+          qNodes,
+          storedValue,
+          prevClk,
+          outCurrent,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'seq_pc_8') {
+        const dNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const loadNode = comp.inputs[8]?.nodes[0] ?? asNodeId(0);
+        const incNode = comp.inputs[9]?.nodes[0] ?? asNodeId(0);
+        const clkNode = comp.inputs[10]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[11]?.nodes[0] ?? asNodeId(0);
+        const qNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const coutNode = comp.outputs[8]?.nodes[0] ?? asNodeId(0);
+        let count = 0;
+        let prevClk: LogicLevel = 0;
+        let outCurrent = 0;
+        let coutCurrent: LogicLevel = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'seqPc8') {
+          count = prev.count;
+          prevClk = prev.prevClk;
+          outCurrent = prev.outCurrent;
+          coutCurrent = prev.coutCurrent;
+        }
+        writeByte(nextNodeStates, qNodes, outCurrent);
+        nextNodeStates[coutNode] = coutCurrent;
+        const state: Extract<EvalUnitState, { readonly kind: 'seqPc8' }> = {
+          kind: 'seqPc8',
+          typeId: 'seq_pc_8',
+          dNodes,
+          loadNode,
+          incNode,
+          clkNode,
+          rstNode,
+          qNodes,
+          coutNode,
+          count,
+          prevClk,
+          outCurrent,
+          coutCurrent,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'seq_regfile_4x8') {
+        const dinNodes = comp.inputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const waNodes = comp.inputs.slice(8, 10).map((p) => p.nodes[0] ?? asNodeId(0));
+        const weNode = comp.inputs[10]?.nodes[0] ?? asNodeId(0);
+        const raNodes = comp.inputs.slice(11, 13).map((p) => p.nodes[0] ?? asNodeId(0));
+        const rbNodes = comp.inputs.slice(13, 15).map((p) => p.nodes[0] ?? asNodeId(0));
+        const clkNode = comp.inputs[15]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[16]?.nodes[0] ?? asNodeId(0);
+        const qaNodes = comp.outputs.slice(0, 8).map((p) => p.nodes[0] ?? asNodeId(0));
+        const qbNodes = comp.outputs.slice(8, 16).map((p) => p.nodes[0] ?? asNodeId(0));
+        let regs: [number, number, number, number] = [0, 0, 0, 0];
+        let prevClk: LogicLevel = 0;
+        let qaCurrent = 0;
+        let qbCurrent = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'seqRegfile4x8') {
+          regs = [prev.regs[0], prev.regs[1], prev.regs[2], prev.regs[3]];
+          prevClk = prev.prevClk;
+          qaCurrent = prev.qaCurrent;
+          qbCurrent = prev.qbCurrent;
+        }
+        writeByte(nextNodeStates, qaNodes, qaCurrent);
+        writeByte(nextNodeStates, qbNodes, qbCurrent);
+        const state: Extract<EvalUnitState, { readonly kind: 'seqRegfile4x8' }> = {
+          kind: 'seqRegfile4x8',
+          typeId: 'seq_regfile_4x8',
+          dinNodes,
+          waNodes,
+          weNode,
+          raNodes,
+          rbNodes,
+          clkNode,
+          rstNode,
+          qaNodes,
+          qbNodes,
+          regs,
+          prevClk,
+          qaCurrent,
+          qbCurrent,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'seq_ring_4') {
+        const clkNode = comp.inputs[0]?.nodes[0] ?? asNodeId(0);
+        const haltNode = comp.inputs[1]?.nodes[0] ?? asNodeId(0);
+        const rstNode = comp.inputs[2]?.nodes[0] ?? asNodeId(0);
+        const tNodes = comp.outputs.slice(0, 4).map((p) => p.nodes[0] ?? asNodeId(0));
+        let step = 0;
+        let prevClk: LogicLevel = 0;
+        let outCurrent = 0;
+        if (mode === 'preserveState' && sameType && prev.kind === 'seqRing4') {
+          step = prev.step;
+          prevClk = prev.prevClk;
+          outCurrent = prev.outCurrent;
+        }
+        writeByte(nextNodeStates, tNodes, outCurrent);
+        const state: Extract<EvalUnitState, { readonly kind: 'seqRing4' }> = {
+          kind: 'seqRing4',
+          typeId: 'seq_ring_4',
+          clkNode,
+          haltNode,
+          rstNode,
+          tNodes,
+          step,
+          prevClk,
+          outCurrent,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
+      } else if (comp.typeId === 'io_const_1') {
+        const outNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
+        const currentOutput: LogicLevel =
+          mode === 'preserveState' && sameType && prev.kind === 'constOne' ? prev.currentOutput : 0;
+        nextNodeStates[outNode] = currentOutput;
+        const state: Extract<EvalUnitState, { readonly kind: 'constOne' }> = {
+          kind: 'constOne',
+          typeId: 'io_const_1',
+          outNode,
+          currentOutput,
+        };
+        nextComponentStates.set(comp.id, state);
+        nextEvalUnits.push(state);
       } else {
         const inNodes = comp.inputs.map((p) => p.nodes[0] ?? asNodeId(0));
         const outNode = comp.outputs[0]?.nodes[0] ?? asNodeId(0);
@@ -2291,6 +2906,44 @@ export class MockSimEngine {
               update.unit.dirty = true;
             }
           }
+          break;
+        case 'dec2to4':
+        case 'dec3to8':
+          update.unit.outCurrent = update.nextOut;
+          writeByte(this.nodeStates, update.unit.yNodes, update.nextOut);
+          break;
+        case 'seqReg8':
+        case 'seqReg4':
+          update.unit.storedValue = update.nextVal;
+          update.unit.prevClk = update.nextPrevClk;
+          update.unit.outCurrent = update.nextVal;
+          writeByte(this.nodeStates, update.unit.qNodes, update.nextVal);
+          break;
+        case 'seqPc8':
+          update.unit.count = update.nextCount;
+          update.unit.prevClk = update.nextPrevClk;
+          update.unit.outCurrent = update.nextCount;
+          update.unit.coutCurrent = update.nextCout;
+          writeByte(this.nodeStates, update.unit.qNodes, update.nextCount);
+          this.nodeStates[update.unit.coutNode] = update.nextCout;
+          break;
+        case 'seqRegfile4x8':
+          update.unit.regs = update.nextRegs;
+          update.unit.prevClk = update.nextPrevClk;
+          update.unit.qaCurrent = update.nextQa;
+          update.unit.qbCurrent = update.nextQb;
+          writeByte(this.nodeStates, update.unit.qaNodes, update.nextQa);
+          writeByte(this.nodeStates, update.unit.qbNodes, update.nextQb);
+          break;
+        case 'seqRing4':
+          update.unit.step = update.nextStep;
+          update.unit.prevClk = update.nextPrevClk;
+          update.unit.outCurrent = update.nextOut;
+          writeByte(this.nodeStates, update.unit.tNodes, update.nextOut);
+          break;
+        case 'constOne':
+          update.unit.currentOutput = update.nextOutput;
+          this.nodeStates[update.unit.outNode] = update.nextOutput;
           break;
       }
     }

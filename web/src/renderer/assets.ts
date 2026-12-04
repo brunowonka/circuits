@@ -49,6 +49,8 @@ export interface RendererAssets {
   readonly stubLedIn: GraphicsContext;
   readonly stubPortInputOut: GraphicsContext;
   readonly stubPortOutputIn: GraphicsContext;
+  readonly stubTunnelIo: GraphicsContext;
+  readonly stubAsciiOut: GraphicsContext;
   readonly stubIcPin: GraphicsContext;
   readonly stubWideIn12: GraphicsContext;
   readonly stubWideIn14: GraphicsContext;
@@ -79,8 +81,17 @@ export interface RendererAssets {
   readonly mux2to1_8Body: GraphicsContext;
   readonly mux4to1_1Body: GraphicsContext;
   readonly mux4to1_4Body: GraphicsContext;
+  readonly mux4to1_8Body: GraphicsContext;
+  readonly mux8to1_1Body: GraphicsContext;
+  readonly dec2to4Body: GraphicsContext;
+  readonly dec3to8Body: GraphicsContext;
 
   readonly rollLatch8Body: GraphicsContext;
+  readonly seqReg8Body: GraphicsContext;
+  readonly seqReg4Body: GraphicsContext;
+  readonly seqPc8Body: GraphicsContext;
+  readonly seqRegfile4x8Body: GraphicsContext;
+  readonly seqRing4Body: GraphicsContext;
   readonly alu8Body: GraphicsContext;
   readonly mem64kBody: GraphicsContext;
   readonly memModeBadgeFill: GraphicsContext;
@@ -108,6 +119,15 @@ export interface RendererAssets {
   readonly portInputOutline: GraphicsContext;
   readonly portOutputFill: GraphicsContext;
   readonly portOutputOutline: GraphicsContext;
+  readonly annoTunnelFill: GraphicsContext;
+  readonly annoTunnelOutline: GraphicsContext;
+  readonly constOneBody: GraphicsContext;
+
+  readonly asciiInputHousing: GraphicsContext;
+  readonly asciiInputKeycapFill: GraphicsContext;
+  readonly asciiInputKeycapBorder: GraphicsContext;
+  readonly asciiInputArmedRing: GraphicsContext;
+  readonly asciiInputArmedPillBg: GraphicsContext;
 
   // COMP-011..COMP-021 shared contexts
   readonly ffBody3x3: GraphicsContext;
@@ -145,6 +165,7 @@ export interface RendererAssets {
   readonly pinnedScope8Housing: GraphicsContext;
   readonly pinnedAsciiDisplayHousing: GraphicsContext;
   readonly pinnedDotMatrixHousing: GraphicsContext;
+  readonly pinnedAsciiInputHousing: GraphicsContext;
   readonly pinnedCardContexts: Map<string, PinnedCardContexts>;
 
   // Compact note (`anno_note`, `REQ-EDIT-010`)
@@ -381,6 +402,29 @@ function makeMuxTrapezoidBody(
   return ctx;
 }
 
+function makeDecoderTrapezoidBody(
+  bw: number,
+  bh: number,
+  westTopY: number,
+  westBotY: number,
+): GraphicsContext {
+  const inset = RENDERER_METRICS.muxTrapezoidInsetPx;
+  const vMargin = RENDERER_METRICS.muxTrapezoidVerticalMarginPx;
+  const xWest = inset;
+  const xEast = bw - inset;
+  const yEastTop = vMargin;
+  const yEastBot = bh - vMargin;
+
+  return new GraphicsContext()
+    .poly([xWest, westTopY, xEast, yEastTop, xEast, yEastBot, xWest, westBotY])
+    .fill(RENDERER_COLORS.bodyFill)
+    .stroke({
+      width: RENDERER_METRICS.primaryStrokePx,
+      color: RENDERER_COLORS.symbolStroke,
+      join: 'round',
+    });
+}
+
 function makeAnnoNoteLinesEmptyContext(): GraphicsContext {
   const ctx = new GraphicsContext();
   const [dash, gap] = RENDERER_STROKES.annoNoteEmptyLineDash;
@@ -523,6 +567,8 @@ export function createRendererAssets(): RendererAssets {
     stubLedIn: makeStubLine(0, 24, 7, 24),
     stubPortInputOut: makeStubLine(40, 24, 48, 24),
     stubPortOutputIn: makeStubLine(0, 24, 14, 24),
+    stubTunnelIo: makeStubLine(0, 24, 10, 24),
+    stubAsciiOut: makeStubLine(100, 0, 120, 0),
     stubIcPin: makeStubLine(0, 0, 8, 0),
     stubWideIn12: makeStubLine(0, 0, 12, 0),
     stubWideIn14: makeStubLine(0, 0, 14, 0),
@@ -669,6 +715,10 @@ export function createRendererAssets(): RendererAssets {
     mux2to1_8Body: makeMuxTrapezoidBody(96, 480, 120, 336, [216, 432]),
     mux4to1_1Body: makeMuxTrapezoidBody(72, 192, 56, 136, [120]),
     mux4to1_4Body: makeMuxTrapezoidBody(96, 552, 192, 312, [120, 240, 360, 480]),
+    mux4to1_8Body: makeMuxTrapezoidBody(120, 936, 336, 552, [216, 432, 648, 864]),
+    mux8to1_1Body: makeMuxTrapezoidBody(96, 312, 88, 152, [216]),
+    dec2to4Body: makeDecoderTrapezoidBody(96, 144, 34, 134),
+    dec3to8Body: makeDecoderTrapezoidBody(96, 240, 56, 208),
 
     rollLatch8Body: new GraphicsContext()
       .roundRect(8, 4, 104, 376, RENDERER_METRICS.icCornerRadiusPx)
@@ -677,6 +727,47 @@ export function createRendererAssets(): RendererAssets {
       .moveTo(11, 216)
       .lineTo(109, 216)
       .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    seqReg8Body: new GraphicsContext()
+      .roundRect(8, 4, 104, 304, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 216)
+      .lineTo(109, 216)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    seqReg4Body: new GraphicsContext()
+      .roundRect(8, 4, 104, 208, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 120)
+      .lineTo(109, 120)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    seqPc8Body: new GraphicsContext()
+      .roundRect(8, 4, 104, 328, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 216)
+      .lineTo(109, 216)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    seqRegfile4x8Body: new GraphicsContext()
+      .roundRect(8, 4, 152, 520, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 216)
+      .lineTo(157, 216)
+      .moveTo(11, 312)
+      .lineTo(64, 312)
+      .moveTo(11, 456)
+      .lineTo(64, 456)
+      .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke }),
+
+    seqRing4Body: new GraphicsContext()
+      .roundRect(8, 4, 80, 136, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(bodyFill)
+      .stroke(strokeOpts),
 
     alu8Body: new GraphicsContext()
       .roundRect(8, 4, 128, 520, RENDERER_METRICS.icCornerRadiusPx)
@@ -690,7 +781,10 @@ export function createRendererAssets(): RendererAssets {
       .lineTo(133, 312)
       .stroke({ width: 1, color: RENDERER_COLORS.dividerStroke })
       .roundRect(74, 42, 56, 22, 4)
-      .fill({ color: RENDERER_COLORS.aluPillFill, alpha: RENDERER_ALPHAS.aluPillFill })
+      .fill({
+        color: RENDERER_COLORS.aluPillFill,
+        alpha: RENDERER_ALPHAS.aluPillFill,
+      })
       .stroke({ width: 1.25, color: RENDERER_COLORS.aluPillBorder }),
 
     mem64kBody: new GraphicsContext()
@@ -838,6 +932,45 @@ export function createRendererAssets(): RendererAssets {
         color: RENDERER_COLORS.white,
         join: 'round',
       }),
+    annoTunnelFill: new GraphicsContext()
+      .poly([10, 10, 34, 10, 44, 24, 34, 38, 10, 38])
+      .fill(bodyFill),
+    annoTunnelOutline: new GraphicsContext().poly([10, 10, 34, 10, 44, 24, 34, 38, 10, 38]).stroke({
+      width: RENDERER_METRICS.primaryStrokePx,
+      color: RENDERER_COLORS.white,
+      join: 'round',
+    }),
+    constOneBody: new GraphicsContext()
+      .roundRect(4, 6, 36, 36, 5)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .moveTo(11, 13)
+      .lineTo(33, 13)
+      .stroke({ width: 2, color: RENDERER_COLORS.signalHigh, cap: 'round' }),
+
+    asciiInputHousing: new GraphicsContext()
+      .roundRect(4, 4, 96, 208, 5)
+      .fill(bodyFill)
+      .stroke(strokeOpts)
+      .roundRect(30, 14, 44, 16, 3)
+      .fill(RENDERER_COLORS.badgeBg)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel })
+      .roundRect(14, 162, 76, 36, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.ledBezel }),
+    asciiInputKeycapFill: new GraphicsContext()
+      .roundRect(14, 42, 76, 106, RENDERER_METRICS.icCornerRadiusPx)
+      .fill(RENDERER_COLORS.white),
+    asciiInputKeycapBorder: new GraphicsContext()
+      .roundRect(14, 42, 76, 106, RENDERER_METRICS.icCornerRadiusPx)
+      .stroke({ width: 1.5, color: RENDERER_COLORS.white }),
+    asciiInputArmedRing: new GraphicsContext()
+      .roundRect(11, 39, 82, 112, 6)
+      .stroke({ width: 2, color: RENDERER_COLORS.accentBright }),
+    asciiInputArmedPillBg: new GraphicsContext()
+      .roundRect(-22, -8, 44, 16, 3)
+      .fill(RENDERER_COLORS.actuatorActiveFill)
+      .stroke({ width: 1.25, color: RENDERER_COLORS.accentBright }),
 
     ffBody3x3: new GraphicsContext()
       .roundRect(8, 4, 56, 64, RENDERER_METRICS.icCornerRadiusPx)
@@ -1023,6 +1156,11 @@ export function createRendererAssets(): RendererAssets {
       .fill(RENDERER_COLORS.dotMatrixUnlitCell)
       .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
 
+    pinnedAsciiInputHousing: new GraphicsContext()
+      .roundRect(14, 154, 76, 22, 3)
+      .fill(RENDERER_COLORS.oledWellFill)
+      .stroke({ width: 1, color: RENDERER_COLORS.ledBezel }),
+
     pinnedCardContexts: new Map<string, PinnedCardContexts>(),
 
     annoNoteCardFill: new GraphicsContext()
@@ -1181,6 +1319,8 @@ function getAssetContextsAndStyles(assets: RendererAssets): {
       assets.stubLedIn,
       assets.stubPortInputOut,
       assets.stubPortOutputIn,
+      assets.stubTunnelIo,
+      assets.stubAsciiOut,
       assets.stubIcPin,
       assets.stubWideIn12,
       assets.stubWideIn14,
@@ -1208,7 +1348,16 @@ function getAssetContextsAndStyles(assets: RendererAssets): {
       assets.mux2to1_8Body,
       assets.mux4to1_1Body,
       assets.mux4to1_4Body,
+      assets.mux4to1_8Body,
+      assets.mux8to1_1Body,
+      assets.dec2to4Body,
+      assets.dec3to8Body,
       assets.rollLatch8Body,
+      assets.seqReg8Body,
+      assets.seqReg4Body,
+      assets.seqPc8Body,
+      assets.seqRegfile4x8Body,
+      assets.seqRing4Body,
       assets.alu8Body,
       assets.mem64kBody,
       assets.memModeBadgeFill,
@@ -1231,6 +1380,14 @@ function getAssetContextsAndStyles(assets: RendererAssets): {
       assets.portInputOutline,
       assets.portOutputFill,
       assets.portOutputOutline,
+      assets.annoTunnelFill,
+      assets.annoTunnelOutline,
+      assets.constOneBody,
+      assets.asciiInputHousing,
+      assets.asciiInputKeycapFill,
+      assets.asciiInputKeycapBorder,
+      assets.asciiInputArmedRing,
+      assets.asciiInputArmedPillBg,
       assets.ffBody3x3,
       assets.ffBody3x4,
       assets.latch8Body,
@@ -1261,6 +1418,7 @@ function getAssetContextsAndStyles(assets: RendererAssets): {
       assets.pinnedScope8Housing,
       assets.pinnedAsciiDisplayHousing,
       assets.pinnedDotMatrixHousing,
+      assets.pinnedAsciiInputHousing,
       assets.annoNoteCardFill,
       assets.annoNoteCardOutline,
       assets.annoNoteFlapOutline,

@@ -76,6 +76,7 @@ export interface SchematicRendererState {
   readonly readOnly?: boolean;
   readonly pinnedEnabled?: boolean;
   readonly hudTopInset?: number;
+  readonly armedAsciiInputId?: ComponentId | null;
 }
 
 export type LiveSignalSnapshot = Pick<
@@ -122,6 +123,8 @@ export interface SchematicRendererCallbacks {
   readonly onOpenMemoryDetail?: (componentId: ComponentId) => void;
   /** Invoked when the user double-clicks an `anno_note` or `anno_inline_note` in Select mode. */
   readonly onOpenNoteEditor?: (componentId: ComponentId) => void;
+  /** Invoked when the user clicks an `io_ascii_input` keycap actuator to toggle keyboard capture. */
+  readonly onToggleAsciiCapture?: (componentId: ComponentId) => void;
 }
 
 export interface PixiApplicationLike {
@@ -339,6 +342,9 @@ export class PixiSchematicRenderer {
         gridVisible: snapshot.gridVisible,
         ...(snapshot.pinnedEnabled !== undefined ? { pinnedEnabled: snapshot.pinnedEnabled } : {}),
         ...(snapshot.hudTopInset !== undefined ? { hudTopInset: snapshot.hudTopInset } : {}),
+        ...(snapshot.armedAsciiInputId !== undefined
+          ? { armedAsciiInputId: snapshot.armedAsciiInputId }
+          : {}),
       });
       this.scene.syncInteraction(this.interaction.getSnapshot());
       this.scene.updateLiveSignals(
@@ -601,6 +607,9 @@ export class PixiSchematicRenderer {
           break;
         case 'open-note-editor':
           this.callbacks.onOpenNoteEditor?.(eff.componentId);
+          break;
+        case 'toggle-ascii-capture':
+          this.callbacks.onToggleAsciiCapture?.(eff.componentId);
           break;
       }
     }

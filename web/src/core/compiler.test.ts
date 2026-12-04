@@ -1067,27 +1067,269 @@ describe('core netlist compiler & custom IC validation', () => {
     }
   });
 
-  it('strips visual-only params.pinned from FlattenedNetlist across all 9 pinnable IO types (ARCH-003)', () => {
+  it('strips visual-only params.pinned from FlattenedNetlist across all 10 pinnable IO types (ARCH-003)', () => {
     const pinnedSchematic: SchematicDocument = {
       components: [
         comp(1, 'io_button', 0, 0, 'BTN', { pinned: true }),
         comp(2, 'io_switch', 4, 0, 'SW', { defaultState: 1, pinned: true }),
         comp(3, 'io_input_8', 8, 0, 'IN8', { value: 42, radix: 'hex', pinned: true }),
-        comp(4, 'io_led', 16, 0, 'LED', { color: 'green', pinned: true }),
-        comp(5, 'io_7seg', 20, 0, 'SEG', { color: 'blue', activeLow: true, pinned: true }),
-        comp(6, 'io_color_led', 28, 0, 'RGB', { pinned: true }),
-        comp(7, 'io_scope_8', 36, 0, 'SCOPE', { radix: 'dec', signed: true, pinned: true }),
-        comp(8, 'io_ascii_display', 44, 0, 'ASCII', { pinned: true }),
-        comp(9, 'io_dot_matrix_16', 62, 0, 'DM', { color: 'yellow', pinned: true }),
+        comp(4, 'io_ascii_input', 16, 0, 'KBD', { value: 65, pinned: true }),
+        comp(5, 'io_led', 24, 0, 'LED', { color: 'green', pinned: true }),
+        comp(6, 'io_7seg', 28, 0, 'SEG', { color: 'blue', activeLow: true, pinned: true }),
+        comp(7, 'io_color_led', 36, 0, 'RGB', { pinned: true }),
+        comp(8, 'io_scope_8', 44, 0, 'SCOPE', { radix: 'dec', signed: true, pinned: true }),
+        comp(9, 'io_ascii_display', 52, 0, 'ASCII', { pinned: true }),
+        comp(10, 'io_dot_matrix_16', 70, 0, 'DM', { color: 'yellow', pinned: true }),
       ],
       wires: [],
     };
     const res = compileSchematic(pinnedSchematic, { netlistGeneration: 1 });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.netlist.components).toHaveLength(9);
+    expect(res.netlist.components).toHaveLength(10);
     for (const netComp of res.netlist.components) {
       expect(Object.hasOwn(netComp.params, 'pinned')).toBe(false);
     }
+  });
+
+  it('compiles COMP-037..COMP-047 pin bindings and validates io_ascii_input params.value', () => {
+    const res = compileSchematic(
+      {
+        components: [
+          comp(1, 'seq_reg_8', 0, 0),
+          comp(2, 'seq_reg_4', 10, 0),
+          comp(3, 'seq_pc_8', 20, 0),
+          comp(4, 'seq_regfile_4x8', 30, 0),
+          comp(5, 'seq_ring_4', 45, 0),
+          comp(6, 'dec_2to4', 55, 0),
+          comp(7, 'dec_3to8', 65, 0),
+          comp(8, 'mux_4to1_8', 75, 0),
+          comp(9, 'mux_8to1_1', 90, 0),
+          comp(10, 'io_ascii_input', 100, 0, 'KBD', { value: 65 }),
+          comp(11, 'io_ascii_input', 110, 0, 'KBD_OMIT'),
+          comp(12, 'io_const_1', 120, 0, 'VCC'),
+        ],
+        wires: [],
+      },
+      { netlistGeneration: 14 },
+    );
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.primitiveCount).toBe(12);
+
+    const byId = new Map(res.netlist.components.map((c) => [c.id, c]));
+    expect(byId.get(asComponentId(1))?.inputs).toHaveLength(11);
+    expect(byId.get(asComponentId(1))?.outputs).toHaveLength(8);
+    expect(byId.get(asComponentId(2))?.inputs).toHaveLength(7);
+    expect(byId.get(asComponentId(2))?.outputs).toHaveLength(4);
+    expect(byId.get(asComponentId(3))?.inputs).toHaveLength(12);
+    expect(byId.get(asComponentId(3))?.outputs).toHaveLength(9);
+    expect(byId.get(asComponentId(4))?.inputs).toHaveLength(17);
+    expect(byId.get(asComponentId(4))?.outputs).toHaveLength(16);
+    expect(byId.get(asComponentId(5))?.inputs).toHaveLength(3);
+    expect(byId.get(asComponentId(5))?.outputs).toHaveLength(4);
+    expect(byId.get(asComponentId(6))?.inputs).toHaveLength(3);
+    expect(byId.get(asComponentId(6))?.outputs).toHaveLength(4);
+    expect(byId.get(asComponentId(7))?.inputs).toHaveLength(4);
+    expect(byId.get(asComponentId(7))?.outputs).toHaveLength(8);
+    expect(byId.get(asComponentId(8))?.inputs).toHaveLength(34);
+    expect(byId.get(asComponentId(8))?.outputs).toHaveLength(8);
+    expect(byId.get(asComponentId(9))?.inputs).toHaveLength(11);
+    expect(byId.get(asComponentId(9))?.outputs).toHaveLength(1);
+    expect(byId.get(asComponentId(10))?.inputs).toHaveLength(0);
+    expect(byId.get(asComponentId(10))?.outputs).toHaveLength(8);
+    expect(byId.get(asComponentId(10))?.params).toEqual({ value: 65 });
+    expect(byId.get(asComponentId(11))?.params).toEqual({});
+    expect(Object.hasOwn(byId.get(asComponentId(11))?.params ?? {}, 'value')).toBe(false);
+    expect(byId.get(asComponentId(12))?.inputs).toHaveLength(0);
+    expect(byId.get(asComponentId(12))?.outputs).toHaveLength(1);
+    expect(byId.get(asComponentId(12))?.params).toEqual({});
+
+    for (const badVal of [-1, 256, 1.5, Number.NaN]) {
+      const badRes = compileSchematic(
+        {
+          components: [comp(1, 'io_ascii_input', 0, 0, 'BAD', { value: badVal })],
+          wires: [],
+        },
+        { netlistGeneration: 1 },
+      );
+      expect(badRes.ok).toBe(false);
+      if (!badRes.ok) {
+        expect(badRes.diagnostics[0]?.code).toBe('INVALID_COMPONENT_PARAM');
+        expect(badRes.diagnostics[0]?.componentId).toBe(asComponentId(1));
+      }
+    }
+  });
+
+  it('unions same-scope anno_tunnel nets by trimmed case-sensitive label, isolates blank labels & custom ICs, and propagates contention', () => {
+    // 1) Same-scope unioning with whitespace trimming, rotation, case-sensitivity, and blank-label isolation
+    const sameScopeRes = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0, 'SW'), // out @(2,1)
+          comp(2, 'anno_tunnel', 2, 0, ' D0 '), // io @(2,1) -> abuts SW.out
+          {
+            ...comp(3, 'anno_tunnel', 10, 10, 'D0'),
+            rotation: 180, // io @(12,11)
+          },
+          comp(4, 'io_led', 14, 10, 'LED_MATCH'), // in @(14,11)
+          comp(5, 'anno_tunnel', 20, 10, 'd0'), // different case -> separate net!
+          comp(6, 'io_led', 24, 10, 'LED_CASE'), // in @(24,11)
+          comp(7, 'anno_tunnel', 30, 0, ''), // blank
+          comp(8, 'anno_tunnel', 30, 10, '   '), // whitespace-only -> must NOT merge with #7
+        ],
+        wires: [wire('w_rx', 12, 11, 14, 11), wire('w_case', 20, 11, 24, 11)],
+      },
+      { netlistGeneration: 1 },
+    );
+
+    expect(sameScopeRes.ok).toBe(true);
+    if (!sameScopeRes.ok) return;
+
+    // anno_tunnel stripped completely from FlattenedNetlist
+    expect(sameScopeRes.primitiveCount).toBe(3);
+    expect(sameScopeRes.netlist.components.map((c) => c.typeId)).toEqual([
+      'io_switch',
+      'io_led',
+      'io_led',
+    ]);
+
+    const swOut = sameScopeRes.componentNodes.get(asComponentId(1))?.out;
+    const ledMatchIn = sameScopeRes.componentNodes.get(asComponentId(4))?.in;
+    const ledCaseIn = sameScopeRes.componentNodes.get(asComponentId(6))?.in;
+    const tunnelTxIo = sameScopeRes.componentNodes.get(asComponentId(2))?.io;
+    const tunnelRxIo = sameScopeRes.componentNodes.get(asComponentId(3))?.io;
+    const tunnelLowerIo = sameScopeRes.componentNodes.get(asComponentId(5))?.io;
+    const tunnelBlank1 = sameScopeRes.componentNodes.get(asComponentId(7))?.io;
+    const tunnelBlank2 = sameScopeRes.componentNodes.get(asComponentId(8))?.io;
+
+    expect(swOut).toBeDefined();
+    expect(tunnelTxIo).toBe(swOut);
+    expect(tunnelRxIo).toBe(swOut);
+    expect(ledMatchIn).toBe(swOut);
+    expect(tunnelLowerIo).toBeDefined();
+    expect(ledCaseIn).toBe(tunnelLowerIo);
+    expect(ledCaseIn).not.toBe(swOut);
+    expect(tunnelBlank1).toBeDefined();
+    expect(tunnelBlank2).toBeDefined();
+    expect(tunnelBlank1).not.toBe(tunnelBlank2);
+    expect(tunnelBlank1).not.toBe(swOut);
+
+    // 2) Custom IC packaging ignores anno_tunnel & compileScope isolates tunnels across IC boundaries and sibling instances
+    const tunnelOnlyPkg = validateCustomIcForPackaging(
+      {
+        components: [comp(1, 'anno_tunnel', 0, 0, 'BUS')],
+        wires: [],
+      },
+      'custom_tunnel_only',
+    );
+    expect(tunnelOnlyPkg.ok).toBe(false);
+    expect(tunnelOnlyPkg.diagnostics.some((d) => d.code === 'EMPTY_IC_PORTS')).toBe(true);
+
+    const icSchematic: SchematicDocument = {
+      components: [
+        comp(1, 'port_input', 0, 0, 'a'), // out @(2,1)
+        comp(2, 'anno_tunnel', 2, 0, 'BUS'), // internal tunnel 'BUS' @(2,1)
+        comp(3, 'anno_tunnel', 6, 0, 'BUS'), // internal tunnel 'BUS' @(6,1)
+        comp(4, 'gate_not', 6, 0), // in @(6,1), out @(8,1)
+        comp(5, 'port_output', 8, 0, 'y'), // in @(8,1)
+        comp(6, 'anno_tunnel', 0, 6, '   '), // blank internal tunnel ignored by extractSortedPorts
+      ],
+      wires: [],
+    };
+    const extracted = extractSortedPorts(icSchematic);
+    expect(extracted.diagnostics).toEqual([]);
+    expect(extracted.inputs.map((p) => p.name)).toEqual(['a']);
+    expect(extracted.outputs.map((p) => p.name)).toEqual(['y']);
+
+    const pkgCheck = validateCustomIcForPackaging(icSchematic, 'custom_tunnel_inv');
+    expect(pkgCheck.ok).toBe(true);
+
+    const icDef: SubcircuitDefinition = {
+      id: asSubcircuitId('ic-tunnel'),
+      typeId: 'custom_tunnel_inv',
+      name: 'Tunnel Inv',
+      inputs: pkgCheck.inputs,
+      outputs: pkgCheck.outputs,
+      schematic: icSchematic,
+      updatedAt: '2026-12-01T00:00:00Z',
+    };
+    const registry = createCustomIcRegistry([icDef]);
+
+    const isolatedRes = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0, 'SW1'), // out @(2,1)
+          comp(2, 'anno_tunnel', 2, 0, 'BUS'), // root 'BUS' @(2,1)
+          comp(3, 'io_switch', 0, 4, 'SW2'), // out @(2,5)
+          comp(4, 'custom_tunnel_inv', 4, 4, 'U1'), // in @(4,5), out @(8,5)
+          comp(5, 'io_led', 8, 4, 'LED1'), // in @(8,5)
+          comp(6, 'io_switch', 0, 10, 'SW3'), // out @(2,11)
+          comp(7, 'custom_tunnel_inv', 4, 10, 'U2'), // in @(4,11), out @(8,11)
+          comp(8, 'io_led', 8, 10, 'LED2'), // in @(8,11)
+        ],
+        wires: [wire('wu1', 2, 5, 4, 5), wire('wu2', 2, 11, 4, 11)],
+      },
+      { netlistGeneration: 2, customIcs: registry },
+    );
+    expect(isolatedRes.ok).toBe(true);
+    if (!isolatedRes.ok) return;
+
+    const rootBusNode = isolatedRes.componentNodes.get(asComponentId(2))?.io;
+    const sw2Out = isolatedRes.componentNodes.get(asComponentId(3))?.out;
+    const sw3Out = isolatedRes.componentNodes.get(asComponentId(6))?.out;
+    expect(rootBusNode).toBeDefined();
+    expect(sw2Out).toBeDefined();
+    expect(sw3Out).toBeDefined();
+    expect(sw2Out).not.toBe(rootBusNode);
+    expect(sw3Out).not.toBe(rootBusNode);
+    expect(sw2Out).not.toBe(sw3Out);
+
+    const gates = isolatedRes.netlist.components.filter((c) => c.typeId === 'gate_not');
+    expect(gates).toHaveLength(2);
+    expect(gates[0]?.inputs[0]?.nodes[0]).toBe(sw2Out);
+    expect(gates[1]?.inputs[0]?.nodes[0]).toBe(sw3Out);
+
+    // 3) Multi-driver contention across matching tunnels propagates & reports conflictedWireIds on both sides
+    const contentionRes = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0, 'SW_A'), // out @(2,1)
+          comp(2, 'anno_tunnel', 4, 0, 'SHARED'), // io @(4,1)
+          comp(3, 'io_button', 0, 6, 'BTN_B'), // out @(2,7)
+          comp(4, 'anno_tunnel', 4, 6, 'SHARED'), // io @(4,7)
+        ],
+        wires: [wire('w_left', 2, 1, 4, 1), wire('w_right', 2, 7, 4, 7)],
+      },
+      { netlistGeneration: 1 },
+    );
+    expect(contentionRes.ok).toBe(false);
+    if (!contentionRes.ok) {
+      const diag = contentionRes.diagnostics.find((d) => d.code === 'MULTI_DRIVER_CONTENTION');
+      expect(diag).toBeDefined();
+      expect(diag?.conflictedWireIds).toEqual(['w_left', 'w_right']);
+    }
+
+    // 4) isolatedPins on anno_tunnel keeps overlapping wire disconnected
+    const isoTunnelRes = compileSchematic(
+      {
+        components: [
+          comp(1, 'io_switch', 0, 0), // out @(2,1)
+          comp(2, 'io_led', 6, 0), // in @(6,1)
+          { ...comp(3, 'anno_tunnel', 4, 0, 'BUS'), isolatedPins: ['io'] }, // io @(4,1) on wire
+          comp(4, 'anno_tunnel', 10, 6, 'BUS'), // io @(10,7)
+        ],
+        wires: [wire('w_bus', 2, 1, 6, 1)],
+      },
+      { netlistGeneration: 1 },
+    );
+    expect(isoTunnelRes.ok).toBe(true);
+    if (!isoTunnelRes.ok) return;
+    const wireBusNode = isoTunnelRes.wireNodes.get(asWireId('w_bus'));
+    const isoTunnelNode = isoTunnelRes.componentNodes.get(asComponentId(3))?.io;
+    const peerTunnelNode = isoTunnelRes.componentNodes.get(asComponentId(4))?.io;
+    expect(isoTunnelNode).toBe(peerTunnelNode);
+    expect(isoTunnelNode).not.toBe(wireBusNode);
   });
 });

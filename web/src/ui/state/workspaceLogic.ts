@@ -397,6 +397,7 @@ export interface WorkspaceLogic {
   readonly isSpacePanning: boolean;
   readonly ghostRotation: RotationDeg;
   readonly armedComponentTypeId: ComponentTypeId | null;
+  readonly armedAsciiInputId: ComponentId | null;
   readonly paletteSearchQuery: string;
   readonly selectedComponentIds: readonly ComponentId[];
   readonly selectedWireIds: readonly WireId[];
@@ -503,6 +504,8 @@ export interface WorkspaceLogic {
   setGhostRotation(rotation: RotationDeg): void;
   armPlacement(typeId: ComponentTypeId | null): void;
   toggleArmPlacement(typeId: ComponentTypeId): void;
+  armAsciiInput(componentId: ComponentId | null): void;
+  toggleArmAsciiInput(componentId: ComponentId): void;
   setPaletteSearchQuery(query: string): void;
   setCursorGridPos(x: number, y: number): void;
   clearCursorGridPos(): void;
@@ -614,6 +617,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   let prePanToolMode: ToolMode | null = null;
   let ghostRotation: RotationDeg = 0;
   let armedComponentTypeId: ComponentTypeId | null = null;
+  let armedAsciiInputId: ComponentId | null = null;
   let paletteSearchQuery = '';
   let selectedComponentIds: ComponentId[] = [];
   let selectedWireIds: WireId[] = [];
@@ -852,6 +856,26 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
   };
 
+  const getDefaultByteParam = (comp: PlacedComponent): number =>
+    (comp.params.value ?? (comp.typeId === 'io_ascii_input' ? 65 : 0)) & 0xff;
+
+  const syncArmedAsciiInputIfMissing = (shouldNotify = false): boolean => {
+    if (armedAsciiInputId === null) return false;
+    const stillValid =
+      peekIcStack.length === 0 &&
+      activeProject.schematic.components.some(
+        (c) => c.id === armedAsciiInputId && c.typeId === 'io_ascii_input',
+      );
+    if (!stillValid) {
+      armedAsciiInputId = null;
+      if (shouldNotify && !disposed) {
+        notify();
+      }
+      return false;
+    }
+    return true;
+  };
+
   const clearNoteEditorIfTargetMissing = (): void => {
     if (
       activeModal === 'note-editor' &&
@@ -1084,10 +1108,10 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
   ): Map<ComponentId, CompiledComponentSnapshot> => {
     const map = new Map<ComponentId, CompiledComponentSnapshot>();
     for (const c of schematic.components) {
-      if (c.typeId === 'io_input_8') {
+      if (c.typeId === 'io_input_8' || c.typeId === 'io_ascii_input') {
         map.set(c.id, {
           typeId: c.typeId,
-          defaultValue: (c.params.value ?? 0) & 0xff,
+          defaultValue: getDefaultByteParam(c),
         });
       } else if (c.typeId === 'io_switch') {
         map.set(c.id, {
@@ -1140,7 +1164,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         continue;
       }
       if (
-        next.typeId === 'io_input_8' &&
+        (next.typeId === 'io_input_8' || next.typeId === 'io_ascii_input') &&
         prev !== undefined &&
         next.defaultValue !== prev.defaultValue
       ) {
@@ -1584,6 +1608,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     selectedComponentIds = [];
     selectedWireIds = [];
     armedComponentTypeId = null;
+    armedAsciiInputId = null;
     peekIcStack = [];
     syncPeekCache();
     lastValidNetlist = null;
@@ -1704,6 +1729,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     pruneSelectionToSchematic(activeProject.schematic);
     clearMemoryDetailIfTargetMissing();
     clearNoteEditorIfTargetMissing();
+    syncArmedAsciiInputIfMissing(false);
     compileAndUpload('preserveState');
   };
 
@@ -1724,6 +1750,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     pruneSelectionToSchematic(activeProject.schematic);
     clearMemoryDetailIfTargetMissing();
     clearNoteEditorIfTargetMissing();
+    syncArmedAsciiInputIfMissing(false);
     compileAndUpload('preserveState');
     return true;
   };
@@ -1748,6 +1775,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     pruneSelectionToSchematic(activeProject.schematic);
     clearMemoryDetailIfTargetMissing();
     clearNoteEditorIfTargetMissing();
+    syncArmedAsciiInputIfMissing(false);
     compileAndUpload('preserveState');
     return true;
   };
@@ -1838,7 +1866,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     }
   };
 
-  const loadSamplesManifest = async (opts?: { readonly force?: boolean }): Promise<void> => {
+  const loadSamplesManifest = async (opts?: {
+    readonly force?: boolean;
+  }): Promise<void> => {
     if (disposed) return;
     if (
       !opts?.force &&
@@ -1856,7 +1886,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     notify();
 
     try {
-      const manifest = await sampleCatalogService.fetchManifest({ signal: controller.signal });
+      const manifest = await sampleCatalogService.fetchManifest({
+        signal: controller.signal,
+      });
       if (disposed || token !== manifestRequestToken || controller.signal.aborted) {
         return;
       }
@@ -1913,7 +1945,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       ) {
         return;
       }
-      const imported = storageService.importBundle(jsonText, { preserveId: false });
+      const imported = storageService.importBundle(jsonText, {
+        preserveId: false,
+      });
       if (sampleAbortController === controller) {
         sampleAbortController = null;
       }
@@ -2018,11 +2052,11 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
               (comp.params.defaultState ?? 0) !== syncedEntry.defaultState))
         ) {
           result.out = comp.params.defaultState ?? 0;
-        } else if (comp.typeId === 'io_input_8') {
-          const defaultVal = (comp.params.value ?? 0) & 0xff;
+        } else if (comp.typeId === 'io_input_8' || comp.typeId === 'io_ascii_input') {
+          const defaultVal = getDefaultByteParam(comp);
           if (
             syncedEntry === undefined ||
-            syncedEntry.typeId !== 'io_input_8' ||
+            syncedEntry.typeId !== comp.typeId ||
             defaultVal !== syncedEntry.defaultValue ||
             (!actuatedInputIds.has(componentId) && telemetry.tick === 0n)
           ) {
@@ -2193,6 +2227,9 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
     get armedComponentTypeId() {
       return armedComponentTypeId;
+    },
+    get armedAsciiInputId() {
+      return armedAsciiInputId;
     },
     get paletteSearchQuery() {
       return paletteSearchQuery;
@@ -2746,6 +2783,14 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         selectedComponentIds = [id];
         selectedWireIds = [];
       }
+      if (
+        armedAsciiInputId !== null &&
+        (selectedWireIds.length > 0 ||
+          selectedComponentIds.length !== 1 ||
+          selectedComponentIds[0] !== armedAsciiInputId)
+      ) {
+        armedAsciiInputId = null;
+      }
       notify();
     },
 
@@ -2763,6 +2808,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         selectedComponentIds = [];
         selectedWireIds = [wireId];
       }
+      armedAsciiInputId = null;
       notify();
     },
 
@@ -2772,13 +2818,28 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       const validWireIds = new Set(activeProject.schematic.wires.map((w) => w.id));
       selectedComponentIds = ids.filter((id) => validCompIds.has(id));
       selectedWireIds = wireIds.filter((id) => validWireIds.has(id));
+      if (
+        armedAsciiInputId !== null &&
+        (selectedWireIds.length > 0 ||
+          selectedComponentIds.length !== 1 ||
+          selectedComponentIds[0] !== armedAsciiInputId)
+      ) {
+        armedAsciiInputId = null;
+      }
       notify();
     },
 
     clearSelection() {
-      if (selectedComponentIds.length === 0 && selectedWireIds.length === 0) return;
+      if (
+        selectedComponentIds.length === 0 &&
+        selectedWireIds.length === 0 &&
+        armedAsciiInputId === null
+      ) {
+        return;
+      }
       selectedComponentIds = [];
       selectedWireIds = [];
+      armedAsciiInputId = null;
       notify();
     },
 
@@ -2795,6 +2856,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       selectedComponentIds = [];
       selectedWireIds = [];
       armedComponentTypeId = null;
+      armedAsciiInputId = null;
       prePanToolMode = null;
       if (toolMode === 'wire') {
         toolMode = 'select';
@@ -2833,6 +2895,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       toolMode = mode;
       if (mode !== 'select') {
         armedComponentTypeId = null;
+        armedAsciiInputId = null;
       }
       notify();
     },
@@ -2847,6 +2910,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       armedComponentTypeId = typeId;
       if (typeId !== null) {
         toolMode = 'select';
+        armedAsciiInputId = null;
       }
       notify();
     },
@@ -2856,8 +2920,39 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
       armedComponentTypeId = armedComponentTypeId === typeId ? null : typeId;
       if (armedComponentTypeId !== null) {
         toolMode = 'select';
+        armedAsciiInputId = null;
       }
       notify();
+    },
+
+    armAsciiInput(componentId) {
+      if (disposed || peekIcStack.length > 0) return;
+      if (componentId === null) {
+        if (armedAsciiInputId === null) return;
+        armedAsciiInputId = null;
+        notify();
+        return;
+      }
+      const target = activeProject.schematic.components.find(
+        (c) => c.id === componentId && c.typeId === 'io_ascii_input',
+      );
+      if (target === undefined) return;
+      if (toolMode === 'pan') {
+        toolMode = 'select';
+      }
+      armedComponentTypeId = null;
+      armedAsciiInputId = componentId;
+      notify();
+    },
+
+    toggleArmAsciiInput(componentId) {
+      if (disposed || peekIcStack.length > 0) return;
+      if (armedAsciiInputId === componentId) {
+        armedAsciiInputId = null;
+        notify();
+        return;
+      }
+      logic.armAsciiInput(componentId);
     },
 
     setPaletteSearchQuery(query) {
@@ -3162,7 +3257,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           currentByte = packed;
         } else {
           const comp = activeProject.schematic.components.find((c) => c.id === componentId);
-          currentByte = (comp?.params.value ?? 0) & 0xff;
+          currentByte = comp !== undefined ? getDefaultByteParam(comp) : 0;
         }
       }
       const nextByte = (currentByte + delta + 256) & 0xff;
@@ -3173,6 +3268,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     async openProjectManagerModal() {
       if (disposed) return;
+      armedAsciiInputId = null;
       modalSessionToken += 1;
       projectsListToken += 1;
       projectsLoading = false;
@@ -3192,6 +3288,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
 
     openPackageIcModal() {
       if (disposed || peekIcStack.length > 0) return;
+      armedAsciiInputId = null;
       modalSessionToken += 1;
       projectsListToken += 1;
       projectsLoading = false;
@@ -3215,6 +3312,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           : activeProject.schematic.components;
       const comp = sourceComponents.find((c) => c.id === componentId);
       if (comp === undefined || comp.typeId !== 'mem_rw_64k') return;
+      armedAsciiInputId = null;
       modalSessionToken += 1;
       projectsListToken += 1;
       projectsLoading = false;
@@ -3239,6 +3337,7 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
           : activeProject.schematic.components;
       const comp = sourceComponents.find((c) => c.id === componentId);
       if (comp === undefined || !isNoteAnnotationTypeId(comp.typeId)) return;
+      armedAsciiInputId = null;
       modalSessionToken += 1;
       projectsListToken += 1;
       projectsLoading = false;
@@ -3634,6 +3733,35 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
         return { handled: false, preventDefault: false };
       }
 
+      if (armedAsciiInputId !== null && peekIcStack.length === 0) {
+        if (!syncArmedAsciiInputIfMissing(false)) {
+          notify();
+        } else if (ev.key === 'Escape') {
+          armedAsciiInputId = null;
+          notify();
+          return { handled: true, preventDefault: true };
+        } else if (!mod && !alt) {
+          if (ev.key === 'Enter') {
+            logic.pokeByteInput(armedAsciiInputId, 0x0a);
+            return { handled: true, preventDefault: true };
+          }
+          if (ev.key === 'Backspace') {
+            logic.pokeByteInput(armedAsciiInputId, 0x08);
+            return { handled: true, preventDefault: true };
+          }
+          if (ev.key === 'Delete') {
+            return { handled: true, preventDefault: true };
+          }
+          if (ev.key.length === 1) {
+            const code = ev.key.charCodeAt(0);
+            if (code >= 0x20 && code <= 0x7e) {
+              logic.pokeByteInput(armedAsciiInputId, code);
+              return { handled: true, preventDefault: true };
+            }
+          }
+        }
+      }
+
       const lower = ev.key.toLowerCase();
 
       if (mod && !alt) {
@@ -3752,8 +3880,16 @@ export function createWorkspaceLogic(options: WorkspaceLogicOptions = {}): Works
     },
 
     handleWindowBlur(): void {
+      let changed = false;
       if (prePanToolMode !== null) {
         prePanToolMode = null;
+        changed = true;
+      }
+      if (armedAsciiInputId !== null) {
+        armedAsciiInputId = null;
+        changed = true;
+      }
+      if (changed) {
         notify();
       }
       releaseAllButtons();

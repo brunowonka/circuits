@@ -1578,9 +1578,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
     disposables.push(logic);
     await logic.init();
 
-    // 1. Catalog search matches Annotations category, box, label, note, inline note, and REQ-EDIT-009
+    // 1. Catalog search matches Tunnels + Annotations category ('anno_tunnel', box, label, note, inline note)
     logic.setPaletteSearchQuery('anno');
     expect(logic.filteredCatalog.map((d) => d.typeId)).toEqual([
+      'anno_tunnel',
       'anno_box',
       'anno_label',
       'anno_note',
@@ -1631,13 +1632,19 @@ describe('workspaceLogic (Option A headless controller)', () => {
     const resizedBox = logic.activeProject.schematic.components.find((c) => c.id === box.id);
     expect(Object.is(resizedBox?.x, 0)).toBe(true);
     expect(resizedBox?.y).toBe(1);
-    expect(resizedBox?.params).toEqual({ width: 20, height: 12, lineStyle: 'solid' });
+    expect(resizedBox?.params).toEqual({
+      width: 20,
+      height: 12,
+      lineStyle: 'solid',
+    });
 
     // Invalid annotation params are rejected cleanly
     logic.updateComponentProps(box.id, { params: { width: 1 } });
     logic.updateComponentProps(box.id, { params: { height: 101 } });
     logic.updateComponentProps(box.id, { params: { width: 4.5 } });
-    logic.updateComponentProps(box.id, { x: 1.5 as ReturnType<typeof asGridX> });
+    logic.updateComponentProps(box.id, {
+      x: 1.5 as ReturnType<typeof asGridX>,
+    });
     logic.updateComponentProps(box.id, {
       params: { lineStyle: 'dotted' as 'solid' },
     });
@@ -1645,10 +1652,17 @@ describe('workspaceLogic (Option A headless controller)', () => {
       params: { fontSize: 'xl' as 'lg' },
     });
     const afterInvalidBox = logic.activeProject.schematic.components.find((c) => c.id === box.id);
-    expect(afterInvalidBox?.params).toEqual({ width: 20, height: 12, lineStyle: 'solid' });
+    expect(afterInvalidBox?.params).toEqual({
+      width: 20,
+      height: 12,
+      lineStyle: 'solid',
+    });
 
     // Empty label & valid fontSize update
-    logic.updateComponentProps(label.id, { label: '', params: { fontSize: 'lg' } });
+    logic.updateComponentProps(label.id, {
+      label: '',
+      params: { fontSize: 'lg' },
+    });
     const updatedLabel = logic.activeProject.schematic.components.find((c) => c.id === label.id);
     expect(updatedLabel?.label).toBe('');
     expect(updatedLabel?.params).toEqual({ fontSize: 'lg' });
@@ -1659,12 +1673,20 @@ describe('workspaceLogic (Option A headless controller)', () => {
     const undoneBox = logic.activeProject.schematic.components.find((c) => c.id === box.id);
     expect(undoneBox?.x).toBe(box.x);
     expect(undoneBox?.y).toBe(box.y);
-    expect(undoneBox?.params).toEqual({ width: 8, height: 6, lineStyle: 'dashed' });
+    expect(undoneBox?.params).toEqual({
+      width: 8,
+      height: 6,
+      lineStyle: 'dashed',
+    });
     logic.redo();
     const redoneBox = logic.activeProject.schematic.components.find((c) => c.id === box.id);
     expect(redoneBox?.x).toBe(0);
     expect(redoneBox?.y).toBe(1);
-    expect(redoneBox?.params).toEqual({ width: 20, height: 12, lineStyle: 'solid' });
+    expect(redoneBox?.params).toEqual({
+      width: 20,
+      height: 12,
+      lineStyle: 'solid',
+    });
 
     // 5. Mixed selection rotates only non-annotations
     const gate = logic.placeComponent('gate_not', { x: 4, y: 4 });
@@ -1695,7 +1717,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
     const tickBefore = logic.telemetry.tick;
     const clkOutBefore = logic.getComponentPinStates(clk.id).out;
 
-    logic.updateComponentProps(box.id, { label: 'Live Edit', params: { width: 12 } });
+    logic.updateComponentProps(box.id, {
+      label: 'Live Edit',
+      params: { width: 12 },
+    });
     logic.moveComponentsWithRubberBand([label.id], 2, 1);
     await logic.waitForWorkerSync();
     expect(logic.telemetry.tick).toBe(tickBefore);
@@ -1931,7 +1956,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
     await logic.openProjectManagerModal();
     await logic.requestLoadSample(sampleGood);
     expect(fetchedUrls).toEqual([]);
-    expect(logic.pendingUnsavedAction).toEqual({ type: 'load-sample', sample: sampleGood });
+    expect(logic.pendingUnsavedAction).toEqual({
+      type: 'load-sample',
+      sample: sampleGood,
+    });
 
     // Cancel preserves edits and triggers zero fetches
     await logic.resolvePendingUnsavedAction('cancel');
@@ -2333,7 +2361,9 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(logic.isDirty).toBe(false);
 
     // Invalid params rejected cleanly
-    logic.updateComponentProps(mem.id, { params: { readOnly: 'yes' as unknown as boolean } });
+    logic.updateComponentProps(mem.id, {
+      params: { readOnly: 'yes' as unknown as boolean },
+    });
     logic.updateComponentProps(mem.id, {
       params: { initialChunks: [{ offset: 0, dataB64: 'not-base64!' }] },
     });
@@ -2689,7 +2719,9 @@ describe('workspaceLogic (Option A headless controller)', () => {
         store.project.id === targetProjectId &&
         store.project.schematic.components.some((c) => c.id === targetId)
       ) {
-        store.updateComponentProps(targetId, { params: { initialChunks: nextChunks } });
+        store.updateComponentProps(targetId, {
+          params: { initialChunks: nextChunks },
+        });
       }
 
       expect(store.isDirty).toBe(false);
@@ -2714,7 +2746,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
 
     // Create a Custom IC containing an io_ascii_display
     const pIn = setupLogic.placeComponent('port_input', { x: 0, y: 0 }, { label: 'clk' });
-    const innerDisp = setupLogic.placeComponent('io_ascii_display', { x: 10, y: 0 });
+    const innerDisp = setupLogic.placeComponent('io_ascii_display', {
+      x: 10,
+      y: 0,
+    });
     expect(pIn && innerDisp).toBeTruthy();
     if (!pIn || !innerDisp) return;
 
@@ -2731,7 +2766,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
     );
     setupLogic.deleteSelected();
 
-    const rootDisp = setupLogic.placeComponent('io_ascii_display', { x: 20, y: 0 });
+    const rootDisp = setupLogic.placeComponent('io_ascii_display', {
+      x: 20,
+      y: 0,
+    });
     const icComp = setupLogic.placeComponent(peekType, { x: 0, y: 0 });
     const rootClk = setupLogic.placeComponent('io_clock', { x: 0, y: 12 });
     expect(rootDisp && icComp && rootClk).toBeTruthy();
@@ -2937,7 +2975,9 @@ describe('workspaceLogic (Option A headless controller)', () => {
     const projClock = logic.activeProject;
     logic.updateComponentProps(clk.id, { params: { pinned: true } });
     logic.updateComponentProps(gate.id, { params: { pinned: true } });
-    logic.updateComponentProps(clk.id, { params: { pinned: 'yes' as unknown as boolean } });
+    logic.updateComponentProps(clk.id, {
+      params: { pinned: 'yes' as unknown as boolean },
+    });
     expect(logic.isDirty).toBe(false);
     expect(logic.activeProject).toBe(projClock);
     expect(
@@ -3113,12 +3153,16 @@ describe('workspaceLogic (Option A headless controller)', () => {
       handled: false,
       preventDefault: false,
     });
-    expect(logic.handleKeyDown({ key: 'Enter', ctrlKey: true, targetTagName: 'TEXTAREA' })).toEqual(
-      {
-        handled: false,
-        preventDefault: false,
-      },
-    );
+    expect(
+      logic.handleKeyDown({
+        key: 'Enter',
+        ctrlKey: true,
+        targetTagName: 'TEXTAREA',
+      }),
+    ).toEqual({
+      handled: false,
+      preventDefault: false,
+    });
     expect(logic.handleKeyDown({ key: 'Escape', targetTagName: 'TEXTAREA' })).toEqual({
       handled: true,
       preventDefault: true,
@@ -3163,7 +3207,9 @@ describe('workspaceLogic (Option A headless controller)', () => {
     // 3. Delete / Undo / Redo clearNoteEditorIfTargetMissing behavior
     logic.openNoteEditor(note.id);
     // Unrelated update on inlineNote keeps note-editor open
-    logic.updateComponentProps(inlineNote.id, { params: { lineStyle: 'solid' } });
+    logic.updateComponentProps(inlineNote.id, {
+      params: { lineStyle: 'solid' },
+    });
     expect(logic.activeModal).toBe('note-editor');
     expect(logic.activeNoteComponentId).toBe(note.id);
 
@@ -3228,7 +3274,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(legacyLogic.isDirty).toBe(false);
 
     // Saving empty text '' on component with params.text === undefined must NOT push no-op undo entry
-    legacyLogic.updateComponentProps(legacyId, { label: 'Legacy Note', params: { text: '' } });
+    legacyLogic.updateComponentProps(legacyId, {
+      label: 'Legacy Note',
+      params: { text: '' },
+    });
     expect(legacyLogic.canUndo).toBe(false);
     expect(legacyLogic.isDirty).toBe(false);
 
@@ -3305,7 +3354,10 @@ describe('workspaceLogic (Option A headless controller)', () => {
     logic.openPackageIcModal();
     logic.setPackageIcName('Note Peek Chip');
     expect(logic.confirmPackageIc()).toBe(true);
-    const customIc = logic.placeComponent('custom_note_peek_chip', { x: 20, y: 20 });
+    const customIc = logic.placeComponent('custom_note_peek_chip', {
+      x: 20,
+      y: 20,
+    });
     expect(customIc).not.toBeNull();
     if (!customIc) return;
 
@@ -3422,5 +3474,186 @@ describe('workspaceLogic (Option A headless controller)', () => {
     expect(partsPaletteSvelteRaw).toContain("item.typeId === 'anno_note'");
     expect(partsPaletteSvelteRaw).toContain("item.typeId === 'anno_inline_note'");
     expect(partsPaletteSvelteRaw).not.toContain('W×H');
+  });
+
+  it('M4: manages io_ascii_input default 65, live capture state machine, Enter/Backspace/Delete/Escape/shortcut guards, reset preservation, Store parity, and UI templates', async () => {
+    const { logic } = createTestWorkspace();
+    disposables.push(logic);
+    await logic.init();
+
+    // 1. Placed io_ascii_input defaults omitted value to 65 ('A'), while io_input_8 stays 0
+    const asciiKey = logic.placeComponent('io_ascii_input', { x: 2, y: 2 });
+    const in8 = logic.placeComponent('io_input_8', { x: 10, y: 2 });
+    expect(asciiKey).not.toBeNull();
+    expect(in8).not.toBeNull();
+    if (asciiKey === null || in8 === null) return;
+
+    expect(asciiKey.params.value).toBe(65);
+    expect(logic.getComponentPinStates(asciiKey.id)).toEqual({
+      out0: 1,
+      out1: 0,
+      out2: 0,
+      out3: 0,
+      out4: 0,
+      out5: 0,
+      out6: 1,
+      out7: 0,
+    });
+    expect(logic.getComponentPinStates(in8.id).out0).toBe(0);
+
+    // 2. toggleArmAsciiInput & keyboard capture lifecycle
+    logic.selectComponent(asciiKey.id);
+    expect(logic.armedAsciiInputId).toBeNull();
+    logic.toggleArmAsciiInput(asciiKey.id);
+    expect(logic.armedAsciiInputId).toBe(asciiKey.id);
+
+    // Printable ASCII key ('Z' = 0x5A) and Space (0x20) poke byte input without triggering Space-pan
+    expect(logic.handleKeyDown({ key: 'Z', code: 'KeyZ' })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.getPendingByteInput(asciiKey.id)).toBe(90);
+
+    expect(logic.handleKeyDown({ key: ' ', code: 'Space' })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.getPendingByteInput(asciiKey.id)).toBe(0x20);
+    expect(logic.isSpacePanning).toBe(false);
+
+    // Enter sends 0x0A, Backspace sends 0x08 (does NOT delete component!), Delete is swallowed
+    expect(logic.handleKeyDown({ key: 'Enter', code: 'Enter' })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.getPendingByteInput(asciiKey.id)).toBe(0x0a);
+
+    expect(logic.handleKeyDown({ key: 'Backspace', code: 'Backspace' })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.getPendingByteInput(asciiKey.id)).toBe(0x08);
+    expect(logic.activeProject.schematic.components.some((c) => c.id === asciiKey.id)).toBe(true);
+
+    expect(logic.handleKeyDown({ key: 'Delete', code: 'Delete' })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.activeProject.schematic.components.some((c) => c.id === asciiKey.id)).toBe(true);
+
+    // Ctrl/Cmd+D duplicate still passes through while armed
+    expect(logic.handleKeyDown({ key: 'd', code: 'KeyD', ctrlKey: true })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.activeProject.schematic.components).toHaveLength(3);
+    logic.undo();
+    logic.selectComponent(asciiKey.id);
+    expect(logic.armedAsciiInputId).toBe(asciiKey.id);
+
+    // Text input target bypasses ASCII capture
+    expect(logic.handleKeyDown({ key: 'a', code: 'KeyA', targetTagName: 'INPUT' })).toEqual({
+      handled: false,
+      preventDefault: false,
+    });
+
+    // Simulation reset() preserves armedAsciiInputId if target still exists
+    await logic.reset();
+    expect(logic.armedAsciiInputId).toBe(asciiKey.id);
+
+    // Escape disarms capture without clearing selection
+    expect(logic.handleKeyDown({ key: 'Escape', code: 'Escape' })).toEqual({
+      handled: true,
+      preventDefault: true,
+    });
+    expect(logic.armedAsciiInputId).toBeNull();
+    expect(logic.selectedComponentIds).toEqual([asciiKey.id]);
+
+    // 3. Auto-disarm triggers: selection change, toolMode wire/pan, armPlacement, modal open, handleWindowBlur, Undo deleting component
+    logic.armAsciiInput(asciiKey.id);
+    logic.selectComponent(in8.id);
+    expect(logic.armedAsciiInputId).toBeNull();
+
+    logic.armAsciiInput(asciiKey.id);
+    logic.setToolMode('wire');
+    expect(logic.armedAsciiInputId).toBeNull();
+    logic.setToolMode('select');
+
+    logic.armAsciiInput(asciiKey.id);
+    logic.armPlacement('io_const_1');
+    expect(logic.armedAsciiInputId).toBeNull();
+    logic.armPlacement(null);
+
+    logic.armAsciiInput(asciiKey.id);
+    logic.openPackageIcModal();
+    expect(logic.armedAsciiInputId).toBeNull();
+    logic.closeModal();
+
+    logic.armAsciiInput(asciiKey.id);
+    logic.handleWindowBlur();
+    expect(logic.armedAsciiInputId).toBeNull();
+
+    logic.armAsciiInput(asciiKey.id);
+    logic.deleteComponents([asciiKey.id]);
+    expect(logic.armedAsciiInputId).toBeNull();
+    logic.undo();
+
+    const restoredAscii = logic.activeProject.schematic.components.find(
+      (c) => c.id === asciiKey.id,
+    );
+    expect(restoredAscii).toBeDefined();
+    if (restoredAscii) {
+      logic.armAsciiInput(restoredAscii.id);
+      logic.clearSelection();
+      expect(logic.armedAsciiInputId).toBeNull();
+    }
+
+    // 4. WorkspaceStore parity
+    const store = createWorkspaceStore({
+      autoStartPolling: false,
+      rafScheduler: new MockRafScheduler(),
+    });
+    try {
+      await store.init();
+      const sKey = store.placeComponent('io_ascii_input', { x: 2, y: 2 });
+      expect(sKey).not.toBeNull();
+      if (sKey) {
+        const revBefore = store.revision;
+        store.toggleArmAsciiInput(sKey.id);
+        expect(store.armedAsciiInputId).toBe(sKey.id);
+        expect(store.revision).toBeGreaterThan(revBefore);
+        store.armAsciiInput(null);
+        expect(store.armedAsciiInputId).toBeNull();
+      }
+    } finally {
+      store.dispose();
+    }
+
+    // 5. ?raw Svelte template wiring for COMP-037..047, anno_tunnel, and io_ascii_input
+    expect(pixiCanvasSvelteRaw).toContain('armedAsciiInputId');
+    expect(pixiCanvasSvelteRaw).toContain('prevArmedAscii');
+    expect(pixiCanvasSvelteRaw).toContain('onToggleAsciiCapture');
+    expect(pixiCanvasSvelteRaw).toContain('toggleArmAsciiInput');
+
+    for (const token of [
+      'seq_reg_8',
+      'seq_reg_4',
+      'seq_pc_8',
+      'seq_regfile_4x8',
+      'seq_ring_4',
+      'dec_2to4',
+      'dec_3to8',
+      'mux_4to1_8',
+      'mux_8to1_1',
+      'io_ascii_input',
+      'io_const_1',
+      'anno_tunnel',
+    ]) {
+      expect(partsPaletteSvelteRaw).toContain(token);
+      expect(propertyInspectorSvelteRaw).toContain(token);
+    }
+    expect(propertyInspectorSvelteRaw).toContain('Start Keyboard Capture');
+    expect(propertyInspectorSvelteRaw).toContain('Stop Keyboard Capture (Esc)');
+    expect(propertyInspectorSvelteRaw).toContain('.blur()');
   });
 });

@@ -1238,7 +1238,10 @@ describe('SchematicScene.ts', () => {
         label: `C_${typeId}`,
         params:
           typeId === 'mem_rw_64k'
-            ? { readOnly: false, initialChunks: [{ offset: 0, dataB64: 'SGVsbG8=' }] }
+            ? {
+                readOnly: false,
+                initialChunks: [{ offset: 0, dataB64: 'SGVsbG8=' }],
+              }
             : typeId === 'io_dot_matrix_16'
               ? { color: 'green' }
               : {},
@@ -1299,7 +1302,13 @@ describe('SchematicScene.ts', () => {
     const memOuterBefore = scene.componentLayer.children[memIdx];
     const updatedChunksComps = comps.map((c) =>
       c.typeId === 'mem_rw_64k'
-        ? { ...c, params: { readOnly: false, initialChunks: [{ offset: 16, dataB64: 'AAAA' }] } }
+        ? {
+            ...c,
+            params: {
+              readOnly: false,
+              initialChunks: [{ offset: 16, dataB64: 'AAAA' }],
+            },
+          }
         : c,
     );
     scene.syncState({
@@ -1538,8 +1547,12 @@ describe('SchematicScene.ts', () => {
     const scene = new SchematicScene(stage, assets);
     scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1200, height: 900 });
 
-    const matrixBlue = makeComp(1, 'io_dot_matrix_16', 0, 0, { params: { color: 'blue' } });
-    const matrixYellow = makeComp(2, 'io_dot_matrix_16', 20, 0, { params: { color: 'yellow' } });
+    const matrixBlue = makeComp(1, 'io_dot_matrix_16', 0, 0, {
+      params: { color: 'blue' },
+    });
+    const matrixYellow = makeComp(2, 'io_dot_matrix_16', 20, 0, {
+      params: { color: 'yellow' },
+    });
     scene.syncState({
       components: [matrixBlue, matrixYellow],
       wires: [],
@@ -1803,13 +1816,16 @@ describe('SchematicScene.ts', () => {
     }
   });
 
-  it('renders all 9 pinnable IO types upright in stage.pinnedHudLayer across all zooms, shares dotMatrix Texture, bypasses culling off-screen with zero-alloc updateLiveSignals, and toggles via pinnedEnabled', () => {
+  it('renders all 10 pinnable IO types upright in stage.pinnedHudLayer across all zooms, shares dotMatrix Texture, bypasses culling off-screen with zero-alloc updateLiveSignals, and toggles via pinnedEnabled', () => {
     const stage = new Container();
     const assets = createRendererAssets();
     const scene = new SchematicScene(stage, assets);
 
     const btn = makeComp(1, 'io_button', 0, 0, { params: { pinned: true } });
-    const sw = makeComp(2, 'io_switch', 6, 0, { rotation: 90, params: { pinned: true } });
+    const sw = makeComp(2, 'io_switch', 6, 0, {
+      rotation: 90,
+      params: { pinned: true },
+    });
     const in8 = makeComp(3, 'io_input_8', 12, 0, {
       rotation: 90,
       label: 'IN8',
@@ -1819,8 +1835,12 @@ describe('SchematicScene.ts', () => {
       label: 'L1',
       params: { color: 'green', pinned: true },
     });
-    const seg7 = makeComp(5, 'io_7seg', 30, 0, { params: { color: 'red', pinned: true } });
-    const colorLed = makeComp(6, 'io_color_led', 38, 0, { params: { pinned: true } });
+    const seg7 = makeComp(5, 'io_7seg', 30, 0, {
+      params: { color: 'red', pinned: true },
+    });
+    const colorLed = makeComp(6, 'io_color_led', 38, 0, {
+      params: { pinned: true },
+    });
     const scope8 = makeComp(7, 'io_scope_8', 44, 0, {
       params: { radix: 'dec', signed: false, pinned: true },
     });
@@ -1831,11 +1851,15 @@ describe('SchematicScene.ts', () => {
     const matrix = makeComp(9, 'io_dot_matrix_16', 70, 0, {
       params: { color: 'blue', pinned: true },
     });
-    const clock = makeComp(10, 'io_clock', 90, 0, {
+    const asciiKey = makeComp(10, 'io_ascii_input', 88, 0, {
+      label: 'KEY',
+      params: { pinned: true },
+    });
+    const clock = makeComp(11, 'io_clock', 96, 0, {
       params: { halfPeriodTicks: 10, pinned: true },
     });
 
-    const components = [btn, sw, in8, led, seg7, colorLed, scope8, ascii, matrix, clock];
+    const components = [btn, sw, in8, led, seg7, colorLed, scope8, ascii, matrix, asciiKey, clock];
 
     try {
       expect(stage.children).toHaveLength(3);
@@ -1861,9 +1885,9 @@ describe('SchematicScene.ts', () => {
         pinnedEnabled: true,
       });
 
-      // All 10 world components remain intact in componentLayer/labelLayer (PiP model, never reparented!)
-      expect(scene.componentLayer.children).toHaveLength(10);
-      expect(scene.labelLayer.children).toHaveLength(10);
+      // All 11 world components remain intact in componentLayer/labelLayer (PiP model, never reparented!)
+      expect(scene.componentLayer.children).toHaveLength(11);
+      expect(scene.labelLayer.children).toHaveLength(11);
       expect((scene.componentLayer.children[1] as Container).children[0]?.rotation).toBeCloseTo(
         Math.PI / 2,
         4,
@@ -1873,9 +1897,9 @@ describe('SchematicScene.ts', () => {
         4,
       );
 
-      // pinnedHudLayer holds trayGfx (index 0) + 9 eligible PiP cards (io_clock excluded)
+      // pinnedHudLayer holds trayGfx (index 0) + 10 eligible PiP cards (io_clock excluded)
       expect(scene.pinnedHudLayer.visible).toBe(true);
-      expect(scene.pinnedHudLayer.children).toHaveLength(10);
+      expect(scene.pinnedHudLayer.children).toHaveLength(11);
 
       for (let i = 1; i < scene.pinnedHudLayer.children.length; i++) {
         const wrapper = scene.pinnedHudLayer.children[i] as Container;
@@ -2019,7 +2043,7 @@ describe('SchematicScene.ts', () => {
         pinnedEnabled: true,
       });
       expect(scene.pinnedHudLayer.visible).toBe(true);
-      expect(scene.pinnedHudLayer.children).toHaveLength(10);
+      expect(scene.pinnedHudLayer.children).toHaveLength(11);
       expect(scene.componentLayer.children[8]).toBe(prevWorldMatrixComp);
     } finally {
       scene.destroy();
@@ -2070,7 +2094,13 @@ describe('SchematicScene.ts', () => {
       y: asGridY(10),
       rotation: 0,
       label: 'Empty Note',
-      params: { width: 10, height: 5, lineStyle: 'dashed', fontSize: 'sm', text: '' },
+      params: {
+        width: 10,
+        height: 5,
+        lineStyle: 'dashed',
+        fontSize: 'sm',
+        text: '',
+      },
     };
 
     const styleDestroySpy = vi.spyOn(TextStyle.prototype, 'destroy');
@@ -2313,6 +2343,282 @@ describe('SchematicScene.ts', () => {
       scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 1000, height: 800 });
       expect(unselectedLabel.visible).toBe(true);
       expect(unselectedBadge?.visible).toBe(true);
+    } finally {
+      scene.destroy();
+      destroyRendererAssets(assets);
+    }
+  });
+
+  it('renders anno_tunnel, io_const_1, dec_2to4/3to8, mux_4to1_8/8to1_1, seq_* live readouts, and io_ascii_input armed/capture HUD with ARCH-005 zero-rebuild updates', () => {
+    const stage = new Container();
+    const assets = createRendererAssets();
+    const scene = new SchematicScene(stage, assets);
+
+    const blankTunnel = makeComp(1, 'anno_tunnel', 0, 0);
+    const namedTunnel = makeComp(2, 'anno_tunnel', 4, 0, {
+      label: '  BUS_WR  ',
+    });
+    const const1 = makeComp(3, 'io_const_1', 8, 0);
+    const dec2 = makeComp(4, 'dec_2to4', 12, 0);
+    const dec3 = makeComp(5, 'dec_3to8', 18, 0);
+    const mux4_8 = makeComp(6, 'mux_4to1_8', 24, 0);
+    const mux8_1 = makeComp(7, 'mux_8to1_1', 30, 0);
+    const reg8 = makeComp(8, 'seq_reg_8', 36, 0);
+    const reg4 = makeComp(9, 'seq_reg_4', 42, 0);
+    const pc8 = makeComp(10, 'seq_pc_8', 48, 0);
+    const rf = makeComp(11, 'seq_regfile_4x8', 54, 0);
+    const ring4 = makeComp(12, 'seq_ring_4', 62, 0);
+    const asciiKey = makeComp(13, 'io_ascii_input', 68, 0, {
+      label: 'KBD',
+      params: { pinned: true },
+    });
+
+    const components = [
+      blankTunnel,
+      namedTunnel,
+      const1,
+      dec2,
+      dec3,
+      mux4_8,
+      mux8_1,
+      reg8,
+      reg4,
+      pc8,
+      rf,
+      ring4,
+      asciiKey,
+    ];
+
+    const componentNodes = new Map<PlacedComponent['id'], Readonly<Record<string, NodeId>>>([
+      [
+        reg8.id,
+        {
+          q0: asNodeId(1),
+          q1: asNodeId(2),
+          q2: asNodeId(3),
+          q3: asNodeId(4),
+          q4: asNodeId(5),
+          q5: asNodeId(6),
+          q6: asNodeId(7),
+          q7: asNodeId(8),
+        },
+      ],
+      [
+        reg4.id,
+        {
+          q0: asNodeId(9),
+          q1: asNodeId(10),
+          q2: asNodeId(11),
+          q3: asNodeId(12),
+        },
+      ],
+      [
+        pc8.id,
+        {
+          q0: asNodeId(13),
+          q1: asNodeId(14),
+          q2: asNodeId(15),
+          q3: asNodeId(16),
+          q4: asNodeId(17),
+          q5: asNodeId(18),
+          q6: asNodeId(19),
+          q7: asNodeId(20),
+        },
+      ],
+      [
+        rf.id,
+        {
+          qa0: asNodeId(21),
+          qa1: asNodeId(22),
+          qa2: asNodeId(23),
+          qa3: asNodeId(24),
+          qa4: asNodeId(25),
+          qa5: asNodeId(26),
+          qa6: asNodeId(27),
+          qa7: asNodeId(28),
+          qb0: asNodeId(29),
+          qb1: asNodeId(30),
+          qb2: asNodeId(31),
+          qb3: asNodeId(32),
+          qb4: asNodeId(33),
+          qb5: asNodeId(34),
+          qb6: asNodeId(35),
+          qb7: asNodeId(36),
+          ra0: asNodeId(37),
+          ra1: asNodeId(38),
+          rb0: asNodeId(39),
+          rb1: asNodeId(40),
+        },
+      ],
+      [
+        ring4.id,
+        {
+          t0: asNodeId(41),
+          t1: asNodeId(42),
+          t2: asNodeId(43),
+          t3: asNodeId(44),
+        },
+      ],
+      [
+        asciiKey.id,
+        {
+          out0: asNodeId(45),
+          out1: asNodeId(46),
+          out2: asNodeId(47),
+          out3: asNodeId(48),
+          out4: asNodeId(49),
+          out5: asNodeId(50),
+          out6: asNodeId(51),
+          out7: asNodeId(52),
+        },
+      ],
+    ]);
+
+    try {
+      scene.setCamera({ panX: 0, panY: 0, zoom: 1.0 }, { width: 4000, height: 1200 });
+      scene.syncState({
+        components,
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes,
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+        pinnedEnabled: true,
+        armedAsciiInputId: null,
+      });
+
+      expect(scene.componentLayer.children).toHaveLength(components.length);
+
+      // Blank tunnel has amber warning outline + '! Needs label' pill; named tunnel has symbolStroke + trimmed 'BUS_WR'
+      const blankTunnelBody = (scene.componentLayer.children[0] as Container)
+        .children[0] as Container;
+      const blankTunnelOutline = blankTunnelBody.children[1] as Graphics;
+      expect(blankTunnelOutline.tint).toBe(RENDERER_COLORS.warningBright);
+      const blankTunnelLabel = (scene.labelLayer.children[0] as Container).children.find(
+        (ch): ch is Text => ch instanceof Text && ch.text === '! Needs label',
+      );
+      expect(blankTunnelLabel?.text).toBe('! Needs label');
+
+      const namedTunnelBody = (scene.componentLayer.children[1] as Container)
+        .children[0] as Container;
+      const namedTunnelOutline = namedTunnelBody.children[1] as Graphics;
+      expect(namedTunnelOutline.tint).toBe(RENDERER_COLORS.symbolStroke);
+      const namedTunnelLabel = (scene.labelLayer.children[1] as Container).children.find(
+        (ch): ch is Text => ch instanceof Text && ch.text === 'BUS_WR',
+      );
+      expect(namedTunnelLabel).toBeDefined();
+
+      // io_ascii_input defaults to 65 ('A' / '0x41') in both world & HUD; arming updates in-place without rebuilding container
+      const asciiOuterBefore = scene.componentLayer.children[12] as Container;
+      const asciiBodyBefore = asciiOuterBefore.children[0] as Container;
+      const asciiRing = asciiBodyBefore.children[1] as Graphics;
+      const asciiPillBg = asciiBodyBefore.children[4] as Graphics;
+      expect(asciiRing.visible).toBe(false);
+      expect(asciiPillBg.visible).toBe(false);
+      expect(asciiOuterBefore.children.some((ch) => ch instanceof Text && ch.text === 'A')).toBe(
+        true,
+      );
+      expect(asciiOuterBefore.children.some((ch) => ch instanceof Text && ch.text === '0x41')).toBe(
+        true,
+      );
+
+      scene.syncState({
+        components,
+        wires: [],
+        customIcs: createCustomIcRegistry(),
+        selectedComponentIds: [],
+        selectedWireIds: [],
+        compileDiagnostics: [],
+        componentNodes,
+        wireNodes: new Map(),
+        junctionPoints: [],
+        gridVisible: true,
+        pinnedEnabled: true,
+        armedAsciiInputId: asciiKey.id,
+      });
+
+      // Exact same outerContainer reference preserved (zero rebuild on arm!)
+      expect(scene.componentLayer.children[12]).toBe(asciiOuterBefore);
+      expect(asciiRing.visible).toBe(true);
+      expect(asciiPillBg.visible).toBe(true);
+      const asciiHudWrapper = scene.pinnedHudLayer.children[1] as Container;
+      const asciiHudDisplay = asciiHudWrapper.children[4] as Container;
+      expect(asciiHudDisplay.children[1]?.visible).toBe(true); // HUD armed ring
+
+      // Live signal updates drive sequential readouts & io_ascii_input ('SPC' / '0x20') cleanly
+      const nodeStates = new Uint8Array(64);
+      // reg8 = 0x5A (bits 1,3,4,6) -> nodes 1..8: q1,q3,q4,q6 => 2,4,5,7
+      nodeStates[2] = 1;
+      nodeStates[4] = 1;
+      nodeStates[5] = 1;
+      nodeStates[7] = 1;
+      // reg4 = 0xB -> nodes 9..12: q0,q1,q3 => 9,10,12
+      nodeStates[9] = 1;
+      nodeStates[10] = 1;
+      nodeStates[12] = 1;
+      // pc8 = 0xC3 -> nodes 13..20: q0,q1,q6,q7 => 13,14,19,20
+      nodeStates[13] = 1;
+      nodeStates[14] = 1;
+      nodeStates[19] = 1;
+      nodeStates[20] = 1;
+      // regfile: ra=2 (ra1=38), qa=0x77, rb=1 (rb0=39), qb=0x11
+      nodeStates[38] = 1;
+      nodeStates[39] = 1;
+      for (const n of [21, 22, 23, 25, 26, 27]) nodeStates[n] = 1; // 0x77
+      nodeStates[29] = 1;
+      nodeStates[33] = 1; // 0x11
+      // ring4: t2=1 -> node 43
+      nodeStates[43] = 1;
+      // asciiKey: pending byte 0x20 ('SPC')
+      const clearSpy = vi.spyOn(Graphics.prototype, 'clear');
+      const addChildSpy = vi.spyOn(Container.prototype, 'addChild');
+      try {
+        scene.updateLiveSignals(
+          nodeStates,
+          64,
+          new Set(),
+          () => undefined,
+          (id) => (id === asciiKey.id ? 0x20 : undefined),
+        );
+        expect(clearSpy).not.toHaveBeenCalled();
+        expect(addChildSpy).not.toHaveBeenCalled();
+      } finally {
+        clearSpy.mockRestore();
+        addChildSpy.mockRestore();
+      }
+
+      const reg8Outer = scene.componentLayer.children[7] as Container;
+      expect(reg8Outer.children.some((ch) => ch instanceof Text && ch.text === '0x5A')).toBe(true);
+      const reg4Outer = scene.componentLayer.children[8] as Container;
+      expect(reg4Outer.children.some((ch) => ch instanceof Text && ch.text === '0xB')).toBe(true);
+      const pc8Outer = scene.componentLayer.children[9] as Container;
+      expect(pc8Outer.children.some((ch) => ch instanceof Text && ch.text === '0xC3')).toBe(true);
+      const rfOuter = scene.componentLayer.children[10] as Container;
+      expect(rfOuter.children.some((ch) => ch instanceof Text && ch.text === 'QA[R2]: 0x77')).toBe(
+        true,
+      );
+      expect(rfOuter.children.some((ch) => ch instanceof Text && ch.text === 'QB[R1]: 0x11')).toBe(
+        true,
+      );
+      const ring4Outer = scene.componentLayer.children[11] as Container;
+      expect(ring4Outer.children.some((ch) => ch instanceof Text && ch.text === 'T2')).toBe(true);
+
+      expect(asciiOuterBefore.children.some((ch) => ch instanceof Text && ch.text === 'SPC')).toBe(
+        true,
+      );
+      expect(asciiOuterBefore.children.some((ch) => ch instanceof Text && ch.text === '0x20')).toBe(
+        true,
+      );
+      expect(asciiHudDisplay.children.some((ch) => ch instanceof Text && ch.text === 'SPC')).toBe(
+        true,
+      );
+      expect(asciiHudDisplay.children.some((ch) => ch instanceof Text && ch.text === '0x20')).toBe(
+        true,
+      );
     } finally {
       scene.destroy();
       destroyRendererAssets(assets);

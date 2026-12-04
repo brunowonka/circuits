@@ -1,15 +1,15 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`122` tracked items)
-- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8/10/11 follow-ups
+- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`134` tracked items)
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8/10/11/12 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
 ---
 
 ## Current Focus
 
-- **Active Phase**: **Phase 11 — Multiline Note & Inline Note Annotations** *(COMPLETED — Milestones M1–M5 & Tech Lead Final Audit Sign-Off Complete; `122` tracked items: `122` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`)*
+- **Active Phase**: **Phase 12 — CPU Components Library Expansion (`COMP-037`–`COMP-047`), Combinatorial `COMP-035`, `SAMPLE-05` Rework & `anno_tunnel` (`REQ-NET-008`)** *(COMPLETED — Milestones M1–M6 & Tech Lead Final Audit Sign-Off Complete; `134` tracked items: `134` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`)*
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -74,7 +74,14 @@
       - **M1 (Specs, Wireframes & Decision Log `011`)**: Locked non-simulation `AnnotationTypeId` (`anno_note`, `anno_inline_note`), plain-text `comp.label` vs `comp.params.text` (`<= 16_384` chars), layer/priority placement, `NoteEditorModal.svelte` (Modal E), and `SAMPLE-07` consolidation in [decision-log/011-multiline-note-elements.md](decision-log/011-multiline-note-elements.md), [REQUIREMENTS.md](REQUIREMENTS.md), [COMPONENTS.md](COMPONENTS.md) §8, [docs/samples/simple-8-bit-alu.md](docs/samples/simple-8-bit-alu.md), and [14-multiline-notes.md](docs/wireframes/14-multiline-notes.md).
       - **E2E Track & M2–M4 (Core, Storage, Renderer, UI & Sample)**: Implemented `anno_note` / `anno_inline_note` catalog/commands/compiler stripping & `codec.ts` `schemaVersion: 1` validation (`42` catalog items), migrated `web/public/samples/simple-8-bit-alu.json` (`id: 4` `18 × 10` `anno_inline_note`), built PixiJS v8 `componentLayer` Priority `3` `anno_note` + `annotationBackLayer` wrapped/clipped `anno_inline_note` with deterministic GPU cleanup (`ARCH-005`), 4-corner resize, hollow-interior marquee, and `open-note-editor` double-click (editable + Peek read-only), shipped focus-trapped plain-text `NoteEditorModal.svelte` + Inspector/Palette integration, and verified `web/src/e2e/phase11_multiline_notes.test.ts` (`78/78`).
       - **M5 (Tech Lead Final Audit & PM Closure)**: Passed Tech Lead Final Audit (**`PASS WITH MINORS`**, `0` blockers, `0` majors, `2` minors; Minor #1 resolved in `decision-log/011` §6 & `STATUS.md` `STYLE-TEST-003`), `./scripts/check.sh` (`77/77` Rust, `1,383/1,383` Vitest across `67` files incl. `41` E2E files, `125` Biome files, `0` `svelte-check`/`tsc` errors), `npm --prefix web run build` (`927` modules), `validate-wireframes.py` (`49/49` PASS), `audit-codebase.sh` (`0` violations), and `audit-status.sh` (`122/122` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`).
-- **Next Actionable Step**: None — **Phase 11 Complete** (`122/122` `[x]`, `7/7` curated samples `[x]`, all verification gates green). Ready for user review or next roadmap phase.
+  19. **Phase 12 Complete — Milestones M1–M6 & Tech Lead Final Audit (`decision-log/012-cpu-components-library-and-ram-timing.md`, `COMP-035`, `COMP-037`–`COMP-047`, `REQ-NET-008`, `REQ-REND-006`, `REQ-STOR-008`, `SAMPLE-05`)**:
+      - **M1 (PM Specs, Decision Log `012` & Designer Wireframes)**: Authored [decision-log/012-cpu-components-library-and-ram-timing.md](decision-log/012-cpu-components-library-and-ram-timing.md), updated [decision-log/README.md](decision-log/README.md), [COMPONENTS.md](COMPONENTS.md), [REQUIREMENTS.md](REQUIREMENTS.md), [IPC_PROTOCOL.md](IPC_PROTOCOL.md), [PLAN.md](PLAN.md), and [STATUS.md](STATUS.md); authored [15-cpu-components-library-and-tunnels.md](docs/wireframes/15-cpu-components-library-and-tunnels.md) + SVG and updated [13-zoom-pinned-io-components.md](docs/wireframes/13-zoom-pinned-io-components.md) & [docs/wireframes/README.md](docs/wireframes/README.md) (`validate-wireframes.py`: `16` specs, `15` SVGs, `101` IDs, `49/49` PASS).
+      - **M2 (Headless Core & Storage)**: Implemented `COMP-037`–`047`, `TUNNEL_CATALOG`, `TunnelTypeId`/`isTunnelTypeId`, `PINNABLE_IO_TYPE_IDS` (`9 -> 10`), `anno_tunnel` `0°–270°` rotation & `isolatedPins`, scope-isolated trimmed case-sensitive label unioning & `ARCH-003` stripping in `compileScope`, and `codec.ts` validation (`web/src/core/*.test.ts`, `web/src/storage/codec.test.ts` PASS).
+      - **M3 (Rust Engine, Wasm & Worker)**: Enlarged `MAX_COMPONENT_OUTPUTS = 16` (`OutputNodes::from_16`), implemented `COMP-037`–`047` (`IoAsciiInput` default `65`), switched `COMP-035` (`mem_rw_64k`) to `1-tick` combinatorial read + rising-edge write-through + `WriteMemory` `dout` enqueue + `a0..a15`/`clk` fanout, rebuilt Wasm (`./scripts/build-wasm.sh`), and verified `MockSimEngine` parity (`crates/sim-core/tests/*`, `crates/sim-wasm/tests/wasm_ffi.rs`, `web/src/worker/__tests__/*.test.ts` PASS).
+      - **M4 (PixiJS v8 Renderer & Svelte 5 UI)**: Implemented cached symbols, reverse-tapered decoders, `anno_tunnel` net-tag + warning pill, dirty-checked live readouts, `io_ascii_input` world & HUD `ascii-capture` actuator + focus ring, `PINNED_DISPLAY_SPECS.io_ascii_input`, `WorkspaceLogic` `armedAsciiInputId` capture/disarm lifecycle, `65` default-byte fallbacks, and Inspector/Palette UI (`web/src/renderer/*.test.ts`, `web/src/ui/state/workspaceLogic.test.ts` PASS).
+      - **M5 (`SAMPLE-05` Rework & E2E Suites)**: Reworked `web/public/samples/hello-world-memory-display.json` and [docs/samples/hello-world-memory-display.md](docs/samples/hello-world-memory-display.md) to `5` active primitives (`"Hello World     \x00\xFF"`, no `gate_not`), updated Phase 8/9/10 & Tier 1/2 suites, and added `web/src/e2e/phase12_cpu_components.test.ts` (`10/10` PASS; `phase9_samples.test.ts` `8/8` PASS).
+      - **M6 (Tech Lead Audit & PM Closure)**: Passed Tech Lead Final Audit (**`PASS`**, `0` blockers, `0` majors, `0` minors), `audit-codebase.sh` (`0` violations), `./scripts/check.sh` (`85/85` Rust tests, `68/68` Vitest files / `1,405/1,405` tests, Biome/svelte-check/tsc `0` errors), `validate-wireframes.py` (`16` specs/`15` SVGs PASS), and `audit-status.sh` (`134/134` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`).
+- **Next Actionable Step**: None — **Phase 12 Complete** (`134/134` `[x]`, `7/7` curated samples `[x]`, all verification gates green). Ready for user review or next roadmap phase.
 
 ---
 
@@ -94,6 +101,7 @@ We build **outside-in from a rock-solid boundary contract**:
 10. **Phase 10 — R1–R5 Fixes: IndexedDB-Only Storage, Extended Zoom, Pinned IO, Non-Connecting Placement & Simple ALU Sample** *(Completed — Milestones M0–M6 & Tech Lead M6 Sign-Off Complete)*
 11. **Phase 10 Follow-Up — Corner Pinned HUD, Global `Pinned` Toggle, `SAMPLE-06` Display-Only Pinning & `SAMPLE-07` ALU LED Layout** *(Completed — Milestones M1–M6 & PM Closure M6.5 Complete)*
 12. **Phase 11 — Multiline Note & Inline Note Annotations** *(Completed — Milestones M1–M5 & Tech Lead Final Audit Complete)*
+13. **Phase 12 — CPU Components Library Expansion (`COMP-037`–`COMP-047`), Combinatorial `COMP-035`, `SAMPLE-05` Rework & `anno_tunnel` (`REQ-NET-008`)** *(Completed — Milestones M1–M6 & Tech Lead Final Audit Complete)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -474,3 +482,35 @@ We build **outside-in from a rock-solid boundary contract**:
 - Double-clicking either note (editable or Peek read-only) or clicking `Edit Note Text...` / `View Note Text...` in the Inspector opens focus-trapped plain-text `NoteEditorModal.svelte` (`Modal E`) with Undo/Redo support.
 - `simple-8-bit-alu.json` consolidates `id: 4` + `id: 15..22` into one `18 × 10` `anno_inline_note` (`id: 4`) with identical compiled netlist and simulation results.
 - `./scripts/check.sh`, `npm --prefix web run build`, `audit-codebase.sh`, `audit-status.sh` (`122/122 [x]`), and `validate-wireframes.py` pass with zero errors or warnings.
+
+---
+
+### Phase 12: CPU Components Library Expansion (`COMP-037`–`COMP-047`), Combinatorial `COMP-035`, `SAMPLE-05` Rework & `anno_tunnel` (`REQ-NET-008`) *(Completed — Milestones M1–M6 & Tech Lead Final Audit Complete)*
+**Objective**: Prepare the full CPU sampler building blocks per [decision-log/012-cpu-components-library-and-ram-timing.md](decision-log/012-cpu-components-library-and-ram-timing.md): switch `COMP-035` (`mem_rw_64k`) reads to `1-tick` combinatorial lookup with rising-edge write-through and `WriteMemory` `dout` sync, rework `SAMPLE-05` (`hello-world-memory-display`) to `5` active primitives, add `11` new simulation primitives (`COMP-037`–`COMP-047`: `seq_reg_8`, `seq_reg_4`, `seq_pc_8`, `seq_regfile_4x8`, `seq_ring_4`, `dec_2to4`, `dec_3to8`, `mux_4to1_8`, `mux_8to1_1`, `io_ascii_input` with default `65` + keyboard capture + Corner HUD pinning, and `io_const_1`), and add scope-isolated named net tunnels (`anno_tunnel`, `REQ-NET-008`).
+
+#### Milestones
+1. **Milestone M1 — Specs, Decision Log `012` & Wireframes** *(Completed)*:
+   - **PM** *(Completed)*: Authored [decision-log/012-cpu-components-library-and-ram-timing.md](decision-log/012-cpu-components-library-and-ram-timing.md) + [decision-log/README.md](decision-log/README.md); updated [COMPONENTS.md](COMPONENTS.md), [REQUIREMENTS.md](REQUIREMENTS.md), [IPC_PROTOCOL.md](IPC_PROTOCOL.md), [PLAN.md](PLAN.md), and [STATUS.md](STATUS.md) (`134` tracked items, `audit-status.sh` 100% parity).
+   - **Designer** *(Completed)*: Authored `docs/wireframes/15-cpu-components-library-and-tunnels.{md,svg}`, updated `docs/wireframes/13-zoom-pinned-io-components.md` (`9 -> 10` pinnable IO types) and `docs/wireframes/README.md`, and verified `validate-wireframes.py` (`16` specs, `15` SVGs, `101` IDs, `49/49` PASS).
+2. **Milestone M2 — Headless Core & Storage (`Catalog` sub-stage)** *(Completed)*:
+   - Extended `web/src/core/{schematic,netlist,catalog,compiler,commands,index}.ts` (`COMP-037`–`047`, `TUNNEL_CATALOG`, `TunnelTypeId`/`isTunnelTypeId`, `PINNABLE_IO_TYPE_IDS` `9 -> 10`, scope-local trimmed case-sensitive `anno_tunnel` unioning & stripping in `compileScope`, `RotateComponentsCommand` & `isolatedPins` support for `anno_tunnel`) and `web/src/storage/codec.ts` (`io_ascii_input` `params.value`/`pinned`, `anno_tunnel` rotation, excluding `io_const_1`/`anno_tunnel` from `pinned`), verified by `web/src/core/*.test.ts` and `web/src/storage/codec.test.ts`.
+3. **Milestone M3 — Rust Engine, Wasm & Worker (`Sim Engine` sub-stage)** *(Completed)*:
+   - Updated `crates/sim-core/src/{types,netlist,engine}.rs`: enlarged `MAX_COMPONENT_OUTPUTS = 16` + `OutputNodes::from_16`, implemented `COMP-037`–`047` (`IoAsciiInput` default `65`), and updated `MemRw64k` (`COMP-035`) to combinatorial read + rising-edge write-through + `a0..a15`/`clk` fanout + `write_memory_slice` `dout` enqueue.
+   - Updated `crates/sim-wasm/src/{dto,lib}.rs`, rebuilt Wasm (`./scripts/build-wasm.sh`), and synced `web/src/worker/{mockSimEngine,sim.worker}.ts` (`crates/sim-core/tests/*`, `crates/sim-wasm/tests/wasm_ffi.rs`, `web/src/worker/__tests__/*.test.ts` PASS).
+4. **Milestone M4 — PixiJS v8 Renderer & Svelte 5 UI (`Render/UX` sub-stage)** *(Completed)*:
+   - Extended `web/src/renderer/{theme,bounds,assets,hitTest,interaction,SchematicScene,PixiSchematicRenderer,index}.ts`: cached symbols/trapezoids/reverse-tapered decoders/`anno_tunnel` net-tag + warning pill, dirty-checked live readouts (`seq_reg_*`, `seq_pc_8`, `seq_regfile_4x8`, `seq_ring_4`, `io_ascii_input`), world & HUD `ascii-capture` actuator hit-zone + focus ring, and `PINNED_DISPLAY_SPECS.io_ascii_input`.
+   - Extended `web/src/ui/components/{PartsPalette,PropertyInspector,PixiCanvas}.svelte` and `web/src/ui/state/{workspaceLogic,workspace.svelte,inspectorHelpers}.ts`: `armedAsciiInputId` headless capture/disarm lifecycle in `WorkspaceLogic`, `65` default-byte fallbacks, Inspector capture toggle + byte presets + `anno_tunnel` panel, and palette icons (`web/src/renderer/*.test.ts`, `web/src/ui/state/workspaceLogic.test.ts` PASS).
+5. **Milestone M5 — `SAMPLE-05` Rework & E2E Suites** *(Completed)*:
+   - Reworked `web/public/samples/hello-world-memory-display.json` and `docs/samples/hello-world-memory-display.md` to `5` active primitives (`"Hello World     \x00\xFF"`, no `gate_not`, `gate_and_8.out -> Addr Counter.rst + ASCII Display.rst`).
+   - Updated Phase 8/9/10 & Tier 1/2 assertions (`42 -> 54` catalog, `<= 42` E2E file cap) and added `web/src/e2e/phase12_cpu_components.test.ts` (`10/10` PASS; `phase9_samples.test.ts` `8/8` PASS).
+6. **Milestone M6 — Tech Lead Audit & PM Closure** *(Completed)*:
+   - Passed Tech Lead Final Audit (**`PASS`**, `0` blockers, `0` majors, `0` minors), `audit-codebase.sh` (`0` violations), `./scripts/check.sh` (`85/85` Rust tests, `68/68` Vitest files / `1,405/1,405` tests, Biome/svelte-check/tsc `0` errors), `validate-wireframes.py` (`16` specs/`15` SVGs PASS), and `audit-status.sh` (`134/134` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`), closing Phase 12 in [STATUS.md](STATUS.md) and [PLAN.md](PLAN.md).
+
+#### Targeted Requirements
+- `COMP-037`–`COMP-047`, `COMP-035` *(combinatorial read rework)*, `REQ-NET-008` *(anno_tunnel)* *(Verified `[x]`)*
+- `REQ-REND-006` *(`9 -> 10` pinnable IO types)*, `REQ-STOR-008`, `SAMPLE-05` *(`5`-primitive rework)* *(Verified `[x]`)*
+- `REQ-COMP-001`–`004`, `REQ-SIM-001`–`011`, `REQ-EDIT-003`, `REQ-EDIT-007`, `REQ-REND-001`, `REQ-UI-001`, `REQ-UI-003`, `ARCH-002`–`005`, `IPC-006`, `STYLE-*` *(Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- All `COMP-037`–`COMP-047` rows `[x]` across `Catalog`, `Render/UX`, and `Sim Engine`, plus `COMP-035`, `REQ-NET-008`, `REQ-REND-006`, `REQ-STOR-008`, and `SAMPLE-05` `[x]` in [STATUS.md](STATUS.md).
+- `bash .agents/skills/pm/scripts/audit-status.sh` exits `0` (`134/134 [x]`, `100%` parity), `validate-wireframes.py` passes, `audit-codebase.sh` passes, and `./scripts/check.sh` passes with zero errors/warnings.

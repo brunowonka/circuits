@@ -63,6 +63,7 @@ function buildRendererState(): SchematicRendererState {
       zoomPercent: workspace.preferences.zoomPercent,
       pinnedEnabled: false,
       hudTopInset: resolvedHudTopInset,
+      armedAsciiInputId: null,
       readOnly: true,
     };
   }
@@ -85,6 +86,7 @@ function buildRendererState(): SchematicRendererState {
     readVramRegion: (id, out) => workspace.readVramRegion(id, out),
     toolMode: workspace.effectiveToolMode,
     armedTypeId: workspace.armedComponentTypeId,
+    armedAsciiInputId: workspace.armedAsciiInputId,
     ghostRotation: workspace.ghostRotation,
     gridVisible: workspace.preferences.gridVisible,
     snapToGrid: workspace.preferences.snapToGrid,
@@ -135,6 +137,9 @@ onMount(() => {
     onOpenNoteEditor: (componentId) => {
       workspace.openNoteEditor(componentId);
     },
+    onToggleAsciiCapture: (componentId) => {
+      workspace.toggleArmAsciiInput(componentId);
+    },
   });
   rendererRef = renderer;
 
@@ -149,6 +154,7 @@ onMount(() => {
   let prevJunctions = workspace.lastValidJunctionPoints;
   let prevToolMode = workspace.effectiveToolMode;
   let prevArmed = workspace.armedComponentTypeId;
+  let prevArmedAscii = workspace.armedAsciiInputId;
   let prevGhostRot = workspace.ghostRotation;
   let prevGridVisible = workspace.preferences.gridVisible;
   let prevSnapToGrid = workspace.preferences.snapToGrid;
@@ -170,6 +176,7 @@ onMount(() => {
     const nextJunctions = workspace.lastValidJunctionPoints;
     const nextToolMode = workspace.effectiveToolMode;
     const nextArmed = workspace.armedComponentTypeId;
+    const nextArmedAscii = workspace.armedAsciiInputId;
     const nextGhostRot = workspace.ghostRotation;
     const nextGridVisible = workspace.preferences.gridVisible;
     const nextSnapToGrid = workspace.preferences.snapToGrid;
@@ -192,6 +199,7 @@ onMount(() => {
       prevJunctions !== nextJunctions ||
       prevToolMode !== nextToolMode ||
       prevArmed !== nextArmed ||
+      prevArmedAscii !== nextArmedAscii ||
       prevGhostRot !== nextGhostRot ||
       prevGridVisible !== nextGridVisible ||
       prevSnapToGrid !== nextSnapToGrid ||
@@ -216,6 +224,7 @@ onMount(() => {
     prevJunctions = nextJunctions;
     prevToolMode = nextToolMode;
     prevArmed = nextArmed;
+    prevArmedAscii = nextArmedAscii;
     prevGhostRot = nextGhostRot;
     prevGridVisible = nextGridVisible;
     prevSnapToGrid = nextSnapToGrid;

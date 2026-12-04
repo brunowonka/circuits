@@ -347,11 +347,12 @@ describe('Phase 10 R1–R5 Acceptance E2E Suite', () => {
   // =========================================================================
   // R3 — Zoom-pinned interactive IO components
   // =========================================================================
-  it('P10-R3-01: pinning is restricted to the 9 eligible IO types, gated in Inspector, undoable, stripped from netlist, and persisted', async () => {
+  it('P10-R3-01: pinning is restricted to the 10 eligible IO types, gated in Inspector, undoable, stripped from netlist, and persisted', async () => {
     const expectedEligible = [
       'io_button',
       'io_switch',
       'io_input_8',
+      'io_ascii_input',
       'io_led',
       'io_7seg',
       'io_color_led',
@@ -365,10 +366,12 @@ describe('Phase 10 R1–R5 Acceptance E2E Suite', () => {
     }
     for (const ineligible of [
       'io_clock',
+      'io_const_1',
       'gate_and',
       'arith_alu_8',
       'mem_rw_64k',
       'port_input',
+      'anno_tunnel',
       'anno_box',
       'custom_test',
     ]) {

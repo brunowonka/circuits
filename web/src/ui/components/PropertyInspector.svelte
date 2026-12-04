@@ -22,6 +22,8 @@ import {
   ALU_OP_PIN_NAMES,
   ALU_OUT_PIN_NAMES,
   COLOR_LED_PIN_NAMES,
+  DEC_Y4_PIN_NAMES,
+  DEC_Y8_PIN_NAMES,
   DOT_MATRIX_ADDR_PIN_NAMES,
   GATE_IN4_PIN_NAMES,
   INPUT8_PIN_NAMES,
@@ -29,23 +31,36 @@ import {
   MEM_ADDR_PIN_NAMES,
   MEM_DIN_PIN_NAMES,
   MEM_DOUT_PIN_NAMES,
+  MUX8_IN_PIN_NAMES,
   MUX_A4_PIN_NAMES,
   MUX_B4_PIN_NAMES,
   MUX_C4_PIN_NAMES,
   MUX_D4_PIN_NAMES,
   MUX_OUT4_PIN_NAMES,
   MUX_SEL2_PIN_NAMES,
+  MUX_SEL3_PIN_NAMES,
   Q_BYTE_PIN_NAMES,
+  REG4_D_PIN_NAMES,
+  REG4_Q_PIN_NAMES,
+  REGFILE_DIN_PIN_NAMES,
+  REGFILE_QA_PIN_NAMES,
+  REGFILE_QB_PIN_NAMES,
+  REGFILE_RA_PIN_NAMES,
+  REGFILE_RB_PIN_NAMES,
+  REGFILE_WA_PIN_NAMES,
+  RING4_T_PIN_NAMES,
   SCOPE8_PIN_NAMES,
   countLitMatrixPixels,
   decodeAsciiVramString,
   decodeDotMatrixCoords,
   formatAsciiByteHint,
+  formatAsciiInputGlyph,
   formatHex16,
   formatHexNibble,
   formatInput8EditValue,
   formatRgbHex,
   parseAnnotationDimension,
+  parseAsciiCharInput,
   parseInput8Value,
   readBitGroup,
   summarizeMemoryChunks,
@@ -78,6 +93,17 @@ const INPUT8_PRESETS: readonly {
   { value: 128, label: '128 (0x80)' },
   { value: 255, label: '255 (0xFF)' },
 ];
+const ASCII_INPUT_PRESETS: readonly {
+  readonly value: number;
+  readonly label: string;
+}[] = [
+  { value: 65, label: "'A'" },
+  { value: 32, label: "' '" },
+  { value: 48, label: "'0'" },
+  { value: 10, label: "'\\n'" },
+];
+const MUX_C8_PIN_NAMES = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'] as const;
+const MUX_D8_PIN_NAMES = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'] as const;
 const LINE_STYLE_OPTIONS: readonly {
   readonly value: AnnotationLineStyle;
   readonly label: string;
@@ -135,6 +161,8 @@ const MUX_TYPES: ReadonlySet<string> = new Set([
   'mux_2to1_8',
   'mux_4to1_1',
   'mux_4to1_4',
+  'mux_4to1_8',
+  'mux_8to1_1',
 ]);
 
 let clockValidationErrorState = $state<{
@@ -173,7 +201,7 @@ const clockValidationError = $derived(
 
 const input8ValidationError = $derived(
   selectedComp !== null &&
-    selectedComp.typeId === 'io_input_8' &&
+    (selectedComp.typeId === 'io_input_8' || selectedComp.typeId === 'io_ascii_input') &&
     input8ValidationErrorState?.compId === selectedComp.id
     ? input8ValidationErrorState.message
     : null,
@@ -296,7 +324,8 @@ function isFlipFlopType(typeId: string): boolean {
 function handleInput8ValueCommit(comp: PlacedComponent, event: Event): void {
   const input = event.currentTarget as HTMLInputElement;
   const activeRadix: DisplayRadix = comp.params.radix ?? 'dec';
-  const currentVal = comp.params.value ?? 0;
+  const defaultVal = comp.typeId === 'io_ascii_input' ? 65 : 0;
+  const currentVal = comp.params.value ?? defaultVal;
   if (workspace.activePeekIc !== null) {
     input.value = formatInput8EditValue(currentVal, activeRadix);
     return;
@@ -312,6 +341,27 @@ function handleInput8ValueCommit(comp: PlacedComponent, event: Event): void {
   }
   input8ValidationErrorState = null;
   input.value = formatInput8EditValue(parsed, activeRadix);
+  workspace.updateComponentProps(comp.id, { params: { value: parsed } });
+}
+
+function handleAsciiCharCommit(comp: PlacedComponent, event: Event): void {
+  const input = event.currentTarget as HTMLInputElement;
+  const currentVal = comp.params.value ?? 65;
+  if (workspace.activePeekIc !== null) {
+    input.value = formatAsciiInputGlyph(currentVal);
+    return;
+  }
+  const parsed = parseAsciiCharInput(input.value);
+  if (parsed === null) {
+    input.value = formatAsciiInputGlyph(currentVal);
+    input8ValidationErrorState = {
+      compId: comp.id,
+      message: 'Character input accepts a single ASCII character or \\n.',
+    };
+    return;
+  }
+  input8ValidationErrorState = null;
+  input.value = formatAsciiInputGlyph(parsed);
   workspace.updateComponentProps(comp.id, { params: { value: parsed } });
 }
 
@@ -620,8 +670,60 @@ function handleInputEnter(event: KeyboardEvent): void {
                 A={formatHexNibble(a4)} B={formatHexNibble(b4)} C={formatHexNibble(c4)} D=
                 {formatHexNibble(d4)}
               </div>
+            {:else if selectedComp.typeId === 'mux_4to1_8'}
+              {@const sel2 = readBitGroup(pinStates, MUX_SEL2_PIN_NAMES)}
+              {@const channelName = ['A', 'B', 'C', 'D'][sel2] ?? 'A'}
+              {@const a8 = readBitGroup(pinStates, ADDER_A_PIN_NAMES)}
+              {@const b8 = readBitGroup(pinStates, ADDER_B_PIN_NAMES)}
+              {@const c8 = readBitGroup(pinStates, MUX_C8_PIN_NAMES)}
+              {@const d8 = readBitGroup(pinStates, MUX_D8_PIN_NAMES)}
+              {@const out8 = readBitGroup(pinStates, ALU_OUT_PIN_NAMES)}
+              <div class="mono-val">
+                SEL={sel2} ({pinStates.sel1 ?? 0}
+                {pinStates.sel0 ?? 0}) &rarr; {channelName} | OUT=
+                {formatByteValue(out8, 'hex', false)}
+              </div>
+              <div class="mono-val">
+                A={formatByteValue(a8, 'hex', false)} B={formatByteValue(b8, 'hex', false)} C=
+                {formatByteValue(c8, 'hex', false)} D={formatByteValue(d8, 'hex', false)}
+              </div>
+            {:else if selectedComp.typeId === 'mux_8to1_1'}
+              {@const sel3 = readBitGroup(pinStates, MUX_SEL3_PIN_NAMES)}
+              {@const inMask = readBitGroup(pinStates, MUX8_IN_PIN_NAMES)}
+              <div class="mono-val">
+                SEL={sel3} &rarr; in{sel3} (OUT={pinStates.out ?? 0})
+              </div>
+              <div class="mono-val">IN[7:0]: {formatByteValue(inMask, 'bin', false)}</div>
             {/if}
             <div class="muted-note">Combinational (1 tick). Unwired sel defaults to 0 (Channel A).</div>
+          </div>
+        {:else if selectedComp.typeId === 'dec_2to4'}
+          {@const en = pinStates.en ?? 0}
+          {@const sel2 = readBitGroup(pinStates, MUX_SEL2_PIN_NAMES)}
+          {@const y4 = readBitGroup(pinStates, DEC_Y4_PIN_NAMES)}
+          <div class="info-box">
+            <div>2:4 Binary Decoder (<code>COMP-042</code>)</div>
+            <div class="mono-val">
+              EN={en} | SEL={sel2} ({pinStates.sel1 ?? 0}
+              {pinStates.sel0 ?? 0}) &rarr; Y={formatHexNibble(y4)} (y3..y0)
+            </div>
+            <div class="muted-note">
+              When EN=1, drives y[sel]=1 and all others 0 (1 tick). When EN=0, all outputs 0.
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'dec_3to8'}
+          {@const en = pinStates.en ?? 0}
+          {@const sel3 = readBitGroup(pinStates, MUX_SEL3_PIN_NAMES)}
+          {@const y8 = readBitGroup(pinStates, DEC_Y8_PIN_NAMES)}
+          <div class="info-box">
+            <div>3:8 Binary Decoder (<code>COMP-043</code>)</div>
+            <div class="mono-val">
+              EN={en} | SEL={sel3} &rarr; Y={formatByteValue(y8, 'hex', false)} (
+              {formatByteValue(y8, 'bin', false)})
+            </div>
+            <div class="muted-note">
+              When EN=1, drives y[sel]=1 and all others 0 (1 tick). When EN=0, all outputs 0.
+            </div>
           </div>
         {:else if selectedComp.typeId === 'io_button'}
           <div class="info-box">
@@ -811,6 +913,121 @@ function handleInputEnter(event: KeyboardEvent): void {
             </div>
             <div class="muted-note">
               Click &#9650;/&#9660; on canvas to step live (no Undo); Reset restores Initial Value.
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'io_ascii_input'}
+          {@const initialVal = selectedComp.params.value ?? 65}
+          {@const isArmed = workspace.armedAsciiInputId === selectedComp.id}
+          {@const liveVal =
+            workspace.getPendingByteInput(selectedComp.id) ??
+            ('out0' in pinStates ? readBitGroup(pinStates, INPUT8_PIN_NAMES) : initialVal)}
+          <span class="field-label">Keyboard Capture (COMP-046)</span>
+          <button
+            type="button"
+            class="action-btn full-width"
+            class:primary={isArmed}
+            disabled={workspace.activePeekIc !== null}
+            onclick={(e) => {
+              (e.currentTarget as HTMLButtonElement).blur();
+              workspace.toggleArmAsciiInput(selectedComp.id);
+            }}
+          >
+            {isArmed ? 'Stop Keyboard Capture (Esc)' : 'Start Keyboard Capture'}
+          </button>
+          <p class="muted-note">
+            Click keycap on canvas or button above to type ASCII keys live onto <code>out0..out7</code>.
+          </p>
+
+          <label class="field-label" for="ascii-initial-value">Initial / Reset Byte (0..255)</label>
+          <div class="stepper-row">
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Decrement ASCII byte"
+              disabled={workspace.activePeekIc !== null || initialVal <= 0}
+              onclick={() => commitInput8Value(selectedComp, initialVal - 1)}
+            >
+              &minus;
+            </button>
+            {#key `${selectedComp.id}-ascii-${initialVal}`}
+              <input
+                bind:this={input8ValueEl}
+                id="ascii-initial-value"
+                class="text-input mono-input"
+                type="text"
+                value={formatInput8EditValue(initialVal, 'dec')}
+                disabled={workspace.activePeekIc !== null}
+                oninput={() => {
+                  if (input8ValidationErrorState?.compId === selectedComp.id) {
+                    input8ValidationErrorState = null;
+                  }
+                }}
+                onchange={(e) => handleInput8ValueCommit(selectedComp, e)}
+                onkeydown={handleInputEnter}
+              />
+            {/key}
+            <button
+              type="button"
+              class="stepper-btn"
+              aria-label="Increment ASCII byte"
+              disabled={workspace.activePeekIc !== null || initialVal >= 255}
+              onclick={() => commitInput8Value(selectedComp, initialVal + 1)}
+            >
+              +
+            </button>
+          </div>
+
+          <label class="field-label" for="ascii-initial-char">Character Shortcut</label>
+          {#key `${selectedComp.id}-asciichar-${initialVal}`}
+            <input
+              id="ascii-initial-char"
+              class="text-input mono-input"
+              type="text"
+              maxlength="3"
+              value={formatAsciiInputGlyph(initialVal)}
+              disabled={workspace.activePeekIc !== null}
+              oninput={() => {
+                if (input8ValidationErrorState?.compId === selectedComp.id) {
+                  input8ValidationErrorState = null;
+                }
+              }}
+              onchange={(e) => handleAsciiCharCommit(selectedComp, e)}
+              onkeydown={handleInputEnter}
+            />
+          {/key}
+          {#if input8ValidationError}
+            <p class="validation-error">{input8ValidationError}</p>
+          {/if}
+
+          <div class="preset-row">
+            {#each ASCII_INPUT_PRESETS as preset (preset.value)}
+              <button
+                type="button"
+                class="preset-btn"
+                class:active={initialVal === preset.value}
+                disabled={workspace.activePeekIc !== null}
+                onclick={() => commitInput8Value(selectedComp, preset.value)}
+              >
+                {preset.label}
+              </button>
+            {/each}
+          </div>
+
+          <div class="info-box">
+            <div class="mono-val">
+              Live Output: {formatAsciiInputGlyph(liveVal)} &bull;{' '}
+              {formatByteValue(liveVal, 'hex', false)} ({liveVal})
+            </div>
+            <div class="muted-note">
+              Default initial byte is 65 (0x41 'A'). Reset restores Initial Byte.
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'io_const_1'}
+          <div class="info-box">
+            <div>Constant HIGH (1) Rail (<code>COMP-047</code>)</div>
+            <div class="mono-val">OUT={pinStates.out ?? 1} (Always driven HIGH = 1)</div>
+            <div class="muted-note">
+              Constant HIGH (1) rail (settles 0→1 on Tick 0→1) for active-high enables and carry-ins.
             </div>
           </div>
         {:else if selectedComp.typeId === 'io_scope_8'}
@@ -1035,6 +1252,103 @@ function handleInputEnter(event: KeyboardEvent): void {
               Count: {formatByteValue(qByte, 'hex', false)} ({qByte}) | RST={pinStates.rst ?? 0}
             </div>
           </div>
+        {:else if selectedComp.typeId === 'seq_reg_8'}
+          {@const qByte = readBitGroup(pinStates, Q_BYTE_PIN_NAMES)}
+          {@const dByte = readBitGroup(pinStates, LATCH_D_PIN_NAMES)}
+          <div class="info-box">
+            <div>8-Bit Register (<code>COMP-037</code>)</div>
+            <div class="muted-note">
+              Rising <code>CLK</code> writes <code>D[7:0]</code> when <code>WE=1</code>; async{' '}
+              <code>RST=1</code> clears <code>Q=0x00</code>.
+            </div>
+            <div class="mono-val">
+              Q: {formatByteValue(qByte, 'hex', false)} ({qByte}) | D:{' '}
+              {formatByteValue(dByte, 'hex', false)} | WE={pinStates.we ?? 0} CLK=
+              {pinStates.clk ?? 0} RST={pinStates.rst ?? 0}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'seq_reg_4'}
+          {@const q4 = readBitGroup(pinStates, REG4_Q_PIN_NAMES)}
+          {@const d4 = readBitGroup(pinStates, REG4_D_PIN_NAMES)}
+          <div class="info-box">
+            <div>4-Bit Register (<code>COMP-038</code>)</div>
+            <div class="muted-note">
+              Rising <code>CLK</code> writes <code>D[3:0]</code> when <code>WE=1</code>; async{' '}
+              <code>RST=1</code> clears <code>Q=0x0</code>.
+            </div>
+            <div class="mono-val">
+              Q: {formatHexNibble(q4)} ({q4}) | D: {formatHexNibble(d4)} | WE={pinStates.we ?? 0}
+              {' '}CLK={pinStates.clk ?? 0} RST={pinStates.rst ?? 0}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'seq_pc_8'}
+          {@const qByte = readBitGroup(pinStates, Q_BYTE_PIN_NAMES)}
+          {@const dByte = readBitGroup(pinStates, LATCH_D_PIN_NAMES)}
+          {@const cout = pinStates.cout ?? 0}
+          <div class="info-box">
+            <div>8-Bit Program Counter (<code>COMP-039</code>)</div>
+            <div class="muted-note">
+              Async <code>RST=1</code> &rarr; 0x00; rising <code>CLK</code>: <code>LOAD=1</code>{' '}
+              loads D, else <code>INC=1</code> increments. Combinatorial{' '}
+              <code>COUT = (!rst &amp;&amp; !load &amp;&amp; inc &amp;&amp; q==0xFF)</code>.
+            </div>
+            <div class="mono-val">
+              PC: {formatByteValue(qByte, 'hex', false)} ({qByte}) | D:{' '}
+              {formatByteValue(dByte, 'hex', false)} | COUT={cout}
+            </div>
+            <div class="mono-val">
+              LOAD={pinStates.load ?? 0} | INC={pinStates.inc ?? 0} | CLK={pinStates.clk ?? 0} |
+              RST={pinStates.rst ?? 0}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'seq_regfile_4x8'}
+          {@const qa = readBitGroup(pinStates, REGFILE_QA_PIN_NAMES)}
+          {@const qb = readBitGroup(pinStates, REGFILE_QB_PIN_NAMES)}
+          {@const din = readBitGroup(pinStates, REGFILE_DIN_PIN_NAMES)}
+          {@const wa = readBitGroup(pinStates, REGFILE_WA_PIN_NAMES)}
+          {@const ra = readBitGroup(pinStates, REGFILE_RA_PIN_NAMES)}
+          {@const rb = readBitGroup(pinStates, REGFILE_RB_PIN_NAMES)}
+          <div class="info-box">
+            <div>4&times;8 Register File (<code>COMP-040</code>)</div>
+            <div class="muted-note">
+              2 combinatorial read ports (<code>ra→qa</code>, <code>rb→qb</code>); rising{' '}
+              <code>CLK</code> writes <code>din</code> to <code>R[wa]</code> when <code>WE=1</code>;
+              async <code>RST=1</code> clears all 4 registers.
+            </div>
+            <div class="mono-val">
+              Port A: R{ra} &rarr; {formatByteValue(qa, 'hex', false)} ({qa}) | Port B: R{rb} &rarr;{' '}
+              {formatByteValue(qb, 'hex', false)} ({qb})
+            </div>
+            <div class="mono-val">
+              Write: R{wa} &larr; {formatByteValue(din, 'hex', false)} | WE={pinStates.we ?? 0} CLK=
+              {pinStates.clk ?? 0} RST={pinStates.rst ?? 0}
+            </div>
+          </div>
+        {:else if selectedComp.typeId === 'seq_ring_4'}
+          {@const tMask = readBitGroup(pinStates, RING4_T_PIN_NAMES)}
+          {@const activePhase =
+            (tMask & 1) !== 0
+              ? 'T0'
+              : (tMask & 2) !== 0
+                ? 'T1'
+                : (tMask & 4) !== 0
+                  ? 'T2'
+                  : (tMask & 8) !== 0
+                    ? 'T3'
+                    : 'T0'}
+          <div class="info-box">
+            <div>4-Phase Ring Counter (<code>COMP-041</code>)</div>
+            <div class="muted-note">
+              One-hot sequencer: initializes <code>T0=1</code>; advances on rising <code>CLK</code>{' '}
+              unless <code>HALT=1</code>; async <code>RST=1</code> resets to <code>T0=1</code>.
+            </div>
+            <div class="mono-val">
+              Phase: {activePhase} (t3..t0: {pinStates.t3 ?? 0}
+              {pinStates.t2 ?? 0}
+              {pinStates.t1 ?? 0}
+              {pinStates.t0 ?? 1}) | HALT={pinStates.halt ?? 0} RST={pinStates.rst ?? 0}
+            </div>
+          </div>
         {:else if selectedComp.typeId === 'seq_roll_latch_8'}
           {@const qByte = readBitGroup(pinStates, Q_BYTE_PIN_NAMES)}
           {@const dByte = readBitGroup(pinStates, LATCH_D_PIN_NAMES)}
@@ -1190,6 +1504,22 @@ function handleInputEnter(event: KeyboardEvent): void {
               </div>
             {:else}
               <div class="muted-note">Exposed IC pin: <strong>{selectedComp.label.trim()}</strong></div>
+            {/if}
+          </div>
+        {:else if selectedComp.typeId === 'anno_tunnel'}
+          {@const trimmedTunnelName = selectedComp.label.trim()}
+          <div class="info-box">
+            <div>Net Tunnel (<code>REQ-NET-008</code>)</div>
+            {#if trimmedTunnelName.length === 0}
+              <div class="validation-error">
+                Requires a non-empty tunnel label. Blank tunnels remain isolated and do not alias.
+              </div>
+            {:else}
+              <div class="mono-val">Aliased Net Name: <strong>{trimmedTunnelName}</strong></div>
+              <div class="muted-note">
+                Electrically joins all tunnels with identical trimmed case-sensitive label within this
+                schematic scope (never crosses Custom IC boundaries).
+              </div>
             {/if}
           </div>
         {:else if selectedComp.typeId === 'anno_box'}

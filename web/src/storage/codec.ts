@@ -33,6 +33,7 @@ import {
   isLogicLevel,
   isPinnableIoType,
   isPortMarkerTypeId,
+  isTunnelTypeId,
   normalizeNoteText,
   validateMemoryChunks,
 } from '../core';
@@ -81,6 +82,7 @@ function parseComponentTypeId(raw: unknown, context: string): ComponentTypeId {
     typeof raw === 'string' &&
     (isBuiltinComponentTypeId(raw) ||
       isPortMarkerTypeId(raw) ||
+      isTunnelTypeId(raw) ||
       isAnnotationTypeId(raw) ||
       isCustomComponentTypeId(raw))
   ) {

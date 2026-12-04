@@ -59,17 +59,18 @@ fn arb_input_payload() -> impl Strategy<Value = InputPayload> {
 }
 
 fn arb_kind_tag() -> impl Strategy<Value = u8> {
-    0_u8..36_u8
+    0_u8..47_u8
 }
 
 fn output_count_for_tag(kind_tag: u8) -> u32 {
     match kind_tag {
-        0..=8 | 22 | 25 | 27..=31 => 1,
+        0..=8 | 22 | 25 | 27..=31 | 44 | 46 => 1,
         10..=13 => 2,
-        23 | 26 => 4,
-        14 | 15 | 17 | 24 | 34 => 8,
-        16 | 21 => 9,
+        23 | 26 | 37 | 40 | 41 => 4,
+        14 | 15 | 17 | 24 | 34 | 36 | 42 | 43 | 45 => 8,
+        16 | 21 | 38 => 9,
         32 => 12,
+        39 => 16,
         _ => 0,
     }
 }
@@ -352,11 +353,85 @@ fn build_generated_circuit(
                 }]);
                 "mem_rw_64k"
             }
-            _ => {
+            35 => {
                 for i in 0..11 {
                     inputs.push(pick_in(i));
                 }
                 "io_dot_matrix_16"
+            }
+            36 => {
+                for i in 0..11 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(8);
+                "seq_reg_8"
+            }
+            37 => {
+                for i in 0..7 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(4);
+                "seq_reg_4"
+            }
+            38 => {
+                for i in 0..12 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(9);
+                "seq_pc_8"
+            }
+            39 => {
+                for i in 0..17 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(16);
+                "seq_regfile_4x8"
+            }
+            40 => {
+                for i in 0..3 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(4);
+                "seq_ring_4"
+            }
+            41 => {
+                for i in 0..3 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(4);
+                "dec_2to4"
+            }
+            42 => {
+                for i in 0..4 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(8);
+                "dec_3to8"
+            }
+            43 => {
+                for i in 0..34 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(8);
+                "mux_4to1_8"
+            }
+            44 => {
+                for i in 0..11 {
+                    inputs.push(pick_in(i));
+                }
+                outputs = alloc_out(1);
+                "mux_8to1_1"
+            }
+            45 => {
+                outputs = alloc_out(8);
+                if (def_byte & 1) == 0 {
+                    params.value = Some(u64::from(def_byte));
+                }
+                "io_ascii_input"
+            }
+            _ => {
+                outputs = alloc_out(1);
+                "io_const_1"
             }
         };
 
@@ -392,7 +467,7 @@ fn arb_circuit(generation: u32) -> impl Strategy<Value = GeneratedCircuit> {
             (
                 1_u64..=24_u64,
                 arb_kind_tag(),
-                prop::collection::vec(0_u32..128_u32, 26..=26),
+                prop::collection::vec(0_u32..128_u32, 34..=34),
                 0_u8..=255_u8,
                 1_u64..=12_u64,
             ),
@@ -480,7 +555,7 @@ fn apply_op_on_engine(
     }
 }
 
-/// Naive full-scan reference engine (no event queues or epoch counters) covering all 36 `ComponentKindId`s.
+/// Naive full-scan reference engine (no event queues or epoch counters) covering all 47 `ComponentKindId`s.
 #[derive(Debug, Clone)]
 enum OracleComp {
     Gate {
@@ -596,10 +671,84 @@ enum OracleComp {
         current_output: LogicLevel,
     },
     Input8 {
+        kind_id: ComponentKindId,
         out_nodes: [NodeId; 8],
         default_value: ByteValue,
         current_value: ByteValue,
         has_been_actuated: bool,
+    },
+    Dec2To4 {
+        sel: [NodeId; 2],
+        en: NodeId,
+        y: [NodeId; 4],
+        out_current: u8,
+    },
+    Dec3To8 {
+        sel: [NodeId; 3],
+        en: NodeId,
+        y: [NodeId; 8],
+        out_current: u8,
+    },
+    SeqReg8 {
+        d: [NodeId; 8],
+        we: NodeId,
+        clk: NodeId,
+        rst: NodeId,
+        q: [NodeId; 8],
+        stored_value: u8,
+        prev_clk: LogicLevel,
+        out_current: ByteValue,
+    },
+    SeqReg4 {
+        d: [NodeId; 4],
+        we: NodeId,
+        clk: NodeId,
+        rst: NodeId,
+        q: [NodeId; 4],
+        stored_value: u8,
+        prev_clk: LogicLevel,
+        out_current: u8,
+    },
+    SeqPc8 {
+        d: [NodeId; 8],
+        load: NodeId,
+        inc: NodeId,
+        clk: NodeId,
+        rst: NodeId,
+        q: [NodeId; 8],
+        cout: NodeId,
+        count: u8,
+        prev_clk: LogicLevel,
+        out_current: ByteValue,
+        cout_current: LogicLevel,
+    },
+    SeqRegfile4x8 {
+        din: [NodeId; 8],
+        wa: [NodeId; 2],
+        we: NodeId,
+        ra: [NodeId; 2],
+        rb: [NodeId; 2],
+        clk: NodeId,
+        rst: NodeId,
+        qa: [NodeId; 8],
+        qb: [NodeId; 8],
+        regs: [u8; 4],
+        prev_clk: LogicLevel,
+        qa_current: ByteValue,
+        qb_current: ByteValue,
+    },
+    SeqRing4 {
+        clk: NodeId,
+        halt: NodeId,
+        rst: NodeId,
+        t: [NodeId; 4],
+        step: u8,
+        prev_clk: LogicLevel,
+        out_current: u8,
+    },
+    ConstOne {
+        out_node: NodeId,
+        current_output: LogicLevel,
     },
     Observer(ComponentKindId),
 }
@@ -621,7 +770,15 @@ impl OracleComp {
             Self::Button { .. } => ComponentKindId::IoButton,
             Self::Switch { .. } => ComponentKindId::IoSwitch,
             Self::Clock { .. } => ComponentKindId::IoClock,
-            Self::Input8 { .. } => ComponentKindId::IoInput8,
+            Self::Input8 { kind_id, .. } => *kind_id,
+            Self::Dec2To4 { .. } => ComponentKindId::Dec2To4,
+            Self::Dec3To8 { .. } => ComponentKindId::Dec3To8,
+            Self::SeqReg8 { .. } => ComponentKindId::SeqReg8,
+            Self::SeqReg4 { .. } => ComponentKindId::SeqReg4,
+            Self::SeqPc8 { .. } => ComponentKindId::SeqPc8,
+            Self::SeqRegfile4x8 { .. } => ComponentKindId::SeqRegfile4x8,
+            Self::SeqRing4 { .. } => ComponentKindId::SeqRing4,
+            Self::ConstOne { .. } => ComponentKindId::IoConst1,
             Self::Observer(id) => *id,
         }
     }
@@ -670,6 +827,30 @@ enum OracleUpdate {
         next_pixels: Box<[u8; 256]>,
         next_prev_clk: LogicLevel,
     },
+    Dec2To4(usize, u8),
+    Dec3To8(usize, u8),
+    SeqReg8(usize, u8, LogicLevel),
+    SeqReg4(usize, u8, LogicLevel),
+    SeqPc8 {
+        idx: usize,
+        next_count: u8,
+        next_cout: LogicLevel,
+        next_prev_clk: LogicLevel,
+    },
+    SeqRegfile4x8 {
+        idx: usize,
+        next_regs: [u8; 4],
+        next_qa: ByteValue,
+        next_qb: ByteValue,
+        next_prev_clk: LogicLevel,
+    },
+    SeqRing4 {
+        idx: usize,
+        next_step: u8,
+        next_out: u8,
+        next_prev_clk: LogicLevel,
+    },
+    ConstOne(usize, LogicLevel),
 }
 
 fn oracle_read_node(nodes: &[LogicLevel], id: NodeId) -> LogicLevel {
@@ -1069,6 +1250,32 @@ fn oracle_eval_unit(idx: usize, comp: &OracleComp, nodes: &[LogicLevel]) -> Opti
                     };
                     oracle_read_nibble(nodes, chosen)
                 }
+                ComponentKind::Mux4To1_8 {
+                    a,
+                    b,
+                    c,
+                    d,
+                    sel0,
+                    sel1,
+                    ..
+                } => {
+                    let s = (oracle_read_node(nodes, *sel1).as_u8() << 1)
+                        | oracle_read_node(nodes, *sel0).as_u8();
+                    let chosen = match s {
+                        0 => a,
+                        1 => b,
+                        2 => c,
+                        _ => d,
+                    };
+                    oracle_read_byte(nodes, chosen).0
+                }
+                ComponentKind::Mux8To1_1 { ins, sel, .. } => {
+                    let s = oracle_read_node(nodes, sel[0]).as_u8()
+                        | (oracle_read_node(nodes, sel[1]).as_u8() << 1)
+                        | (oracle_read_node(nodes, sel[2]).as_u8() << 2);
+                    let chosen = ins.get(usize::from(s)).copied().unwrap_or(ins[0]);
+                    oracle_read_node(nodes, chosen).as_u8()
+                }
                 _ => 0,
             };
             if next != *out_u8 {
@@ -1161,35 +1368,25 @@ fn oracle_eval_unit(idx: usize, comp: &OracleComp, nodes: &[LogicLevel]) -> Opti
             ..
         } => {
             let curr_clk = oracle_read_node(nodes, *clk);
-            if *prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High {
-                let a_val = oracle_read_u16(nodes, addr);
-                if oracle_read_node(nodes, *rw) == LogicLevel::Low {
-                    let b = mem.get(usize::from(a_val)).copied().unwrap_or(0);
-                    Some(OracleUpdate::MemRw64k {
-                        idx,
-                        next_dout: ByteValue(b),
-                        next_prev_clk: curr_clk,
-                        write: None,
-                    })
-                } else {
-                    let write = if *read_only {
-                        None
-                    } else {
-                        Some((a_val, oracle_read_byte(nodes, din).0))
-                    };
-                    Some(OracleUpdate::MemRw64k {
-                        idx,
-                        next_dout: *dout_current,
-                        next_prev_clk: curr_clk,
-                        write,
-                    })
-                }
-            } else if curr_clk != *prev_clk {
+            let a_val = oracle_read_u16(nodes, addr);
+            let rising = *prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High;
+            let write = if rising && !*read_only && oracle_read_node(nodes, *rw) == LogicLevel::High
+            {
+                Some((a_val, oracle_read_byte(nodes, din).0))
+            } else {
+                None
+            };
+            let next_dout = if let Some((_, val)) = write {
+                ByteValue(val)
+            } else {
+                ByteValue(mem.get(usize::from(a_val)).copied().unwrap_or(0))
+            };
+            if next_dout != *dout_current || curr_clk != *prev_clk || write.is_some() {
                 Some(OracleUpdate::MemRw64k {
                     idx,
-                    next_dout: *dout_current,
+                    next_dout,
                     next_prev_clk: curr_clk,
-                    write: None,
+                    write,
                 })
             } else {
                 None
@@ -1288,6 +1485,253 @@ fn oracle_eval_unit(idx: usize, comp: &OracleComp, nodes: &[LogicLevel]) -> Opti
                     next_pixels,
                     next_prev_clk: curr_clk,
                 })
+            } else {
+                None
+            }
+        }
+        OracleComp::Dec2To4 {
+            sel,
+            en,
+            out_current,
+            ..
+        } => {
+            let next_out = if oracle_read_node(nodes, *en) == LogicLevel::High {
+                let s = oracle_read_node(nodes, sel[0]).as_u8()
+                    | (oracle_read_node(nodes, sel[1]).as_u8() << 1);
+                1_u8 << s
+            } else {
+                0
+            };
+            if next_out != *out_current {
+                Some(OracleUpdate::Dec2To4(idx, next_out))
+            } else {
+                None
+            }
+        }
+        OracleComp::Dec3To8 {
+            sel,
+            en,
+            out_current,
+            ..
+        } => {
+            let next_out = if oracle_read_node(nodes, *en) == LogicLevel::High {
+                let s = oracle_read_node(nodes, sel[0]).as_u8()
+                    | (oracle_read_node(nodes, sel[1]).as_u8() << 1)
+                    | (oracle_read_node(nodes, sel[2]).as_u8() << 2);
+                1_u8 << s
+            } else {
+                0
+            };
+            if next_out != *out_current {
+                Some(OracleUpdate::Dec3To8(idx, next_out))
+            } else {
+                None
+            }
+        }
+        OracleComp::SeqReg8 {
+            d,
+            we,
+            clk,
+            rst,
+            stored_value,
+            prev_clk,
+            out_current,
+            ..
+        } => {
+            let curr_clk = oracle_read_node(nodes, *clk);
+            let rst_lvl = oracle_read_node(nodes, *rst);
+            let next_val = if rst_lvl == LogicLevel::High {
+                0
+            } else if *prev_clk == LogicLevel::Low
+                && curr_clk == LogicLevel::High
+                && oracle_read_node(nodes, *we) == LogicLevel::High
+            {
+                oracle_read_byte(nodes, d).0
+            } else {
+                *stored_value
+            };
+            if ByteValue(next_val) != *out_current
+                || next_val != *stored_value
+                || curr_clk != *prev_clk
+            {
+                Some(OracleUpdate::SeqReg8(idx, next_val, curr_clk))
+            } else {
+                None
+            }
+        }
+        OracleComp::SeqReg4 {
+            d,
+            we,
+            clk,
+            rst,
+            stored_value,
+            prev_clk,
+            out_current,
+            ..
+        } => {
+            let curr_clk = oracle_read_node(nodes, *clk);
+            let rst_lvl = oracle_read_node(nodes, *rst);
+            let next_val = if rst_lvl == LogicLevel::High {
+                0
+            } else if *prev_clk == LogicLevel::Low
+                && curr_clk == LogicLevel::High
+                && oracle_read_node(nodes, *we) == LogicLevel::High
+            {
+                oracle_read_nibble(nodes, d)
+            } else {
+                *stored_value
+            };
+            if next_val != *out_current || next_val != *stored_value || curr_clk != *prev_clk {
+                Some(OracleUpdate::SeqReg4(idx, next_val, curr_clk))
+            } else {
+                None
+            }
+        }
+        OracleComp::SeqPc8 {
+            d,
+            load,
+            inc,
+            clk,
+            rst,
+            count,
+            prev_clk,
+            out_current,
+            cout_current,
+            ..
+        } => {
+            let curr_clk = oracle_read_node(nodes, *clk);
+            let rst_lvl = oracle_read_node(nodes, *rst);
+            let load_lvl = oracle_read_node(nodes, *load);
+            let inc_lvl = oracle_read_node(nodes, *inc);
+            let next_count = if rst_lvl == LogicLevel::High {
+                0
+            } else if *prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High {
+                if load_lvl == LogicLevel::High {
+                    oracle_read_byte(nodes, d).0
+                } else if inc_lvl == LogicLevel::High {
+                    count.wrapping_add(1)
+                } else {
+                    *count
+                }
+            } else {
+                *count
+            };
+            let next_cout = if rst_lvl == LogicLevel::Low
+                && load_lvl == LogicLevel::Low
+                && inc_lvl == LogicLevel::High
+                && next_count == 0xFF
+            {
+                LogicLevel::High
+            } else {
+                LogicLevel::Low
+            };
+            if ByteValue(next_count) != *out_current
+                || next_count != *count
+                || next_cout != *cout_current
+                || curr_clk != *prev_clk
+            {
+                Some(OracleUpdate::SeqPc8 {
+                    idx,
+                    next_count,
+                    next_cout,
+                    next_prev_clk: curr_clk,
+                })
+            } else {
+                None
+            }
+        }
+        OracleComp::SeqRegfile4x8 {
+            din,
+            wa,
+            we,
+            ra,
+            rb,
+            clk,
+            rst,
+            regs,
+            prev_clk,
+            qa_current,
+            qb_current,
+            ..
+        } => {
+            let curr_clk = oracle_read_node(nodes, *clk);
+            let rst_lvl = oracle_read_node(nodes, *rst);
+            let rising = *prev_clk == LogicLevel::Low && curr_clk == LogicLevel::High;
+            let mut next_regs = *regs;
+            if rst_lvl == LogicLevel::High {
+                next_regs = [0_u8; 4];
+            } else if rising && oracle_read_node(nodes, *we) == LogicLevel::High {
+                let w = usize::from(
+                    oracle_read_node(nodes, wa[0]).as_u8()
+                        | (oracle_read_node(nodes, wa[1]).as_u8() << 1),
+                );
+                if let Some(slot) = next_regs.get_mut(w) {
+                    *slot = oracle_read_byte(nodes, din).0;
+                }
+            }
+            let r_a = usize::from(
+                oracle_read_node(nodes, ra[0]).as_u8()
+                    | (oracle_read_node(nodes, ra[1]).as_u8() << 1),
+            );
+            let r_b = usize::from(
+                oracle_read_node(nodes, rb[0]).as_u8()
+                    | (oracle_read_node(nodes, rb[1]).as_u8() << 1),
+            );
+            let next_qa = ByteValue(next_regs.get(r_a).copied().unwrap_or(0));
+            let next_qb = ByteValue(next_regs.get(r_b).copied().unwrap_or(0));
+            if next_regs != *regs
+                || next_qa != *qa_current
+                || next_qb != *qb_current
+                || curr_clk != *prev_clk
+            {
+                Some(OracleUpdate::SeqRegfile4x8 {
+                    idx,
+                    next_regs,
+                    next_qa,
+                    next_qb,
+                    next_prev_clk: curr_clk,
+                })
+            } else {
+                None
+            }
+        }
+        OracleComp::SeqRing4 {
+            clk,
+            halt,
+            rst,
+            step,
+            prev_clk,
+            out_current,
+            ..
+        } => {
+            let curr_clk = oracle_read_node(nodes, *clk);
+            let rst_lvl = oracle_read_node(nodes, *rst);
+            let halt_lvl = oracle_read_node(nodes, *halt);
+            let next_step = if rst_lvl == LogicLevel::High {
+                0
+            } else if *prev_clk == LogicLevel::Low
+                && curr_clk == LogicLevel::High
+                && halt_lvl == LogicLevel::Low
+            {
+                (step + 1) & 3
+            } else {
+                *step
+            };
+            let next_out = 1_u8 << next_step;
+            if next_out != *out_current || next_step != *step || curr_clk != *prev_clk {
+                Some(OracleUpdate::SeqRing4 {
+                    idx,
+                    next_step,
+                    next_out,
+                    next_prev_clk: curr_clk,
+                })
+            } else {
+                None
+            }
+        }
+        OracleComp::ConstOne { current_output, .. } => {
+            if *current_output != LogicLevel::High {
+                Some(OracleUpdate::ConstOne(idx, LogicLevel::High))
             } else {
                 None
             }
@@ -1440,7 +1884,8 @@ impl NaiveOracle {
                     }
                 }
                 ComponentKind::Mux2To1_1 { output, .. }
-                | ComponentKind::Mux4To1_1 { output, .. } => {
+                | ComponentKind::Mux4To1_1 { output, .. }
+                | ComponentKind::Mux8To1_1 { output, .. } => {
                     let out_u8 = match prev {
                         Some(OracleComp::Mux { out_u8, .. }) => *out_u8,
                         _ => 0,
@@ -1471,7 +1916,8 @@ impl NaiveOracle {
                         out_u8,
                     }
                 }
-                ComponentKind::Mux2To1_8 { outputs, .. } => {
+                ComponentKind::Mux2To1_8 { outputs, .. }
+                | ComponentKind::Mux4To1_8 { outputs, .. } => {
                     let out_u8 = match prev {
                         Some(OracleComp::Mux { out_u8, .. }) => *out_u8,
                         _ => 0,
@@ -1799,7 +2245,12 @@ impl NaiveOracle {
                 ComponentKind::IoInput8 {
                     outputs,
                     default_value,
+                }
+                | ComponentKind::IoAsciiInput {
+                    outputs,
+                    default_value,
                 } => {
+                    let kind_id = comp.kind().kind_id();
                     let (current_value, has_been_actuated) = match prev {
                         Some(OracleComp::Input8 {
                             default_value: old_def,
@@ -1820,6 +2271,7 @@ impl NaiveOracle {
                     };
                     Self::write_byte(&mut next_nodes, outputs, current_value);
                     OracleComp::Input8 {
+                        kind_id,
                         out_nodes: *outputs,
                         default_value: *default_value,
                         current_value,
@@ -1857,6 +2309,182 @@ impl NaiveOracle {
                         rst: *rst,
                         pixels,
                         prev_clk,
+                    }
+                }
+                ComponentKind::Dec2To4 { sel, en, y } => {
+                    let out_current = match prev {
+                        Some(OracleComp::Dec2To4 { out_current, .. }) => *out_current,
+                        _ => 0,
+                    };
+                    Self::write_nibble(&mut next_nodes, y, out_current);
+                    OracleComp::Dec2To4 {
+                        sel: *sel,
+                        en: *en,
+                        y: *y,
+                        out_current,
+                    }
+                }
+                ComponentKind::Dec3To8 { sel, en, y } => {
+                    let out_current = match prev {
+                        Some(OracleComp::Dec3To8 { out_current, .. }) => *out_current,
+                        _ => 0,
+                    };
+                    Self::write_byte(&mut next_nodes, y, ByteValue(out_current));
+                    OracleComp::Dec3To8 {
+                        sel: *sel,
+                        en: *en,
+                        y: *y,
+                        out_current,
+                    }
+                }
+                ComponentKind::SeqReg8 { d, we, clk, rst, q } => {
+                    let (stored_value, prev_clk, out_current) = match prev {
+                        Some(OracleComp::SeqReg8 {
+                            stored_value,
+                            prev_clk,
+                            out_current,
+                            ..
+                        }) => (*stored_value, *prev_clk, *out_current),
+                        _ => (0, LogicLevel::Low, ByteValue::ZERO),
+                    };
+                    Self::write_byte(&mut next_nodes, q, out_current);
+                    OracleComp::SeqReg8 {
+                        d: *d,
+                        we: *we,
+                        clk: *clk,
+                        rst: *rst,
+                        q: *q,
+                        stored_value,
+                        prev_clk,
+                        out_current,
+                    }
+                }
+                ComponentKind::SeqReg4 { d, we, clk, rst, q } => {
+                    let (stored_value, prev_clk, out_current) = match prev {
+                        Some(OracleComp::SeqReg4 {
+                            stored_value,
+                            prev_clk,
+                            out_current,
+                            ..
+                        }) => (*stored_value, *prev_clk, *out_current),
+                        _ => (0, LogicLevel::Low, 0),
+                    };
+                    Self::write_nibble(&mut next_nodes, q, out_current);
+                    OracleComp::SeqReg4 {
+                        d: *d,
+                        we: *we,
+                        clk: *clk,
+                        rst: *rst,
+                        q: *q,
+                        stored_value,
+                        prev_clk,
+                        out_current,
+                    }
+                }
+                ComponentKind::SeqPc8 {
+                    d,
+                    load,
+                    inc,
+                    clk,
+                    rst,
+                    q,
+                    cout,
+                } => {
+                    let (count, prev_clk, out_current, cout_current) = match prev {
+                        Some(OracleComp::SeqPc8 {
+                            count,
+                            prev_clk,
+                            out_current,
+                            cout_current,
+                            ..
+                        }) => (*count, *prev_clk, *out_current, *cout_current),
+                        _ => (0, LogicLevel::Low, ByteValue::ZERO, LogicLevel::Low),
+                    };
+                    Self::write_byte(&mut next_nodes, q, out_current);
+                    Self::write_node(&mut next_nodes, *cout, cout_current);
+                    OracleComp::SeqPc8 {
+                        d: *d,
+                        load: *load,
+                        inc: *inc,
+                        clk: *clk,
+                        rst: *rst,
+                        q: *q,
+                        cout: *cout,
+                        count,
+                        prev_clk,
+                        out_current,
+                        cout_current,
+                    }
+                }
+                ComponentKind::SeqRegfile4x8 {
+                    din,
+                    wa,
+                    we,
+                    ra,
+                    rb,
+                    clk,
+                    rst,
+                    qa,
+                    qb,
+                } => {
+                    let (regs, prev_clk, qa_current, qb_current) = match prev {
+                        Some(OracleComp::SeqRegfile4x8 {
+                            regs,
+                            prev_clk,
+                            qa_current,
+                            qb_current,
+                            ..
+                        }) => (*regs, *prev_clk, *qa_current, *qb_current),
+                        _ => ([0_u8; 4], LogicLevel::Low, ByteValue::ZERO, ByteValue::ZERO),
+                    };
+                    Self::write_byte(&mut next_nodes, qa, qa_current);
+                    Self::write_byte(&mut next_nodes, qb, qb_current);
+                    OracleComp::SeqRegfile4x8 {
+                        din: *din,
+                        wa: *wa,
+                        we: *we,
+                        ra: *ra,
+                        rb: *rb,
+                        clk: *clk,
+                        rst: *rst,
+                        qa: *qa,
+                        qb: *qb,
+                        regs,
+                        prev_clk,
+                        qa_current,
+                        qb_current,
+                    }
+                }
+                ComponentKind::SeqRing4 { clk, halt, rst, t } => {
+                    let (step, prev_clk, out_current) = match prev {
+                        Some(OracleComp::SeqRing4 {
+                            step,
+                            prev_clk,
+                            out_current,
+                            ..
+                        }) => (*step, *prev_clk, *out_current),
+                        _ => (0, LogicLevel::Low, 0),
+                    };
+                    Self::write_nibble(&mut next_nodes, t, out_current);
+                    OracleComp::SeqRing4 {
+                        clk: *clk,
+                        halt: *halt,
+                        rst: *rst,
+                        t: *t,
+                        step,
+                        prev_clk,
+                        out_current,
+                    }
+                }
+                ComponentKind::IoConst1 { output } => {
+                    let current_output = match prev {
+                        Some(OracleComp::ConstOne { current_output, .. }) => *current_output,
+                        _ => LogicLevel::Low,
+                    };
+                    Self::write_node(&mut next_nodes, *output, current_output);
+                    OracleComp::ConstOne {
+                        out_node: *output,
+                        current_output,
                     }
                 }
             };
@@ -2073,7 +2701,8 @@ impl NaiveOracle {
                         *out_u8 = next_val;
                         match kind {
                             ComponentKind::Mux2To1_1 { output, .. }
-                            | ComponentKind::Mux4To1_1 { output, .. } => {
+                            | ComponentKind::Mux4To1_1 { output, .. }
+                            | ComponentKind::Mux8To1_1 { output, .. } => {
                                 Self::write_node(
                                     &mut self.node_states,
                                     *output,
@@ -2088,7 +2717,8 @@ impl NaiveOracle {
                             | ComponentKind::Mux4To1_4 { outputs, .. } => {
                                 Self::write_nibble(&mut self.node_states, outputs, next_val);
                             }
-                            ComponentKind::Mux2To1_8 { outputs, .. } => {
+                            ComponentKind::Mux2To1_8 { outputs, .. }
+                            | ComponentKind::Mux4To1_8 { outputs, .. } => {
                                 Self::write_byte(
                                     &mut self.node_states,
                                     outputs,
@@ -2182,6 +2812,131 @@ impl NaiveOracle {
                         *prev_clk = next_prev_clk;
                     }
                 }
+                OracleUpdate::Dec2To4(idx, next_out) => {
+                    if let Some(OracleComp::Dec2To4 { y, out_current, .. }) =
+                        self.comps.get_mut(idx)
+                    {
+                        *out_current = next_out;
+                        Self::write_nibble(&mut self.node_states, y, next_out);
+                    }
+                }
+                OracleUpdate::Dec3To8(idx, next_out) => {
+                    if let Some(OracleComp::Dec3To8 { y, out_current, .. }) =
+                        self.comps.get_mut(idx)
+                    {
+                        *out_current = next_out;
+                        Self::write_byte(&mut self.node_states, y, ByteValue(next_out));
+                    }
+                }
+                OracleUpdate::SeqReg8(idx, next_val, next_prev_clk) => {
+                    if let Some(OracleComp::SeqReg8 {
+                        q,
+                        stored_value,
+                        prev_clk,
+                        out_current,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *stored_value = next_val;
+                        *prev_clk = next_prev_clk;
+                        *out_current = ByteValue(next_val);
+                        Self::write_byte(&mut self.node_states, q, ByteValue(next_val));
+                    }
+                }
+                OracleUpdate::SeqReg4(idx, next_val, next_prev_clk) => {
+                    if let Some(OracleComp::SeqReg4 {
+                        q,
+                        stored_value,
+                        prev_clk,
+                        out_current,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *stored_value = next_val;
+                        *prev_clk = next_prev_clk;
+                        *out_current = next_val;
+                        Self::write_nibble(&mut self.node_states, q, next_val);
+                    }
+                }
+                OracleUpdate::SeqPc8 {
+                    idx,
+                    next_count,
+                    next_cout,
+                    next_prev_clk,
+                } => {
+                    if let Some(OracleComp::SeqPc8 {
+                        q,
+                        cout,
+                        count,
+                        prev_clk,
+                        out_current,
+                        cout_current,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *count = next_count;
+                        *prev_clk = next_prev_clk;
+                        *out_current = ByteValue(next_count);
+                        *cout_current = next_cout;
+                        Self::write_byte(&mut self.node_states, q, ByteValue(next_count));
+                        Self::write_node(&mut self.node_states, *cout, next_cout);
+                    }
+                }
+                OracleUpdate::SeqRegfile4x8 {
+                    idx,
+                    next_regs,
+                    next_qa,
+                    next_qb,
+                    next_prev_clk,
+                } => {
+                    if let Some(OracleComp::SeqRegfile4x8 {
+                        qa,
+                        qb,
+                        regs,
+                        prev_clk,
+                        qa_current,
+                        qb_current,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *regs = next_regs;
+                        *prev_clk = next_prev_clk;
+                        *qa_current = next_qa;
+                        *qb_current = next_qb;
+                        Self::write_byte(&mut self.node_states, qa, next_qa);
+                        Self::write_byte(&mut self.node_states, qb, next_qb);
+                    }
+                }
+                OracleUpdate::SeqRing4 {
+                    idx,
+                    next_step,
+                    next_out,
+                    next_prev_clk,
+                } => {
+                    if let Some(OracleComp::SeqRing4 {
+                        t,
+                        step,
+                        prev_clk,
+                        out_current,
+                        ..
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *step = next_step;
+                        *prev_clk = next_prev_clk;
+                        *out_current = next_out;
+                        Self::write_nibble(&mut self.node_states, t, next_out);
+                    }
+                }
+                OracleUpdate::ConstOne(idx, next_output) => {
+                    if let Some(OracleComp::ConstOne {
+                        out_node,
+                        current_output,
+                    }) = self.comps.get_mut(idx)
+                    {
+                        *current_output = next_output;
+                        Self::write_node(&mut self.node_states, *out_node, next_output);
+                    }
+                }
             }
         }
     }
@@ -2221,6 +2976,14 @@ impl NaiveOracle {
                 | OracleComp::Button { .. }
                 | OracleComp::Switch { .. }
                 | OracleComp::Input8 { .. }
+                | OracleComp::Dec2To4 { .. }
+                | OracleComp::Dec3To8 { .. }
+                | OracleComp::SeqReg8 { .. }
+                | OracleComp::SeqReg4 { .. }
+                | OracleComp::SeqPc8 { .. }
+                | OracleComp::SeqRegfile4x8 { .. }
+                | OracleComp::SeqRing4 { .. }
+                | OracleComp::ConstOne { .. }
                 | OracleComp::Observer(_) => None,
             })
             .min()

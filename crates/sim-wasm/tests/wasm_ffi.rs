@@ -1957,3 +1957,124 @@ fn comp_022_to_036_ffi_loading_vram_descriptors_and_memory_rpcs() -> Result<(), 
 
     Ok(())
 }
+
+#[test]
+fn comp_037_to_047_ffi_validation_simulation_and_write_memory_sync() -> Result<(), String> {
+    let pin_objs = |start: u32, count: u32| -> Vec<Value> {
+        (start..start + count)
+            .map(|n| json!({ "bitWidth": 1, "nodes": [n] }))
+            .collect()
+    };
+
+    let mut engine = WasmSimEngine::new();
+
+    // Load all 11 COMP-037..047 kinds in one valid netlist
+    let net_all = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 1,
+        "nodeCount": 128,
+        "components": [
+            { "id": 37, "typeId": "seq_reg_8", "inputs": pin_objs(0, 11), "outputs": pin_objs(0, 8), "params": {} },
+            { "id": 38, "typeId": "seq_reg_4", "inputs": pin_objs(0, 7), "outputs": pin_objs(8, 4), "params": {} },
+            { "id": 39, "typeId": "seq_pc_8", "inputs": pin_objs(0, 12), "outputs": pin_objs(12, 9), "params": {} },
+            { "id": 40, "typeId": "seq_regfile_4x8", "inputs": pin_objs(0, 17), "outputs": pin_objs(21, 16), "params": {} },
+            { "id": 41, "typeId": "seq_ring_4", "inputs": pin_objs(0, 3), "outputs": pin_objs(37, 4), "params": {} },
+            { "id": 42, "typeId": "dec_2to4", "inputs": pin_objs(0, 3), "outputs": pin_objs(41, 4), "params": {} },
+            { "id": 43, "typeId": "dec_3to8", "inputs": pin_objs(0, 4), "outputs": pin_objs(45, 8), "params": {} },
+            { "id": 44, "typeId": "mux_4to1_8", "inputs": pin_objs(0, 34), "outputs": pin_objs(53, 8), "params": {} },
+            { "id": 45, "typeId": "mux_8to1_1", "inputs": pin_objs(0, 11), "outputs": pin_objs(61, 1), "params": {} },
+            { "id": 46, "typeId": "io_ascii_input", "inputs": [], "outputs": pin_objs(62, 8), "params": {} },
+            { "id": 47, "typeId": "io_const_1", "inputs": [], "outputs": pin_objs(70, 1), "params": {} }
+        ]
+    })
+    .to_string();
+    assert_ok_load(&mut engine, &net_all, false, "[]", 128)?;
+
+    // Step 1 tick -> io_const_1 settles 1, seq_ring_4 settles t0=1, io_ascii_input outputs 65 ('A'), ByteSet works
+    assert_eq_val(&engine.step_single_tick(), &1, "step tick 1")?;
+    assert_eq_val(
+        &engine.apply_input_poke(46, 3, b'K'),
+        &true,
+        "ByteSet on io_ascii_input",
+    )?;
+
+    // Invalid io_ascii_input params -> InvalidParam
+    for bad_params in [
+        json!("bad"),
+        json!({ "value": 256 }),
+        json!({ "value": -1 }),
+    ] {
+        let bad_ascii = json!({
+            "schemaVersion": 1,
+            "netlistGeneration": 2,
+            "nodeCount": 8,
+            "components": [{
+                "id": 1,
+                "typeId": "io_ascii_input",
+                "inputs": [],
+                "outputs": pin_objs(0, 8),
+                "params": bad_params
+            }]
+        })
+        .to_string();
+        assert_diagnostic(
+            &engine.load_netlist(&bad_ascii, false, "[]", 64),
+            "InvalidParam",
+            Some(1),
+            None,
+            None,
+            "io_ascii_input invalid params",
+        )?;
+    }
+
+    // Self-contention on 16-output seq_regfile_4x8
+    let mut rf_outs = pin_objs(17, 15);
+    rf_outs.push(json!({ "bitWidth": 1, "nodes": [17] }));
+    let rf_self = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 3,
+        "nodeCount": 33,
+        "components": [{
+            "id": 40,
+            "typeId": "seq_regfile_4x8",
+            "inputs": pin_objs(0, 17),
+            "outputs": rf_outs,
+            "params": {}
+        }]
+    })
+    .to_string();
+    assert_diagnostic(
+        &engine.load_netlist(&rf_self, false, "[]", 64),
+        "MultiDriverNode",
+        Some(40),
+        Some(40),
+        Some(17),
+        "seq_regfile_4x8 self-contention",
+    )?;
+
+    // write_memory_slice does not advance tick and syncs dout on next tick
+    let mem_net = json!({
+        "schemaVersion": 1,
+        "netlistGeneration": 4,
+        "nodeCount": 34,
+        "components": [{
+            "id": 1,
+            "typeId": "mem_rw_64k",
+            "inputs": pin_objs(0, 26),
+            "outputs": pin_objs(26, 8),
+            "params": { "readOnly": false, "initialChunks": [{ "offset": 0, "dataB64": "QQ==" }] }
+        }]
+    })
+    .to_string();
+    assert_ok_load(&mut engine, &mem_net, false, "[]", 64)?;
+    assert_eq_val(&engine.step_single_tick(), &1, "mem tick 1")?;
+    assert_eq_val(
+        &engine.write_memory_slice(1, 0, &[0x7A]),
+        &String::new(),
+        "write_memory_slice",
+    )?;
+    assert_eq_val(&engine.current_tick(), &1, "tick unchanged after write")?;
+    assert_eq_val(&engine.step_single_tick(), &2, "mem tick 2 syncs dout")?;
+
+    Ok(())
+}

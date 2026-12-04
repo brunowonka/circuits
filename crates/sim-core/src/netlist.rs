@@ -1206,6 +1206,242 @@ impl TryFrom<RawNetlist> for ValidatedNetlist {
                         rst,
                     }
                 }
+                ComponentKindId::SeqReg8 => {
+                    let [d0, d1, d2, d3, d4, d5, d6, d7, we, clk, rst] = take_exact_nodes::<11>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let q = take_exact_nodes::<8>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::SeqReg8 {
+                        d: [d0, d1, d2, d3, d4, d5, d6, d7],
+                        we,
+                        clk,
+                        rst,
+                        q,
+                    }
+                }
+                ComponentKindId::SeqReg4 => {
+                    let [d0, d1, d2, d3, we, clk, rst] = take_exact_nodes::<7>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let q = take_exact_nodes::<4>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::SeqReg4 {
+                        d: [d0, d1, d2, d3],
+                        we,
+                        clk,
+                        rst,
+                        q,
+                    }
+                }
+                ComponentKindId::SeqPc8 => {
+                    let [d0, d1, d2, d3, d4, d5, d6, d7, load, inc, clk, rst] =
+                        take_exact_nodes::<12>(
+                            comp_id,
+                            PinDirection::Input,
+                            &input_nodes,
+                            expected_inputs,
+                        )?;
+                    let [q0, q1, q2, q3, q4, q5, q6, q7, cout] = take_exact_nodes::<9>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::SeqPc8 {
+                        d: [d0, d1, d2, d3, d4, d5, d6, d7],
+                        load,
+                        inc,
+                        clk,
+                        rst,
+                        q: [q0, q1, q2, q3, q4, q5, q6, q7],
+                        cout,
+                    }
+                }
+                ComponentKindId::SeqRegfile4x8 => {
+                    let [din0, din1, din2, din3, din4, din5, din6, din7, wa0, wa1, we, ra0, ra1, rb0, rb1, clk, rst] =
+                        take_exact_nodes::<17>(
+                            comp_id,
+                            PinDirection::Input,
+                            &input_nodes,
+                            expected_inputs,
+                        )?;
+                    let [qa0, qa1, qa2, qa3, qa4, qa5, qa6, qa7, qb0, qb1, qb2, qb3, qb4, qb5, qb6, qb7] =
+                        take_exact_nodes::<16>(
+                            comp_id,
+                            PinDirection::Output,
+                            &output_nodes,
+                            expected_outputs,
+                        )?;
+                    ComponentKind::SeqRegfile4x8 {
+                        din: [din0, din1, din2, din3, din4, din5, din6, din7],
+                        wa: [wa0, wa1],
+                        we,
+                        ra: [ra0, ra1],
+                        rb: [rb0, rb1],
+                        clk,
+                        rst,
+                        qa: [qa0, qa1, qa2, qa3, qa4, qa5, qa6, qa7],
+                        qb: [qb0, qb1, qb2, qb3, qb4, qb5, qb6, qb7],
+                    }
+                }
+                ComponentKindId::SeqRing4 => {
+                    let [clk, halt, rst] = take_exact_nodes::<3>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let t = take_exact_nodes::<4>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::SeqRing4 { clk, halt, rst, t }
+                }
+                ComponentKindId::Dec2To4 => {
+                    let [sel0, sel1, en] = take_exact_nodes::<3>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let y = take_exact_nodes::<4>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Dec2To4 {
+                        sel: [sel0, sel1],
+                        en,
+                        y,
+                    }
+                }
+                ComponentKindId::Dec3To8 => {
+                    let [sel0, sel1, sel2, en] = take_exact_nodes::<4>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let y = take_exact_nodes::<8>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Dec3To8 {
+                        sel: [sel0, sel1, sel2],
+                        en,
+                        y,
+                    }
+                }
+                ComponentKindId::Mux4To1_8 => {
+                    let all_in = take_exact_nodes::<34>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let outputs = take_exact_nodes::<8>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Mux4To1_8 {
+                        a: [
+                            all_in[0], all_in[1], all_in[2], all_in[3], all_in[4], all_in[5],
+                            all_in[6], all_in[7],
+                        ],
+                        b: [
+                            all_in[8], all_in[9], all_in[10], all_in[11], all_in[12], all_in[13],
+                            all_in[14], all_in[15],
+                        ],
+                        c: [
+                            all_in[16], all_in[17], all_in[18], all_in[19], all_in[20], all_in[21],
+                            all_in[22], all_in[23],
+                        ],
+                        d: [
+                            all_in[24], all_in[25], all_in[26], all_in[27], all_in[28], all_in[29],
+                            all_in[30], all_in[31],
+                        ],
+                        sel0: all_in[32],
+                        sel1: all_in[33],
+                        outputs,
+                    }
+                }
+                ComponentKindId::Mux8To1_1 => {
+                    let [i0, i1, i2, i3, i4, i5, i6, i7, sel0, sel1, sel2] = take_exact_nodes::<11>(
+                        comp_id,
+                        PinDirection::Input,
+                        &input_nodes,
+                        expected_inputs,
+                    )?;
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::Mux8To1_1 {
+                        ins: [i0, i1, i2, i3, i4, i5, i6, i7],
+                        sel: [sel0, sel1, sel2],
+                        output,
+                    }
+                }
+                ComponentKindId::IoAsciiInput => {
+                    let outputs = take_exact_nodes::<8>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    let default_value = match comp.params.value {
+                        None => ByteValue(65),
+                        Some(raw_val) => match u8::try_from(raw_val) {
+                            Ok(v) => ByteValue(v),
+                            Err(_) => {
+                                return Err(NetlistError::InvalidParam {
+                                    component_id: Some(comp_id),
+                                    param: "value",
+                                    reason:
+                                        "io_ascii_input.params.value must be an integer in 0..=255"
+                                            .to_string(),
+                                });
+                            }
+                        },
+                    };
+                    ComponentKind::IoAsciiInput {
+                        outputs,
+                        default_value,
+                    }
+                }
+                ComponentKindId::IoConst1 => {
+                    let [output] = take_exact_nodes::<1>(
+                        comp_id,
+                        PinDirection::Output,
+                        &output_nodes,
+                        expected_outputs,
+                    )?;
+                    ComponentKind::IoConst1 { output }
+                }
             };
 
             validated_components.push(ValidatedComponent { id: comp_id, kind });

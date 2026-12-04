@@ -13,6 +13,7 @@ import {
   type PortMarkerTypeId,
   type SchematicDocument,
   type SubcircuitDefinition,
+  type TunnelTypeId,
   isCustomComponentTypeId,
 } from './schematic';
 
@@ -506,6 +507,78 @@ export const BUILTIN_CATALOG: readonly ComponentDescriptor[] = [
     defaultParams: {},
   },
   {
+    typeId: 'mux_4to1_8',
+    reqId: 'COMP-044',
+    name: '4:1 MUX (8-Bit)',
+    category: 'Multiplexers',
+    description:
+      'Combinational 4:1 8-bit multiplexer (s = (sel1 << 1) | sel0 selects a/b/c/d 8-bit channel, 1 tick delay).',
+    gridWidth: 5,
+    gridHeight: 39,
+    inputs: [
+      ...makeBitPins('a', 'input', 0, 1, 0, 8),
+      ...makeBitPins('b', 'input', 0, 10, 8, 8),
+      ...makeBitPins('c', 'input', 0, 19, 16, 8),
+      ...makeBitPins('d', 'input', 0, 28, 24, 8),
+      ...makeNamedPins(['sel0', 'sel1'], 'input', 0, 37, 32),
+    ],
+    outputs: makeBitPins('out', 'output', 5, 15, 0, 8),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'mux_8to1_1',
+    reqId: 'COMP-045',
+    name: '8:1 MUX (1-Bit)',
+    category: 'Multiplexers',
+    description:
+      'Combinational 8:1 1-bit multiplexer (s = (sel2 << 2) | (sel1 << 1) | sel0 selects in0..in7, 1 tick delay).',
+    gridWidth: 4,
+    gridHeight: 13,
+    inputs: [
+      ...makeBitPins('in', 'input', 0, 1, 0, 8),
+      ...makeNamedPins(['sel0', 'sel1', 'sel2'], 'input', 0, 10, 8),
+    ],
+    outputs: [{ name: 'out', direction: 'output', index: 0, bitWidth: 1, localX: 4, localY: 5 }],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'dec_2to4',
+    reqId: 'COMP-042',
+    name: '2:4 Decoder',
+    category: 'Multiplexers',
+    description:
+      'Combinational 2-to-4 binary decoder (when en = 1, drives y[(sel1 << 1) | sel0] = 1, 1 tick delay).',
+    gridWidth: 4,
+    gridHeight: 6,
+    inputs: [
+      { name: 'sel0', direction: 'input', index: 0, bitWidth: 1, localX: 0, localY: 2 },
+      { name: 'sel1', direction: 'input', index: 1, bitWidth: 1, localX: 0, localY: 3 },
+      { name: 'en', direction: 'input', index: 2, bitWidth: 1, localX: 0, localY: 5 },
+    ],
+    outputs: makeBitPins('y', 'output', 4, 1, 0, 4),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'dec_3to8',
+    reqId: 'COMP-043',
+    name: '3:8 Decoder',
+    category: 'Multiplexers',
+    description:
+      'Combinational 3-to-8 binary decoder (when en = 1, drives y[(sel2 << 2) | (sel1 << 1) | sel0] = 1, 1 tick delay).',
+    gridWidth: 4,
+    gridHeight: 10,
+    inputs: [
+      ...makeNamedPins(['sel0', 'sel1', 'sel2'], 'input', 0, 3, 0),
+      { name: 'en', direction: 'input', index: 3, bitWidth: 1, localX: 0, localY: 8 },
+    ],
+    outputs: makeBitPins('y', 'output', 4, 1, 0, 8),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
     typeId: 'ff_d',
     reqId: 'COMP-011',
     name: 'D Flip-Flop',
@@ -618,12 +691,108 @@ export const BUILTIN_CATALOG: readonly ComponentDescriptor[] = [
     defaultParams: {},
   },
   {
+    typeId: 'seq_reg_8',
+    reqId: 'COMP-037',
+    name: '8-Bit Register',
+    category: 'Sequential',
+    description:
+      'Rising-edge 8-bit register with synchronous write-enable (we) and async active-high reset (rst).',
+    gridWidth: 5,
+    gridHeight: 13,
+    inputs: [
+      ...makeBitPins('d', 'input', 0, 1, 0, 8),
+      ...makeNamedPins(['we', 'clk', 'rst'], 'input', 0, 10, 8),
+    ],
+    outputs: makeBitPins('q', 'output', 5, 1, 0, 8),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'seq_reg_4',
+    reqId: 'COMP-038',
+    name: '4-Bit Register',
+    category: 'Sequential',
+    description:
+      'Rising-edge 4-bit register with synchronous write-enable (we) and async active-high reset (rst).',
+    gridWidth: 5,
+    gridHeight: 9,
+    inputs: [
+      ...makeBitPins('d', 'input', 0, 1, 0, 4),
+      ...makeNamedPins(['we', 'clk', 'rst'], 'input', 0, 6, 4),
+    ],
+    outputs: makeBitPins('q', 'output', 5, 1, 0, 4),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'seq_pc_8',
+    reqId: 'COMP-039',
+    name: '8-Bit Program Counter',
+    category: 'Sequential',
+    description:
+      'Rising-edge 8-bit program counter with async rst, parallel load, inc, and combinatorial cout (rst == 0 && load == 0 && inc == 1 && q == 0xFF).',
+    gridWidth: 5,
+    gridHeight: 14,
+    inputs: [
+      ...makeBitPins('d', 'input', 0, 1, 0, 8),
+      ...makeNamedPins(['load', 'inc', 'clk', 'rst'], 'input', 0, 10, 8),
+    ],
+    outputs: [
+      ...makeBitPins('q', 'output', 5, 1, 0, 8),
+      { name: 'cout', direction: 'output', index: 8, bitWidth: 1, localX: 5, localY: 11 },
+    ],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'seq_regfile_4x8',
+    reqId: 'COMP-040',
+    name: '4x8 Register File',
+    category: 'Sequential',
+    description:
+      '4x8-bit register file with 1 rising-edge write port (din0..7, wa0..1, we), async rst, and 2 combinatorial read ports (ra0..1 -> qa0..7, rb0..1 -> qb0..7).',
+    gridWidth: 7,
+    gridHeight: 22,
+    inputs: [
+      ...makeBitPins('din', 'input', 0, 1, 0, 8),
+      ...makeBitPins('wa', 'input', 0, 10, 8, 2),
+      { name: 'we', direction: 'input', index: 10, bitWidth: 1, localX: 0, localY: 12 },
+      ...makeBitPins('ra', 'input', 0, 14, 11, 2),
+      ...makeBitPins('rb', 'input', 0, 17, 13, 2),
+      ...makeNamedPins(['clk', 'rst'], 'input', 0, 20, 15),
+    ],
+    outputs: [
+      ...makeBitPins('qa', 'output', 7, 1, 0, 8),
+      ...makeBitPins('qb', 'output', 7, 10, 8, 8),
+    ],
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
+    typeId: 'seq_ring_4',
+    reqId: 'COMP-041',
+    name: '4-Phase Ring Counter',
+    category: 'Sequential',
+    description:
+      '4-phase one-hot ring counter (t0..t3, initializes t0 = 1, advances on rising clk when halt = 0, async rst resets to t0 = 1).',
+    gridWidth: 4,
+    gridHeight: 6,
+    inputs: [
+      { name: 'clk', direction: 'input', index: 0, bitWidth: 1, localX: 0, localY: 1 },
+      { name: 'halt', direction: 'input', index: 1, bitWidth: 1, localX: 0, localY: 3 },
+      { name: 'rst', direction: 'input', index: 2, bitWidth: 1, localX: 0, localY: 4 },
+    ],
+    outputs: makeBitPins('t', 'output', 4, 1, 0, 4),
+    hasInnerActuator: false,
+    defaultParams: {},
+  },
+  {
     typeId: 'mem_rw_64k',
     reqId: 'COMP-035',
     name: '64 KiB R/W Memory',
     category: 'Memory',
     description:
-      '64 KiB synchronous RAM/ROM (rising clk: rw = 0 reads mem[a0..15] onto dout0..7; rw = 1 writes din0..7 unless readOnly).',
+      '64 KiB asynchronous-read / synchronous-write RAM/ROM (combinatorial read mem[a0..15] -> dout0..7 in 1 tick; rising clk with rw = 1 writes din0..7 with write-through unless readOnly).',
     gridWidth: 7,
     gridHeight: 30,
     inputs: [
@@ -721,6 +890,33 @@ export const BUILTIN_CATALOG: readonly ComponentDescriptor[] = [
     outputs: makeBitPins('out', 'output', 5, 1, 0, 8),
     hasInnerActuator: true,
     defaultParams: { value: 0, radix: 'dec' },
+  },
+  {
+    typeId: 'io_ascii_input',
+    reqId: 'COMP-046',
+    name: 'ASCII Key Input',
+    category: 'Inputs & Sources',
+    description:
+      'Interactive 8-bit ASCII keyboard input source (default 65 / 0x41 "A"; click keycap to capture keyboard presses onto out0..out7).',
+    gridWidth: 5,
+    gridHeight: 9,
+    inputs: [],
+    outputs: makeBitPins('out', 'output', 5, 1, 0, 8),
+    hasInnerActuator: true,
+    defaultParams: { value: 65 },
+  },
+  {
+    typeId: 'io_const_1',
+    reqId: 'COMP-047',
+    name: 'Constant HIGH (1)',
+    category: 'Inputs & Sources',
+    description: 'Constant logic HIGH (1) tie-off rail.',
+    gridWidth: 2,
+    gridHeight: 2,
+    inputs: [],
+    outputs: SINGLE_OUTPUT_2X2,
+    hasInnerActuator: false,
+    defaultParams: {},
   },
   {
     typeId: 'io_led',
@@ -833,6 +1029,24 @@ export const PORT_MARKER_CATALOG: readonly ComponentDescriptor[] = [
   },
 ];
 
+export const TUNNEL_CATALOG: readonly ComponentDescriptor[] = [
+  {
+    typeId: 'anno_tunnel',
+    reqId: 'REQ-NET-008',
+    name: 'Net Tunnel',
+    category: 'Subcircuit Ports',
+    description:
+      'Named wire portal that electrically aliases all tunnels with matching trimmed case-sensitive label within the same schematic scope.',
+    gridWidth: 2,
+    gridHeight: 2,
+    inputs: [{ name: 'io', direction: 'input', index: 0, bitWidth: 1, localX: 0, localY: 1 }],
+    outputs: [],
+    hasInnerActuator: false,
+    defaultLabel: '',
+    defaultParams: {},
+  },
+];
+
 export const ANNOTATION_CATALOG: readonly ComponentDescriptor[] = [
   {
     typeId: 'anno_box',
@@ -893,13 +1107,15 @@ export const ANNOTATION_CATALOG: readonly ComponentDescriptor[] = [
 ];
 
 const STATIC_CATALOG_BY_TYPE: ReadonlyMap<
-  BuiltinComponentTypeId | PortMarkerTypeId | AnnotationTypeId,
+  BuiltinComponentTypeId | PortMarkerTypeId | TunnelTypeId | AnnotationTypeId,
   ComponentDescriptor
 > = new Map(
-  [...BUILTIN_CATALOG, ...PORT_MARKER_CATALOG, ...ANNOTATION_CATALOG].map((desc) => [
-    desc.typeId as BuiltinComponentTypeId | PortMarkerTypeId | AnnotationTypeId,
-    desc,
-  ]),
+  [...BUILTIN_CATALOG, ...PORT_MARKER_CATALOG, ...TUNNEL_CATALOG, ...ANNOTATION_CATALOG].map(
+    (desc) => [
+      desc.typeId as BuiltinComponentTypeId | PortMarkerTypeId | TunnelTypeId | AnnotationTypeId,
+      desc,
+    ],
+  ),
 );
 
 export function buildCustomIcDescriptor(def: SubcircuitDefinition): ComponentDescriptor {
@@ -1090,7 +1306,13 @@ export function getAllCatalogDescriptors(
       customDescriptors.push(buildCustomIcDescriptor(def));
     }
   }
-  return [...BUILTIN_CATALOG, ...PORT_MARKER_CATALOG, ...ANNOTATION_CATALOG, ...customDescriptors];
+  return [
+    ...BUILTIN_CATALOG,
+    ...PORT_MARKER_CATALOG,
+    ...TUNNEL_CATALOG,
+    ...ANNOTATION_CATALOG,
+    ...customDescriptors,
+  ];
 }
 
 export function searchCatalog(

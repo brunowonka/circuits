@@ -1135,4 +1135,108 @@ describe('storage/codec', () => {
       }
     }
   });
+
+  it('round-trips COMP-037..COMP-047 and anno_tunnel (0/90/180/270), validates io_ascii_input value, and enforces pinned eligibility', () => {
+    const base = createEmptyProject('p-cpu-lib', 'CPU Components', '2026-12-01T00:00:00.000Z');
+    const ha = makeHalfAdderIc('ic-cpu-tunnel', 'custom_cpu_tunnel_ic', 'CPU Tunnel IC');
+    const icWithTunnelsAndNewParts = {
+      ...ha,
+      schematic: {
+        ...ha.schematic,
+        components: [
+          ...ha.schematic.components,
+          { ...makeComponent(10, 'anno_tunnel', 2, 4, 'INNER_BUS'), rotation: 90 as const },
+          makeComponent(11, 'seq_reg_4', 8, 4, 'R4'),
+          makeComponent(12, 'io_const_1', 16, 4, 'VCC'),
+        ],
+      },
+    };
+
+    const project = {
+      ...base,
+      customIcs: [icWithTunnelsAndNewParts],
+      schematic: {
+        components: [
+          makeComponent(1, 'seq_reg_8', 0, 0, 'REG8'),
+          makeComponent(2, 'seq_reg_4', 10, 0, 'REG4'),
+          makeComponent(3, 'seq_pc_8', 20, 0, 'PC'),
+          makeComponent(4, 'seq_regfile_4x8', 30, 0, 'RF'),
+          makeComponent(5, 'seq_ring_4', 42, 0, 'RING'),
+          makeComponent(6, 'dec_2to4', 50, 0, 'D24'),
+          makeComponent(7, 'dec_3to8', 58, 0, 'D38'),
+          makeComponent(8, 'mux_4to1_8', 66, 0, 'M4_8'),
+          makeComponent(9, 'mux_8to1_1', 76, 0, 'M8_1'),
+          makeComponent(10, 'io_ascii_input', 84, 0, 'KBD', { value: 65, pinned: true }),
+          makeComponent(11, 'io_ascii_input', 92, 0, 'KBD_ZERO', { value: -0 }),
+          makeComponent(12, 'io_const_1', 100, 0, 'HIGH'),
+          { ...makeComponent(13, 'anno_tunnel', 104, 0, 'D0'), rotation: 0 as const },
+          { ...makeComponent(14, 'anno_tunnel', 108, 0, 'D1'), rotation: 90 as const },
+          { ...makeComponent(15, 'anno_tunnel', 112, 0, 'D2'), rotation: 180 as const },
+          { ...makeComponent(16, 'anno_tunnel', 116, 0, 'D3'), rotation: 270 as const },
+        ],
+        wires: [],
+      },
+    };
+
+    const parsed = parseProjectDocument(JSON.parse(JSON.stringify(project)));
+    expect(parsed.schematic.components).toHaveLength(16);
+    expect(parsed.schematic.components[9]?.params).toEqual({ value: 65, pinned: true });
+    expect(Object.is(parsed.schematic.components[10]?.params.value, 0)).toBe(true);
+    expect(parsed.schematic.components[12]?.rotation).toBe(0);
+    expect(parsed.schematic.components[13]?.rotation).toBe(90);
+    expect(parsed.schematic.components[14]?.rotation).toBe(180);
+    expect(parsed.schematic.components[15]?.rotation).toBe(270);
+    expect(
+      parsed.customIcs[0]?.schematic.components[ha.schematic.components.length]?.rotation,
+    ).toBe(90);
+
+    const plain = toPlainProjectDocument(parsed);
+    expect(() => structuredClone(plain)).not.toThrow();
+
+    // Reject out-of-range / non-integer io_ascii_input.params.value
+    for (const badValue of [-1, 256, 1.5, Number.NaN, 'A', null]) {
+      expect(() =>
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [
+              {
+                id: 1,
+                typeId: 'io_ascii_input',
+                x: 0,
+                y: 0,
+                rotation: 0,
+                label: 'KBD',
+                params: { value: badValue },
+              },
+            ],
+            wires: [],
+          },
+        }),
+      ).toThrow(StorageError);
+    }
+
+    // Reject params.pinned: true on io_const_1 and anno_tunnel
+    for (const ineligible of ['io_const_1', 'anno_tunnel'] as const) {
+      expect(() =>
+        parseProjectDocument({
+          ...base,
+          schematic: {
+            components: [
+              {
+                id: 1,
+                typeId: ineligible,
+                x: 0,
+                y: 0,
+                rotation: 0,
+                label: 'X',
+                params: { pinned: true },
+              },
+            ],
+            wires: [],
+          },
+        }),
+      ).toThrow(StorageError);
+    }
+  });
 });

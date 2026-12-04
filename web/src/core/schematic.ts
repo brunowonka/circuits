@@ -3,6 +3,8 @@ import type { BuiltinComponentTypeId, MemoryChunkDto } from './netlist';
 
 export type PortMarkerTypeId = 'port_input' | 'port_output';
 
+export type TunnelTypeId = 'anno_tunnel';
+
 export type AnnotationTypeId = 'anno_box' | 'anno_label' | 'anno_note' | 'anno_inline_note';
 
 export type AnnotationLineStyle = 'dashed' | 'solid';
@@ -14,6 +16,7 @@ export type CustomComponentTypeId = `custom_${string}`;
 export type ComponentTypeId =
   | BuiltinComponentTypeId
   | PortMarkerTypeId
+  | TunnelTypeId
   | AnnotationTypeId
   | CustomComponentTypeId;
 
@@ -143,6 +146,10 @@ const BUILTIN_TYPE_MAP: Readonly<Record<BuiltinComponentTypeId, true>> = {
   mux_2to1_8: true,
   mux_4to1_1: true,
   mux_4to1_4: true,
+  mux_4to1_8: true,
+  mux_8to1_1: true,
+  dec_2to4: true,
+  dec_3to8: true,
   ff_d: true,
   ff_sr: true,
   ff_jk: true,
@@ -150,6 +157,11 @@ const BUILTIN_TYPE_MAP: Readonly<Record<BuiltinComponentTypeId, true>> = {
   seq_latch_8: true,
   seq_counter_8: true,
   seq_roll_latch_8: true,
+  seq_reg_8: true,
+  seq_reg_4: true,
+  seq_pc_8: true,
+  seq_regfile_4x8: true,
+  seq_ring_4: true,
   arith_adder_8: true,
   arith_alu_8: true,
   mem_rw_64k: true,
@@ -157,6 +169,8 @@ const BUILTIN_TYPE_MAP: Readonly<Record<BuiltinComponentTypeId, true>> = {
   io_switch: true,
   io_clock: true,
   io_input_8: true,
+  io_ascii_input: true,
+  io_const_1: true,
   io_led: true,
   io_7seg: true,
   io_color_led: true,
@@ -175,6 +189,10 @@ export function isBuiltinComponentTypeId(typeId: string): typeId is BuiltinCompo
 
 export function isPortMarkerTypeId(typeId: string): typeId is PortMarkerTypeId {
   return typeId === 'port_input' || typeId === 'port_output';
+}
+
+export function isTunnelTypeId(typeId: string): typeId is TunnelTypeId {
+  return typeId === 'anno_tunnel';
 }
 
 export const MAX_NOTE_TEXT_LENGTH = 16_384;
@@ -226,6 +244,7 @@ export const PINNABLE_IO_TYPE_IDS: ReadonlySet<BuiltinComponentTypeId> =
     'io_button',
     'io_switch',
     'io_input_8',
+    'io_ascii_input',
     'io_led',
     'io_7seg',
     'io_color_led',

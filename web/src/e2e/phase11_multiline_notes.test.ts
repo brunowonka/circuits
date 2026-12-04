@@ -1370,7 +1370,7 @@ describe('Phase 11 E2E: Multiline Note & Inline Note Elements (71 Cases)', () =>
     describe('Feature C: NoteEditorModal, Inspector & Palette Integration', () => {
       it('T1-P11-M01: Palette Annotations category exposes 4 items, search matches notes and REQ-EDIT-010, and order is after Subcircuit Ports', () => {
         expect(ANNOTATION_CATALOG).toHaveLength(4);
-        expect(getAllCatalogDescriptors()).toHaveLength(42);
+        expect(getAllCatalogDescriptors()).toHaveLength(54);
         expect(searchCatalog('Annotations').map((d) => d.typeId)).toEqual([
           'anno_box',
           'anno_label',

@@ -250,7 +250,7 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                               <path d="M3 2l10 3v6l-10 3z" />
                               <path d="M3 8h10M7 13v2" />
                             </svg>
-                          {:else if item.typeId === 'mux_4to1_1' || item.typeId === 'mux_4to1_4'}
+                          {:else if item.typeId === 'mux_4to1_1' || item.typeId === 'mux_4to1_4' || item.typeId === 'mux_4to1_8' || item.typeId === 'mux_8to1_1'}
                             <svg
                               class="part-glyph-svg"
                               width="14"
@@ -266,12 +266,93 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                               <path d="M3 1.5l10 2.8v7.4L3 14.5z" />
                               <path d="M3 5.8h10M3 10.2h10M6 13.5V15M9 12.6V15" />
                             </svg>
+                          {:else if item.typeId === 'dec_2to4' || item.typeId === 'dec_3to8'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M13 1.5l-10 2.8v7.4l10 2.8z" />
+                              <path d="M1.2 6H3M1.2 10H3M13 4.5h1.8M13 8h1.8M13 11.5h1.8" />
+                            </svg>
                           {:else if item.typeId === 'ff_d' || item.typeId === 'ff_sr' || item.typeId === 'ff_jk' || item.typeId === 'ff_t'}
                             &#9707;
                           {:else if item.typeId === 'seq_latch_8'}
                             &#9638;
                           {:else if item.typeId === 'seq_counter_8'}
                             &#8635;
+                          {:else if item.typeId === 'seq_reg_8' || item.typeId === 'seq_reg_4'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="2.5" y="2" width="11" height="12" rx="1.2" />
+                              <path d="M2.5 10l2.3 1.2-2.3 1.2M6 6h4M8 4v4" />
+                            </svg>
+                          {:else if item.typeId === 'seq_pc_8'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="2.5" y="2" width="11" height="12" rx="1.2" />
+                              <path d="M2.5 10.5l2.3 1.1-2.3 1.1M5.5 6.5h4.5M8.5 4.8l1.7 1.7-1.7 1.7" />
+                            </svg>
+                          {:else if item.typeId === 'seq_regfile_4x8'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="2.5" y="2" width="11" height="12" rx="1.2" />
+                              <path d="M2.5 5h11M2.5 8h11M2.5 11h11" />
+                            </svg>
+                          {:else if item.typeId === 'seq_ring_4'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="8" cy="8" r="5" />
+                              <circle cx="8" cy="3" r="1.1" fill="currentColor" />
+                              <path d="M11 6l1.5 1.5" />
+                            </svg>
                           {:else if item.typeId === 'seq_roll_latch_8'}
                             <svg
                               class="part-glyph-svg"
@@ -331,6 +412,37 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                             &#9098;
                           {:else if item.typeId === 'io_input_8'}
                             &#8645;
+                          {:else if item.typeId === 'io_ascii_input'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="2" y="2.5" width="12" height="11" rx="1.8" />
+                              <path d="M5.5 10.5L8 5l2.5 5.5M6.3 9h3.4" />
+                            </svg>
+                          {:else if item.typeId === 'io_const_1'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.5"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M4 3h8M8 3v10M8 8h5" />
+                            </svg>
                           {:else if item.typeId === 'io_led'}
                             &#9679;
                           {:else if item.typeId === 'io_7seg'}
@@ -378,6 +490,21 @@ function handleDragStart(event: DragEvent, typeId: ComponentTypeId): void {
                             &#8674;
                           {:else if item.typeId === 'port_output'}
                             &#8672;
+                          {:else if item.typeId === 'anno_tunnel'}
+                            <svg
+                              class="part-glyph-svg"
+                              width="14"
+                              height="14"
+                              viewBox="0 0 16 16"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="1.4"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M1.5 8H4M4 4h6.5l3.5 4-3.5 4H4z" />
+                            </svg>
                           {:else if item.typeId === 'anno_box'}
                             <svg
                               class="part-glyph-svg"

@@ -471,30 +471,27 @@ describe('Phase 8 Tier 4: Real-World Application Scenarios (9 Tests)', () => {
     expect(readLedLevel(h.workspace, zeroLed.id)).toBe(1);
   });
 
-  it('T4-P8-02: ASCII Message Ticker Controller (ROM -> Counter -> ASCII Display + 0xFF wrap clear)', async () => {
+  it('T4-P8-02: ASCII Message Ticker Controller (Combinatorial ROM -> Counter -> ASCII Display + 0xFF wrap clear)', async () => {
     const h = await makeHarness();
     const clk = h.workspace.placeComponent('io_clock', pt(0, 32), {
       params: { halfPeriodTicks: 5 },
     });
-    const invClk = h.workspace.placeComponent('gate_not', pt(8, 30));
     const ctr = h.workspace.placeComponent('seq_counter_8', pt(8, 2));
     const mem = h.workspace.placeComponent('mem_rw_64k', pt(24, 0), {
       params: {
         readOnly: true,
-        // Distinct 12-byte message (NOT Sample 1's Hello World): "CIRCUIT OK!\xFF"
-        initialChunks: [makeChunk(0, asciiBytes('CIRCUIT OK!', 0xff))],
+        // Distinct 13-byte message (NOT Sample 5's Hello World): "CIRCUIT OK!\x00\xFF"
+        initialChunks: [makeChunk(0, asciiBytes('CIRCUIT OK!\x00', 0xff))],
       },
     });
     const ascii = h.workspace.placeComponent('io_ascii_display', pt(46, 9));
     const ffDet = h.workspace.placeComponent('gate_and_8', pt(46, 22));
 
-    expect(clk && invClk && ctr && mem && ascii && ffDet).toBeTruthy();
-    if (!clk || !invClk || !ctr || !mem || !ascii || !ffDet) return;
+    expect(clk && ctr && mem && ascii && ffDet).toBeTruthy();
+    if (!clk || !ctr || !mem || !ascii || !ffDet) return;
 
     wirePinToPin(h, clk, 'out', ctr, 'clk', 6);
     wirePinToPin(h, clk, 'out', ascii, 'clk', 44);
-    wirePinToPin(h, clk, 'out', invClk, 'in', 5);
-    wirePinToPin(h, invClk, 'out', mem, 'clk', 22);
     wirePinBus(h, ctr, 'q', mem, 'a', 8, 14);
     wirePinBus(h, mem, 'dout', ascii, 'd', 8, 34);
     wirePinBus(h, mem, 'dout', ffDet, 'in', 8, 35);
@@ -506,6 +503,7 @@ describe('Phase 8 Tier 4: Real-World Application Scenarios (9 Tests)', () => {
       pt(4, 7),
       pt(8, 7),
     ]);
+    h.workspace.commitWireRoute([pt(51, 26), pt(51, 21), pt(45, 21), pt(45, 20), pt(46, 20)]);
     expect(h.workspace.compileDiagnostics).toEqual([]);
     assertAllWiresOrthogonal(h.workspace.activeProject.schematic.wires);
 
@@ -526,15 +524,15 @@ describe('Phase 8 Tier 4: Real-World Application Scenarios (9 Tests)', () => {
     const texts = collectDisplayTexts(stage);
     expect(texts.some((t) => t.includes('CIRCUIT OK!'))).toBe(true);
 
-    // 12th clock edge (T=115) delivers 0xFF: ascii clears to 25 spaces AND ffDet resets counter -> loops to 'C'
-    await runWorkerTicksAndPoll(h, 10); // T=116
+    // 12th clock edge (T=115) clocks 0x00 (no-op) & ctr->12; combinatorial ROM outputs 0xFF (T=117) -> ffDet=1 (T=118) -> both rst clear at T=119
+    await runWorkerTicksAndPoll(h, 14); // T=120
     const slotsCleared = readSabVramSlots(sab);
     expect(String.fromCharCode(...(slotsCleared[0]?.bytes ?? new Uint8Array()))).toBe(
       ' '.repeat(25),
     );
 
     // 13th clock edge (T=125) delivers 'C' from addr 0x0000 cleanly
-    await runWorkerTicksAndPoll(h, 10); // T=126
+    await runWorkerTicksAndPoll(h, 10); // T=130
     const slotsRestarted = readSabVramSlots(sab);
     expect(String.fromCharCode(...(slotsRestarted[0]?.bytes ?? new Uint8Array()))).toBe(
       `${' '.repeat(24)}C`,
@@ -786,7 +784,7 @@ describe('Phase 8 Tier 4: Real-World Application Scenarios (9 Tests)', () => {
           partsPaletteSvelteRaw.includes("'Memory'") &&
           partsPaletteSvelteRaw.includes("'Subcircuit Ports'")),
     ).toBe(true);
-    expect(all.filter((d) => d.category === 'Multiplexers')).toHaveLength(5);
+    expect(all.filter((d) => d.category === 'Multiplexers')).toHaveLength(9);
     expect(all.filter((d) => d.category === 'Memory')).toHaveLength(1);
     expect(searchCatalog('mux').map((d) => d.typeId)).toContain('mux_4to1_4');
     expect(searchCatalog('64k').map((d) => d.typeId)).toContain('mem_rw_64k');

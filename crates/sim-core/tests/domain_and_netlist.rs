@@ -1694,7 +1694,7 @@ fn encode_rfc4648_base64(input: &[u8]) -> String {
 
 #[test]
 fn validates_all_fifteen_new_component_kinds_comp_022_to_036() {
-    assert_eq!(MAX_COMPONENT_OUTPUTS, 12);
+    assert_eq!(MAX_COMPONENT_OUTPUTS, 16);
     let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
         (start..start + count).map(pin).collect()
     };
@@ -2025,5 +2025,217 @@ fn mem_rw_64k_strict_rfc4648_base64_and_initial_chunks_validation() {
             }) => {}
             other => panic!("expected InvalidParam for {bad_chunks:?}, got {other:?}"),
         }
+    }
+}
+
+#[test]
+fn validates_all_eleven_cpu_component_kinds_comp_037_to_047() {
+    let pins = |start: u32, count: u32| -> Vec<RawPinBinding> {
+        (start..start + count).map(pin).collect()
+    };
+
+    let raw = RawNetlist {
+        schema_version: 1,
+        netlist_generation: 3,
+        node_count: 100,
+        components: vec![
+            comp(
+                37,
+                "seq_reg_8",
+                pins(0, 11),
+                pins(0, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                38,
+                "seq_reg_4",
+                pins(0, 7),
+                pins(8, 4),
+                RawComponentParams::default(),
+            ),
+            comp(
+                39,
+                "seq_pc_8",
+                pins(0, 12),
+                pins(12, 9),
+                RawComponentParams::default(),
+            ),
+            comp(
+                40,
+                "seq_regfile_4x8",
+                pins(0, 17),
+                pins(21, 16),
+                RawComponentParams::default(),
+            ),
+            comp(
+                41,
+                "seq_ring_4",
+                pins(0, 3),
+                pins(37, 4),
+                RawComponentParams::default(),
+            ),
+            comp(
+                42,
+                "dec_2to4",
+                pins(0, 3),
+                pins(41, 4),
+                RawComponentParams::default(),
+            ),
+            comp(
+                43,
+                "dec_3to8",
+                pins(0, 4),
+                pins(45, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                44,
+                "mux_4to1_8",
+                pins(0, 34),
+                pins(53, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                45,
+                "mux_8to1_1",
+                pins(0, 11),
+                pins(61, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                46,
+                "io_ascii_input",
+                vec![],
+                pins(62, 8),
+                RawComponentParams::default(),
+            ),
+            comp(
+                47,
+                "io_const_1",
+                vec![],
+                pins(70, 1),
+                RawComponentParams::default(),
+            ),
+            comp(
+                48,
+                "io_ascii_input",
+                vec![],
+                pins(71, 8),
+                RawComponentParams {
+                    value: Some(0),
+                    ..RawComponentParams::default()
+                },
+            ),
+        ],
+    };
+
+    let Ok(validated) = ValidatedNetlist::try_from(raw) else {
+        panic!("all 11 COMP-037..047 components must validate");
+    };
+    assert_eq!(validated.components().len(), 12);
+
+    for comp in validated.components() {
+        let out_nodes = comp.kind().output_nodes();
+        assert_eq!(
+            out_nodes.len(),
+            usize::from(comp.kind().kind_id().output_arity())
+        );
+        let mut visited = Vec::new();
+        comp.kind().for_each_output_node(|n| visited.push(n));
+        assert_eq!(visited.as_slice(), out_nodes.as_slice());
+        assert_eq!(
+            comp.kind().kind_id().input_pin_names().len(),
+            usize::from(comp.kind().kind_id().input_arity())
+        );
+        assert_eq!(
+            comp.kind().kind_id().output_pin_names().len(),
+            usize::from(comp.kind().kind_id().output_arity())
+        );
+    }
+
+    // Verify 16-output SeqRegfile4x8 OutputNodes::from_16
+    let rf = &validated.components()[3];
+    assert_eq!(rf.kind().kind_id(), ComponentKindId::SeqRegfile4x8);
+    assert_eq!(
+        rf.kind().output_nodes().as_slice(),
+        &(21_u32..37_u32).map(NodeId).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        sim_core::OutputNodes::from_16([
+            NodeId(21),
+            NodeId(22),
+            NodeId(23),
+            NodeId(24),
+            NodeId(25),
+            NodeId(26),
+            NodeId(27),
+            NodeId(28),
+            NodeId(29),
+            NodeId(30),
+            NodeId(31),
+            NodeId(32),
+            NodeId(33),
+            NodeId(34),
+            NodeId(35),
+            NodeId(36),
+        ]),
+        rf.kind().output_nodes()
+    );
+
+    // Verify io_ascii_input defaults to ByteValue(65) ('A') when params.value is omitted
+    assert_eq!(
+        validated.components()[9].kind(),
+        &ComponentKind::IoAsciiInput {
+            outputs: [
+                NodeId(62),
+                NodeId(63),
+                NodeId(64),
+                NodeId(65),
+                NodeId(66),
+                NodeId(67),
+                NodeId(68),
+                NodeId(69),
+            ],
+            default_value: ByteValue(65),
+        }
+    );
+    assert_eq!(
+        validated.components()[11].kind(),
+        &ComponentKind::IoAsciiInput {
+            outputs: [
+                NodeId(71),
+                NodeId(72),
+                NodeId(73),
+                NodeId(74),
+                NodeId(75),
+                NodeId(76),
+                NodeId(77),
+                NodeId(78),
+            ],
+            default_value: ByteValue(0),
+        }
+    );
+
+    // Invalid io_ascii_input value > 255 -> InvalidParam
+    let bad_ascii = ValidatedNetlist::try_from(base_netlist(
+        8,
+        vec![comp(
+            1,
+            "io_ascii_input",
+            vec![],
+            pins(0, 8),
+            RawComponentParams {
+                value: Some(256),
+                ..RawComponentParams::default()
+            },
+        )],
+    ));
+    match bad_ascii {
+        Err(NetlistError::InvalidParam {
+            component_id: Some(ComponentId(1)),
+            param: "value",
+            ..
+        }) => {}
+        other => panic!("expected InvalidParam for io_ascii_input value=256, got {other:?}"),
     }
 }

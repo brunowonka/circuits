@@ -68,15 +68,6 @@
           "params": {}
         },
         {
-          "id": 6,
-          "typeId": "gate_not",
-          "x": 16,
-          "y": 33,
-          "rotation": 0,
-          "label": "!Clock",
-          "params": {}
-        },
-        {
           "id": 7,
           "typeId": "mem_rw_64k",
           "x": 28,
@@ -88,7 +79,7 @@
             "initialChunks": [
               {
                 "offset": 0,
-                "dataB64": "SGVsbG8gV29ybGQgICAgIP8="
+                "dataB64": "SGVsbG8gV29ybGQgICAgIAD/"
               }
             ]
           }
@@ -128,7 +119,7 @@
           "x": 4,
           "y": 30,
           "rotation": 0,
-          "label": "!Clock reads ROM on falling half-cycle",
+          "label": "Combinatorial ROM: dout = mem[addr]",
           "params": {
             "fontSize": "sm"
           }
@@ -139,7 +130,7 @@
           "x": 25,
           "y": 37,
           "rotation": 0,
-          "label": "0x00..0x10: Hello World     \\xFF",
+          "label": "0x00..0x11: Hello World     \\x00\\xFF",
           "params": {
             "fontSize": "sm"
           }
@@ -161,30 +152,6 @@
           "id": "w1",
           "x1": 10,
           "y1": 9,
-          "x2": 10,
-          "y2": 34,
-          "bitWidth": 1
-        },
-        {
-          "id": "w2",
-          "x1": 10,
-          "y1": 34,
-          "x2": 16,
-          "y2": 34,
-          "bitWidth": 1
-        },
-        {
-          "id": "w3",
-          "x1": 18,
-          "y1": 34,
-          "x2": 28,
-          "y2": 34,
-          "bitWidth": 1
-        },
-        {
-          "id": "w4",
-          "x1": 10,
-          "y1": 34,
           "x2": 10,
           "y2": 38,
           "bitWidth": 1
@@ -587,6 +554,38 @@
           "y1": 23,
           "x2": 46,
           "y2": 23,
+          "bitWidth": 1
+        },
+        {
+          "id": "w55",
+          "x1": 51,
+          "y1": 33,
+          "x2": 51,
+          "y2": 28,
+          "bitWidth": 1
+        },
+        {
+          "id": "w56",
+          "x1": 51,
+          "y1": 28,
+          "x2": 45,
+          "y2": 28,
+          "bitWidth": 1
+        },
+        {
+          "id": "w57",
+          "x1": 45,
+          "y1": 28,
+          "x2": 45,
+          "y2": 26,
+          "bitWidth": 1
+        },
+        {
+          "id": "w58",
+          "x1": 45,
+          "y1": 26,
+          "x2": 46,
+          "y2": 26,
           "bitWidth": 1
         }
       ]

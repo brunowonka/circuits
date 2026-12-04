@@ -355,12 +355,11 @@ afterEach(() => {
 });
 
 describe('Phase 8 Tier 3: Cross-Feature Pairwise Combinations (19 Tests)', () => {
-  it('T3-P8-01: seq_counter_8 + mem_rw_64k — sequential ROM read with !clock phasing & ROM write protection', async () => {
+  it('T3-P8-01: seq_counter_8 + mem_rw_64k — combinatorial ROM read (no !clock) & ROM write protection', async () => {
     const h = await makeHarness();
     const clk = h.workspace.placeComponent('io_clock', pt(0, 12), {
       params: { halfPeriodTicks: 5 },
     });
-    const invClk = h.workspace.placeComponent('gate_not', pt(4, 28));
     const ctr = h.workspace.placeComponent('seq_counter_8', pt(8, 2));
     const rwSw = h.workspace.placeComponent('io_switch', pt(16, 26), {
       params: { defaultState: 0 },
@@ -375,12 +374,11 @@ describe('Phase 8 Tier 3: Cross-Feature Pairwise Combinations (19 Tests)', () =>
       params: { value: 0x99 },
     });
     const scope = h.workspace.placeComponent('io_scope_8', pt(40, 9));
-    expect(clk && invClk && ctr && rwSw && mem && din && scope).toBeTruthy();
-    if (!clk || !invClk || !ctr || !rwSw || !mem || !din || !scope) return;
+    expect(clk && ctr && rwSw && mem && din && scope).toBeTruthy();
+    if (!clk || !ctr || !rwSw || !mem || !din || !scope) return;
 
     wirePinToPin(h, clk, 'out', ctr, 'clk', 6);
-    wirePinToPin(h, clk, 'out', invClk, 'in', 3);
-    wirePinToPin(h, invClk, 'out', mem, 'clk', 23);
+    wirePinToPin(h, clk, 'out', mem, 'clk', 23);
     wirePinToPin(h, rwSw, 'out', mem, 'rw', 24);
     wirePinBus(h, ctr, 'q', mem, 'a', 8, 14);
     wirePinBus(h, din, 'out', mem, 'din', 8, 14);
@@ -389,29 +387,31 @@ describe('Phase 8 Tier 3: Cross-Feature Pairwise Combinations (19 Tests)', () =>
     expect(h.workspace.compileDiagnostics).toEqual([]);
     assertAllWiresOrthogonal(h.workspace.activeProject.schematic.wires);
 
-    // T=1: !clock rises 0->1 -> mem reads addr 0x0000 -> T=2 dout = 0x41
+    // T=1: combinatorial read mem[0x0000] = 0x41 -> T=2 scope = 0x41
     await runWorkerTicksAndPoll(h, 2);
     expect(readScopeByte(h.workspace, scope.id)).toBe(0x41);
 
-    // T=5: clk rises -> ctr=1; T=10: !clk rises at T=11 -> T=12 dout = 0x42
+    // T=5: clk rises -> ctr=1 (T=6) -> mem reads 0x42 (T=7) -> scope = 0x42 (T=8..12)
     await runWorkerTicksAndPoll(h, 10);
     expect(readScopeByte(h.workspace, scope.id)).toBe(0x42);
 
     await runWorkerTicksAndPoll(h, 10);
     expect(readScopeByte(h.workspace, scope.id)).toBe(0x43);
 
-    // Enable rw=1 on ROM -> writes at addr 3 must be ignored
+    // Enable rw=1 on ROM -> rising clk at T=25 must ignore write to addr 2; ctr advances to addr 3 -> 0x44
     h.workspace.toggleSwitch(rwSw.id);
     await runWorkerTicksAndPoll(h, 10);
-    expect(readScopeByte(h.workspace, scope.id)).toBe(0x43);
+    expect(readScopeByte(h.workspace, scope.id)).toBe(0x44);
 
-    // Return rw=0, step to addr 4 -> reads 0x45, then reset and confirm addr 3 is still 0x44
+    // Return rw=0, step to addr 4 -> reads 0x45, then reset and confirm addr 2 is still 0x43 and addr 3 is 0x44
     h.workspace.toggleSwitch(rwSw.id);
     await runWorkerTicksAndPoll(h, 10);
     expect(readScopeByte(h.workspace, scope.id)).toBe(0x45);
 
     await h.workspace.reset();
-    await runWorkerTicksAndPoll(h, 32); // addr 0(T=2), 1(12), 2(22), 3(32)
+    await runWorkerTicksAndPoll(h, 22); // addr 0(T=2), 1(T=8), 2(T=18)
+    expect(readScopeByte(h.workspace, scope.id)).toBe(0x43);
+    await runWorkerTicksAndPoll(h, 10); // addr 3(T=28)
     expect(readScopeByte(h.workspace, scope.id)).toBe(0x44);
   });
 
@@ -1092,11 +1092,10 @@ describe('Phase 8 Tier 3: Cross-Feature Pairwise Combinations (19 Tests)', () =>
     wirePinBus(h, mem, 'dout', scope, 'in', 8, 28);
     expect(h.workspace.compileDiagnostics).toEqual([]);
 
-    // Write 0x5A to mem[5], then read it onto dout
-    await pulseSwitchClock(h, clkSw);
-    h.workspace.toggleSwitch(rwSw.id); // rw=0 (Read)
+    // Write 0x5A to mem[5] with rw=1 -> write-through drives dout = 0x5A immediately at T+1
     await pulseSwitchClock(h, clkSw);
     expect(readScopeByte(h.workspace, scope.id)).toBe(0x5a);
+    h.workspace.toggleSwitch(rwSw.id); // rw=0 (Read)
 
     // Hot-reload edit: add an unrelated LED + toggle readOnly = true
     const extraLed = h.workspace.placeComponent('io_led', pt(26, 22));

@@ -177,6 +177,31 @@ export function getInnerActuatorZones(
       },
     ];
   }
+  if (comp.typeId === 'io_ascii_input') {
+    const desc = getComponentDescriptor(comp.typeId, customIcs);
+    const baseW = (desc?.gridWidth ?? 5) * UNIT_PX;
+    const baseH = (desc?.gridHeight ?? 9) * UNIT_PX;
+    const originX = comp.x * UNIT_PX;
+    const originY = comp.y * UNIT_PX;
+    const rx = RENDERER_METRICS.icCornerRadiusPx;
+    return [
+      {
+        id: 'ascii-capture',
+        zone: makeRotatedRectZone(
+          14,
+          42,
+          90,
+          148,
+          baseW,
+          baseH,
+          originX,
+          originY,
+          comp.rotation,
+          rx,
+        ),
+      },
+    ];
+  }
   return [];
 }
 
@@ -484,15 +509,15 @@ export function hitTestCanvasPoint(
   for (let i = schematic.components.length - 1; i >= 0; i--) {
     const comp = schematic.components[i];
     if (comp === undefined) continue;
-    const isInput8 = comp.typeId === 'io_input_8';
-    if (!isInput8 && comp.typeId !== 'io_button' && comp.typeId !== 'io_switch') {
+    const isByte5x9 = comp.typeId === 'io_input_8' || comp.typeId === 'io_ascii_input';
+    if (!isByte5x9 && comp.typeId !== 'io_button' && comp.typeId !== 'io_switch') {
       continue;
     }
     const minX = comp.x * UNIT_PX;
     const minY = comp.y * UNIT_PX;
     const rotated90 = comp.rotation === 90 || comp.rotation === 270;
-    const wUnits = isInput8 ? (rotated90 ? 9 : 5) : 2;
-    const hUnits = isInput8 ? (rotated90 ? 5 : 9) : 2;
+    const wUnits = isByte5x9 ? (rotated90 ? 9 : 5) : 2;
+    const hUnits = isByte5x9 ? (rotated90 ? 5 : 9) : 2;
     if (
       worldX < minX ||
       worldX > minX + wUnits * UNIT_PX ||

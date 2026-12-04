@@ -2033,7 +2033,7 @@ describe('Phase 8 Tier 1: Component Library Expansion Feature Coverage (96 Tests
       }
     });
 
-    it('T1-P8-F14-05: unwired rw defaults to Read (0) and power-on dout starts at 0x00', async () => {
+    it('T1-P8-F14-05: unwired rw defaults to Read (0) and combinatorial read settles dout to mem[addr] in 1 tick without clk', async () => {
       const h = await makeHarness();
       const addrLo = h.workspace.placeComponent('io_input_8', pt(0, 0), {
         params: { value: 0x01 },
@@ -2053,10 +2053,11 @@ describe('Phase 8 Tier 1: Component Library Expansion Feature Coverage (96 Tests
       wirePinToPin(h, clkSw, 'out', mem, 'clk');
 
       await runWorkerTicksAndPoll(h, 1);
-      expect(readPinByte(h, mem.id, 'dout')).toBe(0x00);
-
-      await pulseClockSwitch(h, clkSw.id);
       expect(readPinByte(h, mem.id, 'dout')).toBe(0xab);
+
+      h.workspace.pokeByteInput(addrLo.id, 0x00);
+      await runWorkerTicksAndPoll(h, 1);
+      expect(readPinByte(h, mem.id, 'dout')).toBe(0x10);
     });
   });
 
@@ -2593,7 +2594,7 @@ describe('Phase 8 Tier 1: Component Library Expansion Feature Coverage (96 Tests
       expect(partsPaletteSvelteRaw).not.toContain('W×H');
     });
 
-    it('T1-P8-F18-02: searchCatalog matches all Phase 8 primitives by name, typeId, and category', () => {
+    it('T1-P8-F18-02: searchCatalog matches all Phase 8 & 12 primitives by name, typeId, and category', () => {
       const muxHits = searchCatalog('Multiplexers').map((d) => d.typeId);
       expect(muxHits).toEqual([
         'mux_2to1_1',
@@ -2601,10 +2602,17 @@ describe('Phase 8 Tier 1: Component Library Expansion Feature Coverage (96 Tests
         'mux_2to1_8',
         'mux_4to1_1',
         'mux_4to1_4',
+        'mux_4to1_8',
+        'mux_8to1_1',
+        'dec_2to4',
+        'dec_3to8',
       ]);
       expect(searchCatalog('Memory').map((d) => d.typeId)).toEqual(['mem_rw_64k']);
       expect(searchCatalog('alu').map((d) => d.typeId)).toContain('arith_alu_8');
-      expect(searchCatalog('ascii').map((d) => d.typeId)).toEqual(['io_ascii_display']);
+      expect(searchCatalog('ascii').map((d) => d.typeId)).toEqual([
+        'io_ascii_input',
+        'io_ascii_display',
+      ]);
       expect(searchCatalog('matrix').map((d) => d.typeId)).toEqual(['io_dot_matrix_16']);
       expect(searchCatalog('seq_roll_latch_8').map((d) => d.typeId)).toEqual(['seq_roll_latch_8']);
       expect(searchCatalog('xnor').map((d) => d.typeId)).toEqual(['gate_xnor']);

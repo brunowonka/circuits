@@ -270,6 +270,16 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
     await loadSampleViaPicker(h, 'hello-world-memory-display');
 
     const schematic = h.workspace.activeProject.schematic;
+    const activePrimitives = schematic.components.filter(
+      (c) =>
+        c.typeId !== 'anno_box' &&
+        c.typeId !== 'anno_label' &&
+        c.typeId !== 'anno_note' &&
+        c.typeId !== 'anno_inline_note',
+    );
+    expect(activePrimitives).toHaveLength(5);
+    expect(schematic.components.filter((c) => c.typeId === 'gate_not')).toHaveLength(0);
+
     const rom = findComponentByLabel(schematic, 'Message ROM', 'mem_rw_64k');
     const ascii = findComponentByLabel(schematic, 'ASCII Display', 'io_ascii_display');
     const ctr = findComponentByLabel(schematic, 'Addr Counter', 'seq_counter_8');
@@ -277,25 +287,26 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
     expect(rom.params.readOnly).toBe(true);
     expect(clk.params.halfPeriodTicks).toBe(10);
 
-    // Verify ReadMemory RPC returns "Hello World     \xFF" at 0x0000..0x0010
+    // Verify ReadMemory RPC returns "Hello World     \x00\xFF" at 0x0000..0x0011
     const memRead = await h.workspace.readMemory(rom.id, 0, 20);
     expect(readAsciiString(memRead.data.subarray(0, 16))).toBe('Hello World     ');
-    expect(memRead.data[16]).toBe(0xff);
-    expect(memRead.data[17]).toBe(0x00);
+    expect(memRead.data[16]).toBe(0x00);
+    expect(memRead.data[17]).toBe(0xff);
+    expect(memRead.data[18]).toBe(0x00);
 
     const { renderer, stage } = await createSampleRenderer(h.workspace, undefined, 1600, 900);
     activeRenderers.push(renderer);
 
     // Cycle 1: 16 characters shifted one per 20-tick clock period, zero duplicate 'H'
     const expectedMsg = 'Hello World     ';
-    // Advance to T=11 (just after first Clock rising edge at T=10)
-    await runWorkerTicksAndPoll(h, 11);
+    // Advance to T=15 (mid-cycle after first Clock rising edge at T=10)
+    await runWorkerTicksAndPoll(h, 15);
     let vram = h.workspace.readVramRegion(ascii.id);
     expect(vram).not.toBeNull();
     if (!vram) return;
     expect(readAsciiString(vram.data)).toBe(`${' '.repeat(24)}H`);
 
-    // Verify character-by-character progression for remaining 15 characters
+    // Verify character-by-character progression for remaining 15 characters (T=35..315)
     for (let chIdx = 1; chIdx < expectedMsg.length; chIdx++) {
       await runWorkerTicksAndPoll(h, 20);
       vram = h.workspace.readVramRegion(ascii.id);
@@ -305,12 +316,12 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
       expect(readAsciiString(vram.data)).toBe(expectedWindow);
     }
 
-    // Confirm renderer displays full "         Hello World     "
+    // Confirm renderer displays full "         Hello World     " at T=315
     renderer.syncState(buildRendererStateFromWorkspace(h.workspace));
     const stageTexts = collectDisplayTexts(stage);
     expect(stageTexts.some((t) => t === '         Hello World     ')).toBe(true);
 
-    // Next clock edge (T=330 -> T=331): 0xFF clears ASCII display to 25 spaces and resets counter to 0
+    // Next clock edge (T=330) clocks 0x00 no-op, increments addr->0x11 -> ROM 0xFF -> reset chain settles by T=334 (checked at T=335)
     await runWorkerTicksAndPoll(h, 20);
     const clearedVram = h.workspace.readVramRegion(ascii.id);
     expect(clearedVram).not.toBeNull();
@@ -320,21 +331,21 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
       expect(h.workspace.getComponentPinStates(ctr.id)[`q${bit}`]).toBe(0);
     }
 
-    // Cycle 2 restart: next clock edge (T=350 -> T=351) pushes single 'H' (no duplicate 'H')
+    // Cycle 2 restart: next clock edge (T=350 -> checked at T=355) pushes single 'H' (no duplicate 'H')
     await runWorkerTicksAndPoll(h, 20);
     const restartVram = h.workspace.readVramRegion(ascii.id);
     expect(restartVram).not.toBeNull();
     if (!restartVram) return;
     expect(readAsciiString(restartVram.data)).toBe(`${' '.repeat(24)}H`);
 
-    // Finish cycle 2 (15 more clock periods = 300 ticks)
+    // Finish cycle 2 (15 more clock periods = 300 ticks -> T=655)
     await runWorkerTicksAndPoll(h, 300);
     const cycle2End = h.workspace.readVramRegion(ascii.id);
     expect(cycle2End).not.toBeNull();
     if (!cycle2End) return;
     expect(readAsciiString(cycle2End.data)).toBe('         Hello World     ');
 
-    // Cycle 2 clear on 0xFF again
+    // Cycle 2 clear on 0xFF again (T=675)
     await runWorkerTicksAndPoll(h, 20);
     const cycle2Cleared = h.workspace.readVramRegion(ascii.id);
     expect(cycle2Cleared).not.toBeNull();
@@ -362,7 +373,7 @@ describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-
 
     const wBuf = new Uint8Array(25);
     const mBuf = new Uint8Array(25);
-    for (const stepTicks of [12n, 300n, 20n, 20n, 300n, 20n]) {
+    for (const stepTicks of [15n, 300n, 20n, 20n, 300n, 20n]) {
       wasm.advanceTicks(stepTicks);
       mock.advanceTicks(stepTicks);
       wasm.copyAllVramTo([wBuf]);

@@ -674,7 +674,11 @@ describe('interaction.ts', () => {
     const ctrlSub25 = createCanvasInteractionController(
       makeCtx({ camera: { panX: 10, panY: 20, zoom: 0.25 } }),
     );
-    const sub25Effs = ctrlSub25.handleWheel({ screenX: 400, screenY: 300, deltaY: 120 });
+    const sub25Effs = ctrlSub25.handleWheel({
+      screenX: 400,
+      screenY: 300,
+      deltaY: 120,
+    });
     expect(sub25Effs).toHaveLength(1);
     expect(sub25Effs[0]?.type).toBe('zoom-percent-changed');
     if (sub25Effs[0]?.type === 'zoom-percent-changed') {
@@ -1019,7 +1023,12 @@ describe('interaction.ts', () => {
 
     // Corner handle world coords (outset = 6px):
     // NW=(234, 234), NE=(438, 234), SW=(234, 390), SE=(438, 390)
-    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 234, screenY: 234 });
+    ctrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 234,
+      screenY: 234,
+    });
     expect(ctrl.getSnapshot().hover).toEqual({
       kind: 'resize-handle',
       componentId: box.id,
@@ -1027,11 +1036,21 @@ describe('interaction.ts', () => {
     });
     expect(ctrl.getSnapshot().cursor).toBe('nwse-resize');
 
-    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 438, screenY: 234 });
+    ctrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 438,
+      screenY: 234,
+    });
     expect(ctrl.getSnapshot().cursor).toBe('nesw-resize');
 
     // Drag NW handle up-left by 2u (-48px) and test clamping to min 2u without drifting anchor (18, 16)
-    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 234, screenY: 234 });
+    ctrl.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 234,
+      screenY: 234,
+    });
     expect(ctrl.getSnapshot().mode).toBe('resizing-annotation');
     expect(ctrl.getSnapshot().cursor).toBe('nwse-resize');
 
@@ -1087,7 +1106,12 @@ describe('interaction.ts', () => {
     expect(ctrl.getSnapshot().resizePreview).toBeNull();
 
     // SE drag clamps max to 100u and no-op release emits nothing
-    ctrl.handlePointerDown({ pointerId: 2, button: 0, screenX: 438, screenY: 390 });
+    ctrl.handlePointerDown({
+      pointerId: 2,
+      button: 0,
+      screenX: 438,
+      screenY: 390,
+    });
     ctrl.handlePointerMove({
       pointerId: 2,
       button: 0,
@@ -1105,25 +1129,70 @@ describe('interaction.ts', () => {
     // Cancel with Escape -> no effect emitted
     ctrl.handleKeyDown({ key: 'Escape' });
     expect(ctrl.getSnapshot().mode).toBe('idle');
-    expect(ctrl.handlePointerUp({ pointerId: 2, button: 0, screenX: 438, screenY: 390 })).toEqual(
-      [],
-    );
+    expect(
+      ctrl.handlePointerUp({
+        pointerId: 2,
+        button: 0,
+        screenX: 438,
+        screenY: 390,
+      }),
+    ).toEqual([]);
 
     // Right-click, pointercancel, and handleWindowBlur abort resize cleanly
-    ctrl.handlePointerDown({ pointerId: 3, button: 0, screenX: 438, screenY: 234 });
-    ctrl.handlePointerMove({ pointerId: 3, button: 0, screenX: 486, screenY: 210 });
+    ctrl.handlePointerDown({
+      pointerId: 3,
+      button: 0,
+      screenX: 438,
+      screenY: 234,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 3,
+      button: 0,
+      screenX: 486,
+      screenY: 210,
+    });
     expect(ctrl.getSnapshot().mode).toBe('resizing-annotation');
-    ctrl.handlePointerDown({ pointerId: 4, button: 2, screenX: 486, screenY: 210 });
+    ctrl.handlePointerDown({
+      pointerId: 4,
+      button: 2,
+      screenX: 486,
+      screenY: 210,
+    });
     expect(ctrl.getSnapshot().mode).toBe('idle');
 
-    ctrl.handlePointerDown({ pointerId: 5, button: 0, screenX: 234, screenY: 390 });
-    ctrl.handlePointerMove({ pointerId: 5, button: 0, screenX: 210, screenY: 414 });
+    ctrl.handlePointerDown({
+      pointerId: 5,
+      button: 0,
+      screenX: 234,
+      screenY: 390,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 5,
+      button: 0,
+      screenX: 210,
+      screenY: 414,
+    });
     expect(ctrl.getSnapshot().mode).toBe('resizing-annotation');
-    ctrl.handlePointerCancel({ pointerId: 5, button: 0, screenX: 210, screenY: 414 });
+    ctrl.handlePointerCancel({
+      pointerId: 5,
+      button: 0,
+      screenX: 210,
+      screenY: 414,
+    });
     expect(ctrl.getSnapshot().mode).toBe('idle');
 
-    ctrl.handlePointerDown({ pointerId: 6, button: 0, screenX: 234, screenY: 390 });
-    ctrl.handlePointerMove({ pointerId: 6, button: 0, screenX: 210, screenY: 414 });
+    ctrl.handlePointerDown({
+      pointerId: 6,
+      button: 0,
+      screenX: 234,
+      screenY: 390,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 6,
+      button: 0,
+      screenX: 210,
+      screenY: 414,
+    });
     ctrl.handleWindowBlur();
     expect(ctrl.getSnapshot().mode).toBe('idle');
   });
@@ -1153,7 +1222,12 @@ describe('interaction.ts', () => {
     const ghostCtrl = createCanvasInteractionController(
       makeCtx({ armedComponentTypeId: 'anno_box', ghostRotation: 90 }),
     );
-    ghostCtrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 200, screenY: 200 });
+    ghostCtrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 200,
+      screenY: 200,
+    });
     expect(ghostCtrl.getSnapshot().ghostPreview?.rotation).toBe(0);
     const placeEffects = ghostCtrl.handlePointerDown({
       pointerId: 1,
@@ -1171,17 +1245,47 @@ describe('interaction.ts', () => {
     const ctrl = createCanvasInteractionController(
       makeCtx({ schematic: { components: [box, gate, label], wires: [] } }),
     );
-    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 110, screenY: 90 });
-    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 220, screenY: 200 });
-    expect(ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 220, screenY: 200 })).toEqual([
-      { type: 'select', componentIds: [gate.id, label.id], wireIds: [] },
-    ]);
+    ctrl.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 110,
+      screenY: 90,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 220,
+      screenY: 200,
+    });
+    expect(
+      ctrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 220,
+        screenY: 200,
+      }),
+    ).toEqual([{ type: 'select', componentIds: [gate.id, label.id], wireIds: [] }]);
 
     // Dragging anno_box by its border moves it
-    ctrl.handlePointerDown({ pointerId: 2, button: 0, screenX: 160, screenY: 48 });
-    ctrl.handlePointerMove({ pointerId: 2, button: 0, screenX: 160 + 48, screenY: 48 + 24 });
+    ctrl.handlePointerDown({
+      pointerId: 2,
+      button: 0,
+      screenX: 160,
+      screenY: 48,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 2,
+      button: 0,
+      screenX: 160 + 48,
+      screenY: 48 + 24,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 2, button: 0, screenX: 160 + 48, screenY: 48 + 24 }),
+      ctrl.handlePointerUp({
+        pointerId: 2,
+        button: 0,
+        screenX: 160 + 48,
+        screenY: 48 + 24,
+      }),
     ).toEqual([
       {
         type: 'move-components-rubberband',
@@ -1199,16 +1303,31 @@ describe('interaction.ts', () => {
       params: { readOnly: true },
     };
     const alu = makeComp(3, 'arith_alu_8', 24, 0);
-    const schematic: SchematicDocument = { components: [ram, rom, alu], wires: [] };
+    const schematic: SchematicDocument = {
+      components: [ram, rom, alu],
+      wires: [],
+    };
 
     const ctrl = createCanvasInteractionController(makeCtx({ schematic }));
 
     // 1. Single-click selects RAM without opening modal
     expect(
-      ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 1 }),
+      ctrl.handlePointerDown({
+        pointerId: 1,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 1,
+      }),
     ).toEqual([{ type: 'select', componentIds: [ram.id], wireIds: [] }]);
     expect(
-      ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 1 }),
+      ctrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 1,
+      }),
     ).toEqual([]);
 
     // 2. Second click with detail: 2 emits open-memory-detail
@@ -1269,7 +1388,14 @@ describe('interaction.ts', () => {
         screenY: 120,
         detail: 2,
       }),
-    ).toEqual([{ type: 'move-components-rubberband', componentIds: [ram.id], dx: 1, dy: 0 }]);
+    ).toEqual([
+      {
+        type: 'move-components-rubberband',
+        componentIds: [ram.id],
+        dx: 1,
+        dy: 0,
+      },
+    ]);
 
     // 5. Suppressed when outside === true, clicking a pin, modifier keys, non-memory part, readOnly (Peek), wire, pan, or armed placement
     expect(
@@ -1280,7 +1406,13 @@ describe('interaction.ts', () => {
     ).toEqual([]);
     // Pin a0 at (0, 24)
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 0, screenY: 24, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 0,
+        screenY: 24,
+        detail: 2,
+      }),
     ).toEqual([]);
     expect(
       ctrl.handleDoubleClick({
@@ -1294,7 +1426,13 @@ describe('interaction.ts', () => {
     ).toEqual([]);
     // ALU at x=24 -> 576 + 80 = 656
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 656, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 656,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     for (const blockedCtx of [
@@ -1331,33 +1469,98 @@ describe('interaction.ts', () => {
 
     // 1. Exact DEFECT-M4-01 sequence: click -> quick press + 6px drag -> pointerup(detail: 2) -> handleDoubleClick(detail: 2)
     const ctrl = createCanvasInteractionController(makeCtx({ schematic }));
-    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 1 });
-    ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 1 });
-    ctrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 96, screenY: 120, detail: 2 });
-    ctrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 102, screenY: 120 });
+    ctrl.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 1,
+    });
+    ctrl.handlePointerUp({
+      pointerId: 1,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 1,
+    });
+    ctrl.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 2,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 102,
+      screenY: 120,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 1, button: 0, screenX: 102, screenY: 120, detail: 2 }),
+      ctrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 102,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([]);
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 102, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 102,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     // Subsequent clean native double-click opens once
-    ctrl.handlePointerDown({ pointerId: 2, button: 0, screenX: 102, screenY: 120, detail: 0 });
+    ctrl.handlePointerDown({
+      pointerId: 2,
+      button: 0,
+      screenX: 102,
+      screenY: 120,
+      detail: 0,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 2, button: 0, screenX: 102, screenY: 120, detail: 0 }),
+      ctrl.handlePointerUp({
+        pointerId: 2,
+        button: 0,
+        screenX: 102,
+        screenY: 120,
+        detail: 0,
+      }),
     ).toEqual([]);
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 102, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 102,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
 
     // 2. Outside pointerup suppresses subsequent handleDoubleClick
-    ctrl.handlePointerDown({ pointerId: 3, button: 0, screenX: 96, screenY: 120, detail: 2 });
+    ctrl.handlePointerDown({
+      pointerId: 3,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 2,
+    });
     expect(
       ctrl.handlePointerUp({ pointerId: 3, button: 0, screenX: 96, screenY: 120, detail: 2 }, true),
     ).toEqual([]);
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     // 3. Additive deselect (Shift-click on selected RAM) suppresses subsequent handleDoubleClick even without shiftKey on dblclick
@@ -1393,37 +1596,110 @@ describe('interaction.ts', () => {
     ).toEqual([]);
 
     // 4. pointercancel and window blur suppress subsequent handleDoubleClick
-    ctrl.handlePointerDown({ pointerId: 5, button: 0, screenX: 96, screenY: 120, detail: 2 });
-    ctrl.handlePointerCancel({ pointerId: 5, button: 0, screenX: 96, screenY: 120 });
+    ctrl.handlePointerDown({
+      pointerId: 5,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 2,
+    });
+    ctrl.handlePointerCancel({
+      pointerId: 5,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+    });
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([]);
 
-    ctrl.handlePointerDown({ pointerId: 6, button: 0, screenX: 96, screenY: 120, detail: 2 });
+    ctrl.handlePointerDown({
+      pointerId: 6,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 2,
+    });
     ctrl.handleWindowBlur();
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     // 5. Marquee, pan, and resize completions suppress subsequent handleDoubleClick
-    ctrl.handlePointerDown({ pointerId: 7, button: 0, screenX: 500, screenY: 500, detail: 2 });
-    ctrl.handlePointerUp({ pointerId: 7, button: 0, screenX: 500, screenY: 500, detail: 2 });
+    ctrl.handlePointerDown({
+      pointerId: 7,
+      button: 0,
+      screenX: 500,
+      screenY: 500,
+      detail: 2,
+    });
+    ctrl.handlePointerUp({
+      pointerId: 7,
+      button: 0,
+      screenX: 500,
+      screenY: 500,
+      detail: 2,
+    });
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([]);
 
-    ctrl.handlePointerDown({ pointerId: 8, button: 1, screenX: 96, screenY: 120 });
-    ctrl.handlePointerUp({ pointerId: 8, button: 1, screenX: 96, screenY: 120 });
+    ctrl.handlePointerDown({
+      pointerId: 8,
+      button: 1,
+      screenX: 96,
+      screenY: 120,
+    });
+    ctrl.handlePointerUp({
+      pointerId: 8,
+      button: 1,
+      screenX: 96,
+      screenY: 120,
+    });
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     const resizeCtrl = createCanvasInteractionController(
       makeCtx({ schematic, selectedComponentIds: [box.id] }),
     );
     // SE handle of box at x=10..14, y=0..4 -> (14*24+6, 4*24+6) = (342, 102)
-    resizeCtrl.handlePointerDown({ pointerId: 9, button: 0, screenX: 342, screenY: 102 });
-    resizeCtrl.handlePointerUp({ pointerId: 9, button: 0, screenX: 342, screenY: 102 });
+    resizeCtrl.handlePointerDown({
+      pointerId: 9,
+      button: 0,
+      screenX: 342,
+      screenY: 102,
+    });
+    resizeCtrl.handlePointerUp({
+      pointerId: 9,
+      button: 0,
+      screenX: 342,
+      screenY: 102,
+    });
     expect(
       resizeCtrl.handleDoubleClick({
         pointerId: 0,
@@ -1436,7 +1712,13 @@ describe('interaction.ts', () => {
 
     // 6. Clean double-click right after recovery still works
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
   });
 
@@ -1458,7 +1740,12 @@ describe('interaction.ts', () => {
         detail: 2,
       }),
     ).toEqual([{ type: 'select', componentIds: [], wireIds: [wire.id] }]);
-    wireCtrl.handlePointerMove({ pointerId: 60, button: 0, screenX: 52, screenY: 49 });
+    wireCtrl.handlePointerMove({
+      pointerId: 60,
+      button: 0,
+      screenX: 52,
+      screenY: 49,
+    });
     expect(
       wireCtrl.handlePointerUp({
         pointerId: 60,
@@ -1479,23 +1766,61 @@ describe('interaction.ts', () => {
     ).toEqual([]);
 
     // Recovery (native & synthetic)
-    wireCtrl.handlePointerDown({ pointerId: 61, button: 0, screenX: 96, screenY: 120, detail: 0 });
+    wireCtrl.handlePointerDown({
+      pointerId: 61,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 0,
+    });
     expect(
-      wireCtrl.handlePointerUp({ pointerId: 61, button: 0, screenX: 96, screenY: 120, detail: 0 }),
+      wireCtrl.handlePointerUp({
+        pointerId: 61,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 0,
+      }),
     ).toEqual([]);
     expect(
-      wireCtrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+      wireCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
-    wireCtrl.handlePointerDown({ pointerId: 62, button: 0, screenX: 96, screenY: 120, detail: 2 });
+    wireCtrl.handlePointerDown({
+      pointerId: 62,
+      button: 0,
+      screenX: 96,
+      screenY: 120,
+      detail: 2,
+    });
     expect(
-      wireCtrl.handlePointerUp({ pointerId: 62, button: 0, screenX: 96, screenY: 120, detail: 2 }),
+      wireCtrl.handlePointerUp({
+        pointerId: 62,
+        button: 0,
+        screenX: 96,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
 
     // 2. DEFECT-M4-02: Armed-placement disarm-on-place swallowedPointerId -> pointerup -> dblclick
     const armedCtrl = createCanvasInteractionController(
-      makeCtx({ schematic: { components: [], wires: [] }, armedComponentTypeId: 'mem_rw_64k' }),
+      makeCtx({
+        schematic: { components: [], wires: [] },
+        armedComponentTypeId: 'mem_rw_64k',
+      }),
     );
-    armedCtrl.handlePointerMove({ pointerId: 63, button: 0, screenX: 132, screenY: 408 });
+    armedCtrl.handlePointerMove({
+      pointerId: 63,
+      button: 0,
+      screenX: 132,
+      screenY: 408,
+    });
     expect(
       armedCtrl.handlePointerDown({
         pointerId: 63,
@@ -1514,7 +1839,10 @@ describe('interaction.ts', () => {
       },
     ]);
     armedCtrl.updateContext(
-      makeCtx({ schematic: { components: [ram], wires: [] }, armedComponentTypeId: null }),
+      makeCtx({
+        schematic: { components: [ram], wires: [] },
+        armedComponentTypeId: null,
+      }),
     );
     expect(
       armedCtrl.handlePointerUp({
@@ -1575,7 +1903,12 @@ describe('interaction.ts', () => {
         detail: 2,
       }),
     ).toEqual([{ type: 'press-button', componentId: btn.id }]);
-    btnCtrl.handlePointerMove({ pointerId: 65, button: 0, screenX: 70, screenY: 52 });
+    btnCtrl.handlePointerMove({
+      pointerId: 65,
+      button: 0,
+      screenX: 70,
+      screenY: 52,
+    });
     expect(
       btnCtrl.handlePointerUp({
         pointerId: 65,
@@ -1596,9 +1929,21 @@ describe('interaction.ts', () => {
     ).toEqual([]);
 
     // Recovery (synthetic)
-    btnCtrl.handlePointerDown({ pointerId: 66, button: 0, screenX: 70, screenY: 52, detail: 2 });
+    btnCtrl.handlePointerDown({
+      pointerId: 66,
+      button: 0,
+      screenX: 70,
+      screenY: 52,
+      detail: 2,
+    });
     expect(
-      btnCtrl.handlePointerUp({ pointerId: 66, button: 0, screenX: 70, screenY: 52, detail: 2 }),
+      btnCtrl.handlePointerUp({
+        pointerId: 66,
+        button: 0,
+        screenX: 70,
+        screenY: 52,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
 
     // 4. DEFECT-M4-03: Simultaneous middle-mouse pan + left-release detail: 2 -> dblclick
@@ -1655,16 +2000,46 @@ describe('interaction.ts', () => {
     ).toEqual([]);
 
     // Recovery (native & synthetic)
-    panCtrl.handlePointerDown({ pointerId: 72, button: 0, screenX: 132, screenY: 120, detail: 0 });
+    panCtrl.handlePointerDown({
+      pointerId: 72,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 0,
+    });
     expect(
-      panCtrl.handlePointerUp({ pointerId: 72, button: 0, screenX: 132, screenY: 120, detail: 0 }),
+      panCtrl.handlePointerUp({
+        pointerId: 72,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 0,
+      }),
     ).toEqual([]);
     expect(
-      panCtrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 132, screenY: 120, detail: 2 }),
+      panCtrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
-    panCtrl.handlePointerDown({ pointerId: 73, button: 0, screenX: 132, screenY: 120, detail: 2 });
+    panCtrl.handlePointerDown({
+      pointerId: 73,
+      button: 0,
+      screenX: 132,
+      screenY: 120,
+      detail: 2,
+    });
     expect(
-      panCtrl.handlePointerUp({ pointerId: 73, button: 0, screenX: 132, screenY: 120, detail: 2 }),
+      panCtrl.handlePointerUp({
+        pointerId: 73,
+        button: 0,
+        screenX: 132,
+        screenY: 120,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-memory-detail', componentId: ram.id }]);
   });
 
@@ -1686,7 +2061,12 @@ describe('interaction.ts', () => {
         detail: 2,
       }),
     ).toEqual([{ type: 'select', componentIds: [gate.id], wireIds: [] }]);
-    gateDriftCtrl.handlePointerMove({ pointerId: 10, button: 0, screenX: 50, screenY: 55 });
+    gateDriftCtrl.handlePointerMove({
+      pointerId: 10,
+      button: 0,
+      screenX: 50,
+      screenY: 55,
+    });
     expect(
       gateDriftCtrl.handlePointerUp({
         pointerId: 10,
@@ -1714,7 +2094,12 @@ describe('interaction.ts', () => {
       screenY: 55,
       detail: 0,
     });
-    gateDriftCtrl.handlePointerMove({ pointerId: 11, button: 0, screenX: 50, screenY: 55 });
+    gateDriftCtrl.handlePointerMove({
+      pointerId: 11,
+      button: 0,
+      screenX: 50,
+      screenY: 55,
+    });
     expect(
       gateDriftCtrl.handlePointerUp({
         pointerId: 11,
@@ -1788,7 +2173,12 @@ describe('interaction.ts', () => {
       screenY: 72,
       detail: 2,
     });
-    pinDriftCtrl.handlePointerMove({ pointerId: 20, button: 0, screenX: 60, screenY: 72 });
+    pinDriftCtrl.handlePointerMove({
+      pointerId: 20,
+      button: 0,
+      screenX: 60,
+      screenY: 72,
+    });
     expect(
       pinDriftCtrl.handlePointerUp({
         pointerId: 20,
@@ -1815,7 +2205,12 @@ describe('interaction.ts', () => {
       screenY: 72,
       detail: 0,
     });
-    pinDriftCtrl.handlePointerMove({ pointerId: 21, button: 0, screenX: 60, screenY: 72 });
+    pinDriftCtrl.handlePointerMove({
+      pointerId: 21,
+      button: 0,
+      screenX: 60,
+      screenY: 72,
+    });
     expect(
       pinDriftCtrl.handlePointerUp({
         pointerId: 21,
@@ -2075,14 +2470,26 @@ describe('interaction.ts', () => {
   });
 
   it('supports corner HUD actuators, select-without-drag, double-click pan, wire/placement blocking, and safe button release on mid-press pinnedEnabled toggle', () => {
-    const btn: PlacedComponent = { ...makeComp(1, 'io_button', 10, 10), params: { pinned: true } };
-    const sw: PlacedComponent = { ...makeComp(2, 'io_switch', 20, 10), params: { pinned: true } };
+    const btn: PlacedComponent = {
+      ...makeComp(1, 'io_button', 10, 10),
+      params: { pinned: true },
+    };
+    const sw: PlacedComponent = {
+      ...makeComp(2, 'io_switch', 20, 10),
+      params: { pinned: true },
+    };
     const in8: PlacedComponent = {
       ...makeComp(3, 'io_input_8', 30, 10, 90),
       params: { pinned: true },
     };
-    const led: PlacedComponent = { ...makeComp(4, 'io_led', 50, 10), params: { pinned: true } };
-    const schematic: SchematicDocument = { components: [btn, sw, in8, led], wires: [] };
+    const led: PlacedComponent = {
+      ...makeComp(4, 'io_led', 50, 10),
+      params: { pinned: true },
+    };
+    const schematic: SchematicDocument = {
+      components: [btn, sw, in8, led],
+      wires: [],
+    };
 
     const viewport = { width: 1200, height: 800 };
     const cam = { panX: 0, panY: 0, zoom: 0.25 };
@@ -2258,7 +2665,13 @@ describe('interaction.ts', () => {
 
     // 5. Block wire start & armed placement behind HUD cards, while allowing HUD actuator poke in wire mode
     ctrl.updateContext(
-      makeCtx({ schematic, camera: cam, viewport, pinnedEnabled: true, toolMode: 'wire' }),
+      makeCtx({
+        schematic,
+        camera: cam,
+        viewport,
+        pinnedEnabled: true,
+        toolMode: 'wire',
+      }),
     );
     expect(
       ctrl.handlePointerDown({
@@ -2350,9 +2763,14 @@ describe('interaction.ts', () => {
         screenY: btnCard.cardCenterY,
       }),
     ).toEqual([{ type: 'press-button', componentId: btn.id }]);
-    expect(ctrl.handlePointerCancel({ pointerId: 61, button: 0, screenX: 0, screenY: 0 })).toEqual([
-      { type: 'release-button', componentId: btn.id },
-    ]);
+    expect(
+      ctrl.handlePointerCancel({
+        pointerId: 61,
+        button: 0,
+        screenX: 0,
+        screenY: 0,
+      }),
+    ).toEqual([{ type: 'release-button', componentId: btn.id }]);
 
     expect(
       ctrl.handlePointerDown({
@@ -2373,7 +2791,13 @@ describe('interaction.ts', () => {
       y: asGridY(10),
       rotation: 0,
       label: 'Notes',
-      params: { width: 10, height: 6, lineStyle: 'dashed', fontSize: 'sm', text: 'Line 1\nLine 2' },
+      params: {
+        width: 10,
+        height: 6,
+        lineStyle: 'dashed',
+        fontSize: 'sm',
+        text: 'Line 1\nLine 2',
+      },
     }; // [240..480, 240..384], NW handle (234, 234), SE handle (486, 390)
     const noteCard: PlacedComponent = {
       id: asComponentId(602),
@@ -2397,7 +2821,12 @@ describe('interaction.ts', () => {
       const ghostCtrl = createCanvasInteractionController(
         makeCtx({ armedComponentTypeId: typeId, ghostRotation: 90 }),
       );
-      ghostCtrl.handlePointerMove({ pointerId: 1, button: 0, screenX: 200, screenY: 200 });
+      ghostCtrl.handlePointerMove({
+        pointerId: 1,
+        button: 0,
+        screenX: 200,
+        screenY: 200,
+      });
       expect(ghostCtrl.getSnapshot().ghostPreview?.rotation).toBe(0);
     }
 
@@ -2405,7 +2834,12 @@ describe('interaction.ts', () => {
     const resizeCtrl = createCanvasInteractionController(
       makeCtx({ schematic, selectedComponentIds: [inlineNote.id] }),
     );
-    resizeCtrl.handlePointerDown({ pointerId: 1, button: 0, screenX: 486, screenY: 390 });
+    resizeCtrl.handlePointerDown({
+      pointerId: 1,
+      button: 0,
+      screenX: 486,
+      screenY: 390,
+    });
     expect(resizeCtrl.getSnapshot().mode).toBe('resizing-annotation');
     resizeCtrl.updateContext(makeCtx({ schematic, selectedComponentIds: [inlineNote.id] }));
     expect(resizeCtrl.getSnapshot().mode).toBe('resizing-annotation');
@@ -2435,97 +2869,395 @@ describe('interaction.ts', () => {
 
     // 3. Hollow-interior marquee starting in unoccupied interior (440, 370) sweeping across body text skips inlineNote, selects enclosedGate
     const ctrl = createCanvasInteractionController(makeCtx({ schematic }));
-    ctrl.handlePointerDown({ pointerId: 2, button: 0, screenX: 440, screenY: 370 });
-    ctrl.handlePointerMove({ pointerId: 2, button: 0, screenX: 250, screenY: 272 });
-    expect(ctrl.handlePointerUp({ pointerId: 2, button: 0, screenX: 250, screenY: 272 })).toEqual([
-      { type: 'select', componentIds: [enclosedGate.id], wireIds: [] },
-    ]);
+    ctrl.handlePointerDown({
+      pointerId: 2,
+      button: 0,
+      screenX: 440,
+      screenY: 370,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 2,
+      button: 0,
+      screenX: 250,
+      screenY: 272,
+    });
+    expect(
+      ctrl.handlePointerUp({
+        pointerId: 2,
+        button: 0,
+        screenX: 250,
+        screenY: 272,
+      }),
+    ).toEqual([{ type: 'select', componentIds: [enclosedGate.id], wireIds: [] }]);
 
     // 4. Editable double-click emits open-note-editor on anno_note (even over wire) and anno_inline_note (header, body, border)
-    ctrl.handlePointerDown({ pointerId: 3, button: 0, screenX: 72, screenY: 72, detail: 1 });
-    ctrl.handlePointerUp({ pointerId: 3, button: 0, screenX: 72, screenY: 72, detail: 1 });
+    ctrl.handlePointerDown({
+      pointerId: 3,
+      button: 0,
+      screenX: 72,
+      screenY: 72,
+      detail: 1,
+    });
+    ctrl.handlePointerUp({
+      pointerId: 3,
+      button: 0,
+      screenX: 72,
+      screenY: 72,
+      detail: 1,
+    });
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 72, screenY: 72, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 72,
+        screenY: 72,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-note-editor', componentId: noteCard.id }]);
 
     // Synthetic detail: 2 on inlineNote body text (256, 278)
     expect(
-      ctrl.handlePointerDown({ pointerId: 4, button: 0, screenX: 256, screenY: 278, detail: 2 }),
+      ctrl.handlePointerDown({
+        pointerId: 4,
+        button: 0,
+        screenX: 256,
+        screenY: 278,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'select', componentIds: [inlineNote.id], wireIds: [] }]);
     expect(
-      ctrl.handlePointerUp({ pointerId: 4, button: 0, screenX: 256, screenY: 278, detail: 2 }),
+      ctrl.handlePointerUp({
+        pointerId: 4,
+        button: 0,
+        screenX: 256,
+        screenY: 278,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-note-editor', componentId: inlineNote.id }]);
 
     // Unoccupied hollow interior of inlineNote (460, 368) does NOT open note editor
-    ctrl.handlePointerDown({ pointerId: 5, button: 0, screenX: 460, screenY: 368, detail: 2 });
-    ctrl.handlePointerUp({ pointerId: 5, button: 0, screenX: 460, screenY: 368, detail: 2 });
+    ctrl.handlePointerDown({
+      pointerId: 5,
+      button: 0,
+      screenX: 460,
+      screenY: 368,
+      detail: 2,
+    });
+    ctrl.handlePointerUp({
+      pointerId: 5,
+      button: 0,
+      screenX: 460,
+      screenY: 368,
+      detail: 2,
+    });
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 460, screenY: 368, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 460,
+        screenY: 368,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     // Drag > 4px on noteCard suppresses double-click
-    ctrl.handlePointerDown({ pointerId: 6, button: 0, screenX: 72, screenY: 72, detail: 1 });
-    ctrl.handlePointerMove({ pointerId: 6, button: 0, screenX: 82, screenY: 72 });
-    ctrl.handlePointerUp({ pointerId: 6, button: 0, screenX: 82, screenY: 72, detail: 1 });
+    ctrl.handlePointerDown({
+      pointerId: 6,
+      button: 0,
+      screenX: 72,
+      screenY: 72,
+      detail: 1,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 6,
+      button: 0,
+      screenX: 82,
+      screenY: 72,
+    });
+    ctrl.handlePointerUp({
+      pointerId: 6,
+      button: 0,
+      screenX: 82,
+      screenY: 72,
+      detail: 1,
+    });
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 82, screenY: 72, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 82,
+        screenY: 72,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     // 5. Custom IC Peek (readOnly: true): allows open-note-editor (synthetic & native, <= 4px jitter), blocks > 4px pan, middle-mouse, toolMode: 'pan', and mem_rw_64k
     ctrl.updateContext(makeCtx({ schematic, readOnly: true }));
 
     // Native detail: 0 -> dblclick(detail: 2) with <= 3px jitter on noteCard
-    ctrl.handlePointerDown({ pointerId: 10, button: 0, screenX: 72, screenY: 72, detail: 0 });
-    ctrl.handlePointerMove({ pointerId: 10, button: 0, screenX: 74, screenY: 73 });
+    ctrl.handlePointerDown({
+      pointerId: 10,
+      button: 0,
+      screenX: 72,
+      screenY: 72,
+      detail: 0,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 10,
+      button: 0,
+      screenX: 74,
+      screenY: 73,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 10, button: 0, screenX: 74, screenY: 73, detail: 0 }),
+      ctrl.handlePointerUp({
+        pointerId: 10,
+        button: 0,
+        screenX: 74,
+        screenY: 73,
+        detail: 0,
+      }),
     ).toEqual([]);
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 74, screenY: 73, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 74,
+        screenY: 73,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-note-editor', componentId: noteCard.id }]);
 
     // Synthetic detail: 2 on inlineNote in readOnly mode
-    ctrl.handlePointerDown({ pointerId: 11, button: 0, screenX: 256, screenY: 278, detail: 2 });
+    ctrl.handlePointerDown({
+      pointerId: 11,
+      button: 0,
+      screenX: 256,
+      screenY: 278,
+      detail: 2,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 11, button: 0, screenX: 256, screenY: 278, detail: 2 }),
+      ctrl.handlePointerUp({
+        pointerId: 11,
+        button: 0,
+        screenX: 256,
+        screenY: 278,
+        detail: 2,
+      }),
     ).toEqual([{ type: 'open-note-editor', componentId: inlineNote.id }]);
 
     // > 4px pan starting on noteCard in readOnly suppresses open-note-editor
-    ctrl.handlePointerDown({ pointerId: 12, button: 0, screenX: 72, screenY: 72, detail: 1 });
-    ctrl.handlePointerMove({ pointerId: 12, button: 0, screenX: 80, screenY: 72 });
+    ctrl.handlePointerDown({
+      pointerId: 12,
+      button: 0,
+      screenX: 72,
+      screenY: 72,
+      detail: 1,
+    });
+    ctrl.handlePointerMove({
+      pointerId: 12,
+      button: 0,
+      screenX: 80,
+      screenY: 72,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 12, button: 0, screenX: 80, screenY: 72, detail: 2 }),
+      ctrl.handlePointerUp({
+        pointerId: 12,
+        button: 0,
+        screenX: 80,
+        screenY: 72,
+        detail: 2,
+      }),
     ).toEqual([]);
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 80, screenY: 72, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 80,
+        screenY: 72,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     // Middle-mouse click on noteCard suppresses open-note-editor
-    ctrl.handlePointerDown({ pointerId: 13, button: 1, screenX: 72, screenY: 72, detail: 2 });
+    ctrl.handlePointerDown({
+      pointerId: 13,
+      button: 1,
+      screenX: 72,
+      screenY: 72,
+      detail: 2,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 13, button: 1, screenX: 72, screenY: 72, detail: 2 }),
+      ctrl.handlePointerUp({
+        pointerId: 13,
+        button: 1,
+        screenX: 72,
+        screenY: 72,
+        detail: 2,
+      }),
     ).toEqual([]);
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 1, screenX: 72, screenY: 72, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 1,
+        screenX: 72,
+        screenY: 72,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     // mem_rw_64k stays strictly blocked in readOnly: true
-    ctrl.handlePointerDown({ pointerId: 14, button: 0, screenX: 672, screenY: 168, detail: 2 });
+    ctrl.handlePointerDown({
+      pointerId: 14,
+      button: 0,
+      screenX: 672,
+      screenY: 168,
+      detail: 2,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 14, button: 0, screenX: 672, screenY: 168, detail: 2 }),
+      ctrl.handlePointerUp({
+        pointerId: 14,
+        button: 0,
+        screenX: 672,
+        screenY: 168,
+        detail: 2,
+      }),
     ).toEqual([]);
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 672, screenY: 168, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 672,
+        screenY: 168,
+        detail: 2,
+      }),
     ).toEqual([]);
 
     // toolMode: 'pan' in readOnly suppresses open-note-editor
     ctrl.updateContext(makeCtx({ schematic, readOnly: true, toolMode: 'pan' }));
-    ctrl.handlePointerDown({ pointerId: 15, button: 0, screenX: 72, screenY: 72, detail: 2 });
+    ctrl.handlePointerDown({
+      pointerId: 15,
+      button: 0,
+      screenX: 72,
+      screenY: 72,
+      detail: 2,
+    });
     expect(
-      ctrl.handlePointerUp({ pointerId: 15, button: 0, screenX: 72, screenY: 72, detail: 2 }),
+      ctrl.handlePointerUp({
+        pointerId: 15,
+        button: 0,
+        screenX: 72,
+        screenY: 72,
+        detail: 2,
+      }),
     ).toEqual([]);
     expect(
-      ctrl.handleDoubleClick({ pointerId: 0, button: 0, screenX: 72, screenY: 72, detail: 2 }),
+      ctrl.handleDoubleClick({
+        pointerId: 0,
+        button: 0,
+        screenX: 72,
+        screenY: 72,
+        detail: 2,
+      }),
     ).toEqual([]);
+  });
+
+  it('emits toggle-ascii-capture on world and HUD keycap clicks in select and idle wire tools without starting drags or wires', () => {
+    const asciiKey: PlacedComponent = {
+      ...makeComp(1, 'io_ascii_input', 0, 0),
+      params: { value: 65, pinned: true },
+    }; // world body [0..120, 0..216], keycap center ~(52, 95), outer border ~(8, 16)
+    const schematic: SchematicDocument = { components: [asciiKey], wires: [] };
+
+    // 1. Select mode: clicking keycap (52, 95) emits toggle-ascii-capture and never drags
+    const selectCtrl = createCanvasInteractionController(
+      makeCtx({ schematic, camera: { panX: 0, panY: 0, zoom: 1 } }),
+    );
+    expect(
+      selectCtrl.handlePointerDown({
+        pointerId: 1,
+        button: 0,
+        screenX: 52,
+        screenY: 95,
+      }),
+    ).toEqual([{ type: 'toggle-ascii-capture', componentId: asciiKey.id }]);
+    selectCtrl.handlePointerMove({
+      pointerId: 1,
+      button: 0,
+      screenX: 80,
+      screenY: 95,
+    });
+    expect(selectCtrl.getSnapshot().mode).toBe('idle');
+    expect(
+      selectCtrl.handlePointerUp({
+        pointerId: 1,
+        button: 0,
+        screenX: 80,
+        screenY: 95,
+      }),
+    ).toEqual([]);
+
+    // Clicking outer border (8, 16) selects & drags normally
+    expect(
+      selectCtrl.handlePointerDown({
+        pointerId: 2,
+        button: 0,
+        screenX: 8,
+        screenY: 16,
+      }),
+    ).toEqual([{ type: 'select', componentIds: [asciiKey.id], wireIds: [] }]);
+
+    // 2. Idle Wire tool: clicking world keycap emits toggle-ascii-capture without starting wire
+    const wireCtrl = createCanvasInteractionController(
+      makeCtx({
+        schematic,
+        toolMode: 'wire',
+        camera: { panX: 0, panY: 0, zoom: 1 },
+      }),
+    );
+    wireCtrl.handlePointerMove({
+      pointerId: 3,
+      button: 0,
+      screenX: 52,
+      screenY: 95,
+    });
+    expect(wireCtrl.getSnapshot().hover.kind).toBe('inner-actuator');
+    expect(wireCtrl.getSnapshot().cursor).toBe('pointer');
+    expect(
+      wireCtrl.handlePointerDown({
+        pointerId: 3,
+        button: 0,
+        screenX: 52,
+        screenY: 95,
+      }),
+    ).toEqual([{ type: 'toggle-ascii-capture', componentId: asciiKey.id }]);
+    expect(wireCtrl.getSnapshot().mode).toBe('idle');
+
+    // Clicking East pin out0 (120, 24) still starts wiring normally
+    expect(
+      wireCtrl.handlePointerDown({
+        pointerId: 4,
+        button: 0,
+        screenX: 120,
+        screenY: 24,
+      }),
+    ).toEqual([]);
+    expect(wireCtrl.getSnapshot().mode).toBe('wiring');
+    wireCtrl.handleKeyDown({ key: 'Escape' });
+    expect(wireCtrl.getSnapshot().mode).toBe('idle');
+
+    // 3. Pinned HUD card keycap click emits toggle-ascii-capture in both Select & idle Wire tools
+    const layout = computePinnedHudLayout([asciiKey], { width: 800, height: 600 }, true);
+    const hudCard = layout.cards[0];
+    expect(hudCard).toBeDefined();
+    if (hudCard !== undefined) {
+      expect(
+        wireCtrl.handlePointerDown({
+          pointerId: 5,
+          button: 0,
+          screenX: hudCard.cardCenterX,
+          screenY: hudCard.cardCenterY - 12,
+        }),
+      ).toEqual([{ type: 'toggle-ascii-capture', componentId: asciiKey.id }]);
+    }
   });
 });

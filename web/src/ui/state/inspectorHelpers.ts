@@ -92,6 +92,46 @@ export const MEM_DOUT_PIN_NAMES = [
 ] as const;
 export const DOT_MATRIX_ADDR_PIN_NAMES = ['a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'] as const;
 export const COLOR_LED_PIN_NAMES = ['b0', 'b1', 'g0', 'g1', 'g2', 'r0', 'r1', 'r2'] as const;
+export const REG4_D_PIN_NAMES = ['d0', 'd1', 'd2', 'd3'] as const;
+export const REG4_Q_PIN_NAMES = ['q0', 'q1', 'q2', 'q3'] as const;
+export const REGFILE_DIN_PIN_NAMES = [
+  'din0',
+  'din1',
+  'din2',
+  'din3',
+  'din4',
+  'din5',
+  'din6',
+  'din7',
+] as const;
+export const REGFILE_QA_PIN_NAMES = [
+  'qa0',
+  'qa1',
+  'qa2',
+  'qa3',
+  'qa4',
+  'qa5',
+  'qa6',
+  'qa7',
+] as const;
+export const REGFILE_QB_PIN_NAMES = [
+  'qb0',
+  'qb1',
+  'qb2',
+  'qb3',
+  'qb4',
+  'qb5',
+  'qb6',
+  'qb7',
+] as const;
+export const REGFILE_WA_PIN_NAMES = ['wa0', 'wa1'] as const;
+export const REGFILE_RA_PIN_NAMES = ['ra0', 'ra1'] as const;
+export const REGFILE_RB_PIN_NAMES = ['rb0', 'rb1'] as const;
+export const RING4_T_PIN_NAMES = ['t0', 't1', 't2', 't3'] as const;
+export const DEC_Y4_PIN_NAMES = ['y0', 'y1', 'y2', 'y3'] as const;
+export const DEC_Y8_PIN_NAMES = ['y0', 'y1', 'y2', 'y3', 'y4', 'y5', 'y6', 'y7'] as const;
+export const MUX8_IN_PIN_NAMES = ['in0', 'in1', 'in2', 'in3', 'in4', 'in5', 'in6', 'in7'] as const;
+export const MUX_SEL3_PIN_NAMES = ['sel0', 'sel1', 'sel2'] as const;
 
 export function parseInput8Value(raw: string): number | null {
   const trimmed = raw.trim();
@@ -162,6 +202,32 @@ export function formatAsciiByteHint(byte: number): string {
     return `'${String.fromCharCode(b)}'`;
   }
   return 'non-print → ?';
+}
+
+export function formatAsciiInputGlyph(byte: number): string {
+  const b = byte & 0xff;
+  if (b === 0x00) return 'NUL';
+  if (b === 0x08) return 'BS';
+  if (b === 0x0a) return '\\n';
+  if (b === 0x20) return 'SPC';
+  if (b === 0x7f) return 'DEL';
+  if (b >= 0x21 && b <= 0x7e) {
+    return String.fromCharCode(b);
+  }
+  return `0x${b.toString(16).toUpperCase().padStart(2, '0')}`;
+}
+
+export function parseAsciiCharInput(raw: string): number | null {
+  if (raw === '\\n') {
+    return 0x0a;
+  }
+  if (raw.length === 1) {
+    const code = raw.charCodeAt(0);
+    if (code >= 0 && code <= 0xff) {
+      return code;
+    }
+  }
+  return null;
 }
 
 export function decodeAsciiVramString(bytes: Uint8Array | null | undefined, length = 25): string {

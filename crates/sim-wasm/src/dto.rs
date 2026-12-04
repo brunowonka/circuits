@@ -563,13 +563,14 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
                     ..RawComponentParams::default()
                 }
             }
-            ComponentKindId::IoInput8 => {
+            ComponentKindId::IoInput8 | ComponentKindId::IoAsciiInput => {
+                let label = kind_id.as_type_id();
                 if let Some(raw_params) = comp_obj.get("params") {
                     if !raw_params.is_object() {
                         return Err(validation_error_with_diag(
-                            format!("io_input_8 #{raw_id} params must be an object."),
+                            format!("{label} #{raw_id} params must be an object."),
                             "InvalidParam",
-                            "io_input_8.params must be an object.".to_string(),
+                            format!("{label}.params must be an object."),
                             Some(raw_id),
                             None,
                             None,
@@ -583,10 +584,9 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
                             parse_u32(Some(raw_val)).and_then(|v| u8::try_from(v).ok())
                         else {
                             return Err(validation_error_with_diag(
-                                format!("io_input_8 #{raw_id} requires integer value in 0..=255."),
+                                format!("{label} #{raw_id} requires integer value in 0..=255."),
                                 "InvalidParam",
-                                "io_input_8.params.value must be an integer in 0..=255."
-                                    .to_string(),
+                                format!("{label}.params.value must be an integer in 0..=255."),
                                 Some(raw_id),
                                 None,
                                 None,
@@ -729,7 +729,17 @@ pub fn parse_netlist_json(netlist_json: &str) -> Result<ValidatedNetlist, WasmCo
             | ComponentKindId::IoColorLed
             | ComponentKindId::IoScope8
             | ComponentKindId::IoAsciiDisplay
-            | ComponentKindId::IoDotMatrix16 => RawComponentParams::default(),
+            | ComponentKindId::IoDotMatrix16
+            | ComponentKindId::SeqReg8
+            | ComponentKindId::SeqReg4
+            | ComponentKindId::SeqPc8
+            | ComponentKindId::SeqRegfile4x8
+            | ComponentKindId::SeqRing4
+            | ComponentKindId::Dec2To4
+            | ComponentKindId::Dec3To8
+            | ComponentKindId::Mux4To1_8
+            | ComponentKindId::Mux8To1_1
+            | ComponentKindId::IoConst1 => RawComponentParams::default(),
         };
 
         components.push(RawComponent {

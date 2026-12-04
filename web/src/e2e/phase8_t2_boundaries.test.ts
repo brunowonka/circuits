@@ -2431,7 +2431,7 @@ describe('Phase 8 Tier 2: Boundary, Corner & Error Cases (96 Tests)', () => {
       }
     });
 
-    it('T2-P8-F14-03: synchronous No-Change SRAM holds dout unchanged across write clock edge', async () => {
+    it('T2-P8-F14-03: combinatorial read reflects mem[addr] in 1 tick and rising-edge write-through sets dout = din at T+1', async () => {
       const h = await makeHarness();
       const addrLo = h.workspace.placeComponent('io_input_8', pt(0, 0), {
         params: { value: 0x00 },
@@ -2454,12 +2454,28 @@ describe('Phase 8 Tier 2: Boundary, Corner & Error Cases (96 Tests)', () => {
       wirePinToPin(h, rwSw, 'out', mem, 'rw');
       wirePinToPin(h, clkSw, 'out', mem, 'clk');
 
-      await pulseClockSwitch(h, clkSw.id);
+      await runWorkerTicksAndPoll(h, 1);
       expect(readPinByte(h, mem.id, 'dout')).toBe(0xaa);
 
-      h.workspace.toggleSwitch(rwSw.id);
+      // Combinatorial read updates dout to mem[0x10] = 0x00 without requiring clk edge
       h.workspace.pokeByteInput(addrLo.id, 0x10);
-      await pulseClockSwitch(h, clkSw.id);
+      await runWorkerTicksAndPoll(h, 1);
+      expect(readPinByte(h, mem.id, 'dout')).toBe(0x00);
+
+      // Toggling rw=1 without rising clk edge must not mutate mem or dout
+      h.workspace.toggleSwitch(rwSw.id);
+      await runWorkerTicksAndPoll(h, 1);
+      expect(readPinByte(h, mem.id, 'dout')).toBe(0x00);
+
+      // Rising clk edge with rw=1 writes mem[0x10] = 0x42 and write-through sets dout = 0x42 at T+1
+      h.workspace.toggleSwitch(clkSw.id);
+      await runWorkerTicksAndPoll(h, 1);
+      expect(readPinByte(h, mem.id, 'dout')).toBe(0x42);
+
+      // mem[0x00] remains untouched at 0xAA
+      h.workspace.toggleSwitch(clkSw.id);
+      h.workspace.pokeByteInput(addrLo.id, 0x00);
+      await runWorkerTicksAndPoll(h, 1);
       expect(readPinByte(h, mem.id, 'dout')).toBe(0xaa);
     });
 

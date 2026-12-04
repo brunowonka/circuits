@@ -29,6 +29,7 @@ import {
   isBuiltinComponentTypeId,
   isCustomComponentTypeId,
   isPortMarkerTypeId,
+  isTunnelTypeId,
 } from './schematic';
 
 export type CompilerDiagnosticCode =
@@ -537,6 +538,7 @@ export function compileSchematic(
     const pinCoordLookup = new Map<string, number>();
     const internalInputPortTokens = new Map<ComponentId, number>();
     const internalOutputPortTokens = new Map<ComponentId, number>();
+    const tunnelTokensByLabel = new Map<string, number>();
     const seenScopeIds = new Set<ComponentId>();
 
     for (const comp of scopeSchematic.components) {
@@ -621,6 +623,20 @@ export function compileSchematic(
           const inTok = compInputTokens[0];
           if (inTok !== undefined) {
             internalOutputPortTokens.set(comp.id, inTok);
+          }
+        }
+        continue;
+      }
+
+      if (isTunnelTypeId(comp.typeId)) {
+        const key = comp.label.trim();
+        const ioTok = compInputTokens[0];
+        if (key.length > 0 && ioTok !== undefined) {
+          const existingTok = tunnelTokensByLabel.get(key);
+          if (existingTok !== undefined) {
+            uf.union(ioTok, existingTok);
+          } else {
+            tunnelTokensByLabel.set(key, ioTok);
           }
         }
         continue;
@@ -835,7 +851,7 @@ export function compileSchematic(
         outputs,
         params: { halfPeriodTicks: rawHalf },
       });
-    } else if (typeId === 'io_input_8') {
+    } else if (typeId === 'io_input_8' || typeId === 'io_ascii_input') {
       const rawValue = prim.sourceComp.params.value;
       if (
         rawValue !== undefined &&
@@ -846,14 +862,14 @@ export function compileSchematic(
       ) {
         diagnostics.push({
           code: 'INVALID_COMPONENT_PARAM',
-          message: `io_input_8 #${prim.id} requires integer value in 0..255, got ${String(rawValue)}.`,
+          message: `${typeId} #${prim.id} requires integer value in 0..255, got ${String(rawValue)}.`,
           componentId: prim.id,
         });
         continue;
       }
       emittedComponents.push({
         id: prim.id,
-        typeId: 'io_input_8',
+        typeId,
         inputs,
         outputs,
         params: rawValue === undefined ? {} : { value: rawValue === 0 ? 0 : rawValue },
@@ -918,6 +934,10 @@ export function compileSchematic(
         case 'mux_2to1_8':
         case 'mux_4to1_1':
         case 'mux_4to1_4':
+        case 'mux_4to1_8':
+        case 'mux_8to1_1':
+        case 'dec_2to4':
+        case 'dec_3to8':
           emittedComponents.push({
             id: prim.id,
             typeId,
@@ -933,9 +953,15 @@ export function compileSchematic(
         case 'seq_latch_8':
         case 'seq_counter_8':
         case 'seq_roll_latch_8':
+        case 'seq_reg_8':
+        case 'seq_reg_4':
+        case 'seq_pc_8':
+        case 'seq_regfile_4x8':
+        case 'seq_ring_4':
         case 'arith_adder_8':
         case 'arith_alu_8':
         case 'io_button':
+        case 'io_const_1':
         case 'io_led':
         case 'io_7seg':
         case 'io_color_led':

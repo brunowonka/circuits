@@ -184,7 +184,7 @@ All custom subcircuits are recursively flattened on the Main Thread prior to ser
 Each input or output pin slot carries an explicit `bitWidth` alongside its ordered LSB-first array of 1-bit `NodeId`s (`nodes.length === bitWidth`). In v1, every pin has `bitWidth: 1` and `nodes: [nodeId]`. Future $N$-bit bus pins (e.g., 8-bit RAM data ports or multi-bit display ports) will set `bitWidth: N` and pass `N` 1-bit `NodeId`s (`nodes[0..N-1]`, bit `0` = LSB) without changing the wire envelope or breaking 1-bit engine primitives (`REQ-SIM-003`).
 
 ```ts
-/** Canonical built-in component `typeId`s (`COMPONENTS.md` COMP-001..COMP-036, `REQ-COMP-002`). */
+/** Canonical built-in component `typeId`s (`COMPONENTS.md` COMP-001..COMP-047, `REQ-COMP-002`). */
 export type BuiltinComponentTypeId =
   | 'gate_not'
   | 'gate_and'
@@ -202,6 +202,10 @@ export type BuiltinComponentTypeId =
   | 'mux_2to1_8'
   | 'mux_4to1_1'
   | 'mux_4to1_4'
+  | 'mux_4to1_8'
+  | 'mux_8to1_1'
+  | 'dec_2to4'
+  | 'dec_3to8'
   | 'ff_d'
   | 'ff_sr'
   | 'ff_jk'
@@ -209,6 +213,11 @@ export type BuiltinComponentTypeId =
   | 'seq_latch_8'
   | 'seq_counter_8'
   | 'seq_roll_latch_8'
+  | 'seq_reg_8'
+  | 'seq_reg_4'
+  | 'seq_pc_8'
+  | 'seq_regfile_4x8'
+  | 'seq_ring_4'
   | 'arith_adder_8'
   | 'arith_alu_8'
   | 'mem_rw_64k'
@@ -216,6 +225,8 @@ export type BuiltinComponentTypeId =
   | 'io_switch'
   | 'io_clock'
   | 'io_input_8'
+  | 'io_ascii_input'
+  | 'io_const_1'
   | 'io_led'
   | 'io_7seg'
   | 'io_color_led'
@@ -241,7 +252,7 @@ export interface IoClockParams {
 }
 
 export interface IoInput8Params {
-  /** Optional integer `0..255` (default `0`, validated into `ByteValue(u8)`). */
+  /** Optional integer `0..255` (default `0` for `io_input_8`, default `65` for `io_ascii_input`; validated into `ByteValue(u8)`). */
   readonly value?: number;
 }
 
@@ -284,6 +295,10 @@ export type NetlistComponent =
   | NetlistComponentBase<'mux_2to1_8', EmptyParams>
   | NetlistComponentBase<'mux_4to1_1', EmptyParams>
   | NetlistComponentBase<'mux_4to1_4', EmptyParams>
+  | NetlistComponentBase<'mux_4to1_8', EmptyParams>
+  | NetlistComponentBase<'mux_8to1_1', EmptyParams>
+  | NetlistComponentBase<'dec_2to4', EmptyParams>
+  | NetlistComponentBase<'dec_3to8', EmptyParams>
   | NetlistComponentBase<'ff_d', EmptyParams>
   | NetlistComponentBase<'ff_sr', EmptyParams>
   | NetlistComponentBase<'ff_jk', EmptyParams>
@@ -291,6 +306,11 @@ export type NetlistComponent =
   | NetlistComponentBase<'seq_latch_8', EmptyParams>
   | NetlistComponentBase<'seq_counter_8', EmptyParams>
   | NetlistComponentBase<'seq_roll_latch_8', EmptyParams>
+  | NetlistComponentBase<'seq_reg_8', EmptyParams>
+  | NetlistComponentBase<'seq_reg_4', EmptyParams>
+  | NetlistComponentBase<'seq_pc_8', EmptyParams>
+  | NetlistComponentBase<'seq_regfile_4x8', EmptyParams>
+  | NetlistComponentBase<'seq_ring_4', EmptyParams>
   | NetlistComponentBase<'arith_adder_8', EmptyParams>
   | NetlistComponentBase<'arith_alu_8', EmptyParams>
   | NetlistComponentBase<'mem_rw_64k', MemRw64kParams>
@@ -298,6 +318,8 @@ export type NetlistComponent =
   | NetlistComponentBase<'io_switch', IoSwitchParams>
   | NetlistComponentBase<'io_clock', IoClockParams>
   | NetlistComponentBase<'io_input_8', IoInput8Params>
+  | NetlistComponentBase<'io_ascii_input', IoInput8Params>
+  | NetlistComponentBase<'io_const_1', EmptyParams>
   | NetlistComponentBase<'io_led', EmptyParams>
   | NetlistComponentBase<'io_7seg', EmptyParams>
   | NetlistComponentBase<'io_color_led', EmptyParams>
@@ -315,7 +337,7 @@ export interface FlattenedNetlist {
 }
 ```
 
-### 3.2 Normative Component Wire Signatures & Visual Stripping (`COMP-001`–`036`, `ARCH-003`)
+### 3.2 Normative Component Wire Signatures & Visual Stripping (`COMP-001`–`047`, `ARCH-003`)
 
 | Spec ID | `typeId` | `inputs` (Index: Name, Width) | `outputs` (Index: Name, Width) | Wire `params` | Stripped Main-Thread-Only Fields (`ARCH-003`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -354,10 +376,22 @@ export interface FlattenedNetlist {
 | **COMP-033** | `arith_alu_8` | `[0..7]: a0..a7 (1b)`, `[8..15]: b0..b7 (1b)`, `[16..18]: op0..op2 (1b)` | `[0..7]: out0..out7 (1b)`, `[8]: zero (1b)`, `[9]: carry (1b)`, `[10]: neg (1b)`, `[11]: ovf (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
 | **COMP-034** | `io_ascii_display` | `[0..7]: d0..d7 (1b)`, `[8]: clk (1b)`, `[9]: rst (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label` |
 | **COMP-035** | `mem_rw_64k` | `[0..15]: a0..a15 (1b)`, `[16..23]: din0..din7 (1b)`, `[24]: rw (1b)`, `[25]: clk (1b)` | `[0..7]: dout0..dout7 (1b)` | `{ "readOnly"?: boolean, "initialChunks"?: MemoryChunkDto[] }` | `x`, `y`, `rotation`, `label` |
-| **COMP-036** | `io_dot_matrix_16` | `[0..7]: a0..a7 (1b)`, `[8]: val (1b)`, `[9]: clk (1b)`, `[10]: rst (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label`, **`color`** |
+| **COMP-036** | `io_dot_matrix_16` | `[0..7]: a0..a7 (1b)`, `[8]: val (1b)`, `[9]: clk (1b)`, `[10]: rst (1b)` | `[]` | `{}` | `x`, `y`, `rotation`, `label`, **`color`**, **`pinned`** |
+| **COMP-037** | `seq_reg_8` | `[0..7]: d0..d7 (1b)`, `[8]: we (1b)`, `[9]: clk (1b)`, `[10]: rst (1b)` | `[0..7]: q0..q7 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-038** | `seq_reg_4` | `[0..3]: d0..d3 (1b)`, `[4]: we (1b)`, `[5]: clk (1b)`, `[6]: rst (1b)` | `[0..3]: q0..q3 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-039** | `seq_pc_8` | `[0..7]: d0..d7 (1b)`, `[8]: load (1b)`, `[9]: inc (1b)`, `[10]: clk (1b)`, `[11]: rst (1b)` | `[0..7]: q0..q7 (1b)`, `[8]: cout (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-040** | `seq_regfile_4x8` | `[0..7]: din0..din7 (1b)`, `[8..9]: wa0..wa1 (1b)`, `[10]: we (1b)`, `[11..12]: ra0..ra1 (1b)`, `[13..14]: rb0..rb1 (1b)`, `[15]: clk (1b)`, `[16]: rst (1b)` | `[0..7]: qa0..qa7 (1b)`, `[8..15]: qb0..qb7 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-041** | `seq_ring_4` | `[0]: clk (1b)`, `[1]: halt (1b)`, `[2]: rst (1b)` | `[0..3]: t0..t3 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-042** | `dec_2to4` | `[0]: sel0 (1b)`, `[1]: sel1 (1b)`, `[2]: en (1b)` | `[0..3]: y0..y3 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-043** | `dec_3to8` | `[0..2]: sel0..sel2 (1b)`, `[3]: en (1b)` | `[0..7]: y0..y7 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-044** | `mux_4to1_8` | `[0..7]: a0..a7 (1b)`, `[8..15]: b0..b7 (1b)`, `[16..23]: c0..c7 (1b)`, `[24..31]: d0..d7 (1b)`, `[32..33]: sel0..sel1 (1b)` | `[0..7]: out0..out7 (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-045** | `mux_8to1_1` | `[0..7]: in0..in7 (1b)`, `[8..10]: sel0..sel2 (1b)` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
+| **COMP-046** | `io_ascii_input` | `[]` | `[0..7]: out0..out7 (1b)` | `{ "value"?: u8 (0..255, default 65) }` | `x`, `y`, `rotation`, `label`, **`pinned`** |
+| **COMP-047** | `io_const_1` | `[]` | `[0]: out (1b)` | `{}` | `x`, `y`, `rotation`, `label` |
 
-- **Observational & VRAM-Backed Sink Rules (`COMP-010`, `COMP-019`–`021`, `COMP-034`, `COMP-036`, `REQ-COMP-002`)**: `io_led` (`1`-in/`0`-out) and `io_7seg`, `io_color_led`, and `io_scope_8` (`8`-in/`0`-out) **MUST** be accepted by `ValidatedNetlist` as passive observational sinks scheduling zero simulation evaluation events. `io_ascii_display` (`10`-in/`0`-out) and `io_dot_matrix_16` (`11`-in/`0`-out) are stateful clocked display sinks that execute inside `sim-core` (scheduling zero downstream node fanout) and stream their framebuffers to the Main Thread via SAB VRAM slots (`IPC-004`, §5.6). All visual-only params (`color`, `activeLow`, `radix`, `signed`) **MUST** be stripped before netlist serialization (`ARCH-003`).
-- **Forward-Compatible Catalog Growth (`REQ-COMP-003`, `STYLE-RS-005`)**: Adding `COMP-037+` in future milestones adds a new `typeId` variant to `ComponentKind` (forcing exhaustive compile-time `match` updates in `sim-core` without `_ =>` wildcards) while keeping `schemaVersion: 1` wire structure (`inputs`, `outputs`, `params`) unchanged for all existing circuits.
+- **Non-Simulation Schematic Annotations & Net Tunnels (`REQ-NET-007`, `REQ-NET-008`, `REQ-EDIT-009`, `REQ-EDIT-010`, `ARCH-003`)**: `port_input`, `port_output`, `anno_tunnel`, `anno_box`, `anno_label`, `anno_note`, and `anno_inline_note` are resolved and stripped entirely inside `compileSchematic()` before `FlattenedNetlist` emission and never enter `sim-core` or `sim-wasm`.
+- **Observational & VRAM-Backed Sink Rules (`COMP-010`, `COMP-019`–`021`, `COMP-034`, `COMP-036`, `REQ-COMP-002`)**: `io_led` (`1`-in/`0`-out) and `io_7seg`, `io_color_led`, and `io_scope_8` (`8`-in/`0`-out) **MUST** be accepted by `ValidatedNetlist` as passive observational sinks scheduling zero simulation evaluation events. `io_ascii_display` (`10`-in/`0`-out) and `io_dot_matrix_16` (`11`-in/`0`-out) are stateful clocked display sinks that execute inside `sim-core` (scheduling zero downstream node fanout) and stream their framebuffers to the Main Thread via SAB VRAM slots (`IPC-004`, §5.6). All visual-only params (`color`, `activeLow`, `radix`, `signed`, `pinned`, `text`, `width`, `height`, `lineStyle`, `fontSize`) **MUST** be stripped before netlist serialization (`ARCH-003`).
+- **Forward-Compatible Catalog Growth (`REQ-COMP-003`, `STYLE-RS-005`)**: Adding `COMP-048+` in future milestones adds a new `typeId` variant to `ComponentKind` (forcing exhaustive compile-time `match` updates in `sim-core` without `_ =>` wildcards) while keeping `schemaVersion: 1` wire structure (`inputs`, `outputs`, `params`) unchanged for all existing circuits.
 
 #### Example Wire Payload (`FlattenedNetlist` JSON)
 ```json
@@ -414,7 +448,7 @@ export interface FlattenedNetlist {
 | `UnsupportedBitWidth { component_id: ComponentId, pin: PinIndex, found_bit_width: u32, found_nodes: usize }` | In v1, `bitWidth == 1` and `nodes.len() == 1` (`REQ-NET-003`). |
 | `NodeOutOfBounds { component_id: ComponentId, node_id: u32, node_count: u32 }` | Every referenced `NodeId < node_count`. |
 | `MultiDriverNode { node_id: NodeId, first_driver: ComponentId, second_driver: ComponentId }` | Defense-in-depth enforcement of `REQ-NET-002`: at most 1 output pin drives any `NodeId`. |
-| `InvalidParam { component_id: ComponentId, param: &'static str, reason: String }` | `defaultState` in `{0, 1}`; `halfPeriodTicks >= 1` (`HalfPeriodTicks(NonZeroU64)`); `io_input_8.params.value` (when present) integer in `0..=255` (`ByteValue(u8)`); `mem_rw_64k.params.initialChunks` (when present) entries have `offset` in `0..=65535`, valid RFC 4648 base64 `dataB64` decoding to `1..=65536` bytes with `offset + len <= 65536`. |
+| `InvalidParam { component_id: ComponentId, param: &'static str, reason: String }` | `defaultState` in `{0, 1}`; `halfPeriodTicks >= 1` (`HalfPeriodTicks(NonZeroU64)`); `io_input_8.params.value` (default `0`) and `io_ascii_input.params.value` (default `65`) (when present) integer in `0..=255` (`ByteValue(u8)`); `mem_rw_64k.params.initialChunks` (when present) entries have `offset` in `0..=65535`, valid RFC 4648 base64 `dataB64` decoding to `1..=65536` bytes with `offset + len <= 65536`. |
 
 ### 3.4 Power-On Evaluation & Live Hot-Reload State Migration (`REQ-SIM-004`, `REQ-SIM-006`, `REQ-SIM-011`)
 
@@ -425,23 +459,24 @@ export interface FlattenedNetlist {
    - `io_button`: `current_output = High` if listed in `Reset.heldButtons`, else `Low` (`COMP-007`); writes `current_output` onto `out` node immediately at `Tick(0)`.
    - `io_clock`: `current_output = Low` (`0`), `ticks_until_next_edge = half_period.get()`; next toggle scheduled for `Tick(half_period)`.
    - `io_input_8`: `current_value = default_value` (`params.value ?? 0`), `has_been_actuated = false`; writes LSB-first bits `0..7` of `default_value` onto `out0..out7` immediately at `Tick(0)`.
-3. **Tick `0 → 1` Unit Settling (`COMP-001`–`006`, `COMP-011`–`017`, `COMP-022`–`036`, `REQ-SIM-004`)**:
-   - All combinational units (`COMP-001`–`006`, `COMP-017`, `COMP-023`–`033`), flip-flops (`COMP-011`–`014`: `stored_q = Low`, `prev_clk = Low`, `out_q_current = Low`, `out_q_bar_current = Low`), `seq_latch_8` (`stored_value = 0x00`, `out_current = 0x00`), `seq_counter_8` (`count = 0x00`, `prev_clk = Low`, `out_current = 0x00`), `seq_roll_latch_8` (`stored_value = 0x00`, `stored_cout = Low`, `prev_clk = Low`, `out_current = 0x00`, `out_cout_current = Low`), and `mem_rw_64k` (`mem` initialized from `initialChunks` or `0x00`, `dout_current = 0x00`, `prev_clk = Low`) start with output nodes at `Low` (`0`) at `Tick(0)`.
+   - `io_ascii_input`: `current_value = default_value` (`params.value ?? 65`), `has_been_actuated = false`; writes LSB-first bits `0..7` of `default_value` onto `out0..out7` immediately at `Tick(0)`.
+3. **Tick `0 → 1` Unit Settling (`COMP-001`–`006`, `COMP-011`–`017`, `COMP-022`–`047`, `REQ-SIM-004`)**:
+   - All combinational units (`COMP-001`–`006`, `COMP-017`, `COMP-023`–`033`, `COMP-042`–`045`), `io_const_1` (`current_output = Low` at `Tick(0)` settling `0 → 1` on `Tick(1)`), flip-flops (`COMP-011`–`014`: `stored_q = Low`, `prev_clk = Low`, `out_q_current = Low`, `out_q_bar_current = Low`), `seq_latch_8` (`stored_value = 0x00`, `out_current = 0x00`), `seq_counter_8` (`count = 0x00`, `prev_clk = Low`, `out_current = 0x00`), `seq_roll_latch_8` (`stored_value = 0x00`, `stored_cout = Low`, `prev_clk = Low`, `out_current = 0x00`, `out_cout_current = Low`), `seq_reg_8`/`seq_reg_4` (`stored_value = 0x00`, `prev_clk = Low`, `out_current = 0x00`), `seq_pc_8` (`count = 0x00`, `prev_clk = Low`, `out_current = 0x00`, `cout_current = Low`), `seq_regfile_4x8` (`regs = [0; 4]`, `prev_clk = Low`, `qa_current = 0x00`, `qb_current = 0x00`), `seq_ring_4` (`step = 0`, `prev_clk = Low`, `out_current = 0b0000` settling `t0 = 1` on `Tick(1)`), and `mem_rw_64k` (`mem` initialized from `initialChunks` or `0x00`, `dout_current = 0x00`, `prev_clk = Low`) start with output nodes at `Low` (`0`) at `Tick(0)`.
    - Peripheral displays initialize `io_ascii_display` (`[0x20; 25]`, `prev_clk = Low`) and `io_dot_matrix_16` (`[0x00; 256]`, `prev_clk = Low`) and mark their VRAM slices dirty so initial blank frames publish to SAB.
-   - Every combinational and sequential evaluation unit is inspected against `Tick(0)` node states:
-     - Inverting gates (`gate_not`, `gate_nand`, `gate_nor`, `gate_nor_4`, `gate_nor_8`, `gate_xnor` with `0` inputs -> `1`) or combinational units (`gate_and`/`gate_and_4`/`gate_and_8`/`gate_or`/`gate_xor`/`mux_*`/`arith_adder_8`/`arith_alu_8`) driven by active `Tick(0)` primary sources (`io_switch`/`io_input_8`, or `arith_alu_8` `NEG` with `A=0 -> Z=1`, `XNOR` with `0==0 -> 1`) schedule transitions for **`Tick(1)`**.
+   - Every combinational, constant, and sequential evaluation unit is inspected against `Tick(0)` node states (`needs_tick_work`):
+     - Inverting gates (`gate_not`, `gate_nand`, `gate_nor`, `gate_nor_4`, `gate_nor_8`, `gate_xnor` with `0` inputs -> `1`), `io_const_1` (`0 → 1`), `seq_ring_4` (`0b0000 → 0b0001`, settling `t0 = 1`), `mem_rw_64k` (whenever `mem[addr] != dout_current`, e.g., non-zero `mem[0x0000]`), or combinational units (`gate_and`/`gate_and_4`/`gate_and_8`/`gate_or`/`gate_xor`/`mux_*`/`dec_*`/`arith_adder_8`/`arith_alu_8`) driven by active `Tick(0)` primary sources (`io_switch`/`io_input_8`/`io_ascii_input`, or `arith_alu_8` `NEG` with `A=0 -> Z=1`, `XNOR` with `0==0 -> 1`) schedule transitions for **`Tick(1)`**.
      - Flip-flops (`ff_d`, `ff_sr`, `ff_jk`, `ff_t`) always schedule for `Tick(1)` so `q_bar` settles `0 → 1` (`Q = 0, Q_bar = 1`) when no `clk` rising edge occurred at `Tick(0)` (and capture any `Tick(0)` `clk == 1` rising edge against `prev_clk == 0`).
-     - `seq_latch_8` schedules for `Tick(1)` if `en == High && d_byte != 0x00`; `seq_counter_8`, `seq_roll_latch_8`, `mem_rw_64k`, `io_ascii_display`, and `io_dot_matrix_16` schedule for `Tick(1)` if `clk == High && rst == Low` (capturing a `0 → 1` rising edge against `prev_clk == Low`).
+     - `seq_latch_8` schedules for `Tick(1)` if `en == High && d_byte != 0x00`; `seq_counter_8`, `seq_roll_latch_8`, `seq_reg_8`, `seq_reg_4`, `seq_pc_8`, `seq_regfile_4x8`, `mem_rw_64k`, `io_ascii_display`, and `io_dot_matrix_16` schedule for `Tick(1)` if `clk == High` (with `rst == Low` where applicable) or whenever combinatorial outputs (`mem_rw_64k` `mem[addr] != dout_current`, `seq_regfile_4x8` `qa`/`qb`, `seq_pc_8` `cout`) differ from `out_current`.
 
 #### B. Live Hot-Reload (`mode: 'preserveState'`) (`REQ-SIM-011`, `REQ-EDIT-002`, `REQ-UI-003`)
 State migration is keyed **strictly by `(ComponentId, ComponentKindDiscriminant)`** (matching both `id` and `typeId`):
 1. **Type Replacement Reset**: If a component at `ComponentId` `X` had `typeId: 'io_switch'` and is replaced with `typeId: 'io_clock'` at the same `X`, the mismatching discriminant discards the old state and initializes `X` fresh. Removed `(ComponentId)` entries are dropped cleanly.
 2. **Stateful & SR-Latch-Safe Output Restoration (`REQ-SIM-006` + `REQ-SIM-011`)**:
-   - Cross-coupled `NAND`/`NOR` SR latches store memory in the driven outputs of primitive `gate_nand` (`COMP-003`) and `gate_nor` (`COMP-005`) gates; sequential components (`COMP-011`–`016`, `COMP-022`), memories (`COMP-035`: preserving live `64 KiB` RAM array, `dout_current`, and `prev_clk`, while updating `readOnly` and `initialChunks` for subsequent `Reset`), VRAM displays (`COMP-034`, `COMP-036`: preserving buffer + `prev_clk` and marking VRAM dirty so any newly swapped arena receives the preserved display bytes), and combinational blocks (`COMP-017`, `COMP-023`–`033`) carry their last driven outputs and internal state.
+   - Cross-coupled `NAND`/`NOR` SR latches store memory in the driven outputs of primitive `gate_nand` (`COMP-003`) and `gate_nor` (`COMP-005`) gates; sequential components (`COMP-011`–`016`, `COMP-022`, `COMP-037`–`041`), memories (`COMP-035`: preserving live `64 KiB` RAM array, `dout_current`, and `prev_clk`, while updating `readOnly` and `initialChunks` for subsequent `Reset`), VRAM displays (`COMP-034`, `COMP-036`: preserving buffer + `prev_clk` and marking VRAM dirty so any newly swapped arena receives the preserved display bytes), `io_const_1` (`COMP-047`: preserving `current_output`), and combinational blocks (`COMP-017`, `COMP-023`–`033`, `COMP-042`–`045`) carry their last driven outputs and internal state.
    - Therefore, on `preserveState`, **every** surviving `(ComponentId, ComponentKind)` restores its internal state and writes its last driven outputs onto its new output `NodeId`(s) at `current_tick` (all newly undriven nodes default to `Low`).
    - Next, the engine evaluates every evaluation unit against the restored node states at `current_tick`:
-     - If `needs_tick_work(unit, node_states)` is `false` (all outputs already match and, for edge-triggered `ff_*` / `seq_counter_8` / `seq_roll_latch_8` / `mem_rw_64k` / `io_ascii_display` / `io_dot_matrix_16`, `curr_clk == prev_clk`), **zero events are scheduled** and latch/flip-flop/counter/memory/display states hold without glitching or oscillating.
-     - If `needs_tick_work(unit, node_states)` is `true` (an output would change or `curr_clk != prev_clk`), the unit is scheduled into `current_queue` for **`current_tick + 1`**.
+     - If `needs_tick_work(unit, node_states)` is `false` (all outputs already match, including `mem_rw_64k` `mem[addr] == dout_current` and `seq_regfile_4x8` `qa`/`qb`, and for edge-triggered `ff_*` / `seq_counter_8` / `seq_roll_latch_8` / `seq_reg_*` / `seq_pc_8` / `seq_regfile_4x8` / `seq_ring_4` / `mem_rw_64k` / `io_ascii_display` / `io_dot_matrix_16`, `curr_clk == prev_clk`), **zero events are scheduled** and latch/flip-flop/counter/register/memory/display states hold without glitching or oscillating.
+     - If `needs_tick_work(unit, node_states)` is `true` (an output would change—such as `mem_rw_64k` `mem[addr] != dout_current`, `io_const_1` `current_output != High`, or `curr_clk != prev_clk`), the unit is scheduled into `current_queue` for **`current_tick + 1`**.
 3. **`io_switch.defaultState` Live Inspector Edit Rule (`REQ-UI-003`, `COMP-008`)**:
    - On `preserveState` for a matching `(ComponentId, IoSwitch)`:
      - Stored `default_state` **always** updates to `params.defaultState` (taking effect on future `Reset`).
@@ -460,12 +495,12 @@ State migration is keyed **strictly by `(ComponentId, ComponentKindDiscriminant)
        - `ticks_until_next_edge = H - (T % H)` (always in `1..=H`)
      - At `T = 0` (and on `coldReset`), this yields `(LogicLevel::Low, H)`.
      - Writes `current_output` into `next_node_states[output]` so the post-restore `needs_tick_work(&node_states)` scan schedules downstream gates/sequential units for `current_tick + 1` whenever `current_output == High`.
-5. **`io_input_8.value` Live Inspector Edit Rule (`REQ-UI-003`, `COMP-018`)**:
-   - Each `io_input_8` stores `{ current_value: ByteValue, default_value: ByteValue, has_been_actuated: bool }`.
-   - On `preserveState` for a matching `(ComponentId, IoInput8)`:
+5. **`io_input_8.value` & `io_ascii_input.value` Live Inspector Edit Rule (`REQ-UI-003`, `COMP-018`, `COMP-046`)**:
+   - Both `io_input_8` and `io_ascii_input` use `Input8` runtime `{ current_value: ByteValue, default_value: ByteValue, has_been_actuated: bool }` (`params.value` defaults to `0` for `io_input_8`, **`65`** for `io_ascii_input`).
+   - On `preserveState` for a matching `(ComponentId, IoInput8 | IoAsciiInput)`:
      - If `new_default_value != old.default_value` (Inspector `Value` property edit): updates both `default_value = new_default_value` and `current_value = new_default_value` immediately onto `out0..out7` at `current_tick`, scheduling fanout for changed bits.
      - Else if `!old.has_been_actuated && current_tick == Tick(0)`: updates `current_value = new_default_value` onto `out0..out7`.
-     - Else (unrelated schematic edit while running or after canvas `▲`/`▼` poke): preserves `old.current_value` and `old.has_been_actuated` untouched.
+     - Else (unrelated schematic edit while running or after canvas `▲`/`▼` / keyboard poke): preserves `old.current_value` and `old.has_been_actuated` untouched.
 
 ---
 
@@ -664,7 +699,7 @@ export type WorkerToMainMessage =
    - Copies `[offset .. offset + length)` from the component's live 64 KiB buffer in `sim-core` (or `MockSimEngine`) without modifying `current_tick` or `node_states`, and replies `MemoryData`.
 9. **`WriteMemory` (On-Demand Memory Detail Modal Edit RPC, `COMP-035`)**:
    - Validates `componentId` belongs to an active `mem_rw_64k` (`COMP-035`) component, `data instanceof Uint8Array`, `Number.isInteger(offset)` in `0..65535`, `data.byteLength >= 1`, and `offset + data.byteLength <= 65536` (else returns `CommandError { code: 'INVALID_COMMAND_ARGS' }`).
-   - Overwrites `[offset .. offset + data.byteLength)` in the component's live 64 KiB buffer immediately (allowed regardless of `readOnly` so the user can edit ROM/RAM live in the modal without altering `current_tick`), and replies `CommandAck`.
+   - Overwrites `[offset .. offset + data.byteLength)` in the component's live 64 KiB buffer immediately (allowed regardless of `readOnly` so the user can edit ROM/RAM live in the modal without altering `current_tick` or synchronously mutating `node_states`/`dout_current`). Because `mem_rw_64k` reads combinationally, whenever the write mutates `mem` at or covering the currently addressed `addr` (`mem[addr] != dout_current`), the engine **MUST** enqueue that `mem_rw_64k` unit onto `current_queue` (if not already scheduled in the current epoch) so `dout0..dout7` syncs to the updated byte on the very next tick (`T + 1`) and `clear_idle_queue()` does not fast-forward past it, then replies `CommandAck`.
 
 ### 4.3 Race-Free SAB Reallocation & Producer/Reader Cutover Sequence (`IPC-005`, `IPC-006`)
 
@@ -826,7 +861,7 @@ For slot index `slot = idx & (RING_CAPACITY - 1)` at `slotByteOffset = RING_SLOT
 | Slot Offset | Size | Atomic Typed View | Encoding |
 | :--- | :---: | :--- | :--- |
 | `+0x00` | `8B` | `BigUint64Array[slotByteOffset >> 3]` | `componentId` (`1 .. Number.MAX_SAFE_INTEGER`), written via `BigInt(componentId)` and read via `Number(...) as ComponentId` strictly inside `web/src/worker/` |
-| `+0x08` | `4B` | `Uint32Array[slotByteOffset >> 2 + 2]` | `packedEvent = (value & 0xFF) \| ((inputKind & 0xFF) << 8) \| ((pinIndex & 0xFF) << 16)`<br/>• `value`: `0 \| 1` (`LogicLevel`) for `ButtonSet`/`SwitchSet`; `0..255` (`u8`) for `ByteSet`<br/>• `inputKind`: `1 = ButtonSet` (`COMP-007`), `2 = SwitchSet` (`COMP-008`), `3 = ByteSet` (`COMP-018`)<br/>• `pinIndex`: `0` in v1 |
+| `+0x08` | `4B` | `Uint32Array[slotByteOffset >> 2 + 2]` | `packedEvent = (value & 0xFF) \| ((inputKind & 0xFF) << 8) \| ((pinIndex & 0xFF) << 16)`<br/>• `value`: `0 \| 1` (`LogicLevel`) for `ButtonSet`/`SwitchSet`; `0..255` (`u8`) for `ByteSet`<br/>• `inputKind`: `1 = ButtonSet` (`COMP-007`), `2 = SwitchSet` (`COMP-008`), `3 = ByteSet` (`COMP-018`, `COMP-046`)<br/>• `pinIndex`: `0` in v1 |
 | `+0x0C` | `4B` | `Uint32Array[slotByteOffset >> 2 + 3]` | `0` (reserved) |
 
 ### 6.2 Acquire / Release Memory Ordering & Wrap-Around Arithmetic (`IPC-006`)
@@ -913,11 +948,11 @@ Dropping an SPSC event when the 256-slot ring is temporarily full **MUST NEVER**
 3. **Coalescing Overflow Path**: If the ring is full (`used >= RING_CAPACITY`), `pendingPokes.set(componentId, { kind, value })` updates that component's pending entry in place (preserving FIFO order across distinct components while replacing stale intermediate values for the same `componentId` with its latest authoritative actuator state—so `press(1)` followed by `release(0)` while full **always** resolves to `0`, and rapid `io_input_8` clicks resolve to the latest byte!) and increments `COALESCED_OVERFLOW_COUNT` via `Atomics.store`.
 4. **Automatic Drain Hooks**: `flushPendingPokes()` is invoked on every `requestAnimationFrame` tick, immediately before sending state-preserving control `postMessage`s (`LoadNetlist(preserveState)`, `StepTick`, `StepClockEdge`, `Pause`), and immediately upon switching `ArenaProducer` to `nextArena` during `preserveState` growth. On `Reset` or `LoadNetlist(coldReset)`, pre-command `pendingPokes` entries are cleared once `heldButtons` is captured so stale pre-reset actuator pokes are never flushed into the reset circuit (nor into `nextArena`).
 
-### 6.4 Paused Primary-Input Actuation vs. Gate Delay (`COMP-007`, `COMP-008`, `COMP-018`, `REQ-SIM-004`, `REQ-SIM-010`)
-- `io_button`, `io_switch`, and `io_input_8` are **0-delay physical primary sources**, whereas combinational and sequential evaluation units (`COMP-001`–`006`, `COMP-011`–`017`) have a **1-tick propagation delay** (`REQ-SIM-004`).
+### 6.4 Paused Primary-Input Actuation vs. Gate Delay (`COMP-007`, `COMP-008`, `COMP-018`, `COMP-046`, `REQ-SIM-004`, `REQ-SIM-010`)
+- `io_button`, `io_switch`, `io_input_8`, and `io_ascii_input` are **0-delay physical primary sources**, whereas combinational and sequential evaluation units (`COMP-001`–`006`, `COMP-011`–`017`, `COMP-022`–`033`, `COMP-035`, `COMP-037`–`045`, `COMP-047`) have a **1-tick propagation delay** (`REQ-SIM-004`).
 - While `SIM_STATUS === Paused`, the Worker runs a lightweight `16ms` (~60Hz) idle poll calling `consumer.drainUpTo()`.
 - If any poke is drained while `Paused`:
-  1. The actuated `io_button` or `io_switch` updates its `current_output` (`SwitchSet` also sets `has_been_actuated = true`) and updates its driven output node `node_states[outNodeId]` **immediately at `current_tick`**. An `io_input_8` (`ByteSet`) updates its `current_value` (`has_been_actuated = true`) and writes all 8 LSB-first bits onto `node_states[out0..out7]` **atomically at `current_tick`**.
+  1. The actuated `io_button` or `io_switch` updates its `current_output` (`SwitchSet` also sets `has_been_actuated = true`) and updates its driven output node `node_states[outNodeId]` **immediately at `current_tick`**. An `io_input_8` or `io_ascii_input` (`ByteSet`) updates its `current_value` (`has_been_actuated = true`) and writes all 8 LSB-first bits onto `node_states[out0..out7]` **atomically at `current_tick`**.
   2. For every driven output `NodeId` whose state transitioned (`0 -> 1` or `1 -> 0`), downstream fanout evaluation units reading that `NodeId` are **queued for `current_tick + 1`**.
   3. **`CURRENT_TICK` MUST NOT increment** and downstream units **MUST NOT** evaluate until the user triggers `StepTick`, `StepClockEdge`, or `Run`.
   4. The Worker immediately publishes the updated `node_states` and `FRAME_PUBLISH_SEQ` to SAB so the actuator and attached net wires illuminate immediately at 60fps while paused.
@@ -1120,6 +1155,7 @@ To enable Phase 2 (Svelte UI) and Phase 3 (PixiJS schematic editor & netlist com
 | **REQ-NET-002** | Multi-Driver Contention Prevention | §3.3 (`MultiDriverNode`) |
 | **REQ-NET-003** | Bus-Extensible Pin & Wire Schema | §3.1 (`NetlistPinBinding.bitWidth`), §3.3 |
 | **REQ-NET-005** | Recursive Subcircuit Flattening | §2.1, §2.3 (monotonic 53-bit allocation & instance-path interning) |
+| **REQ-NET-008** | Named Net Tunnels (`anno_tunnel`) | §3.2 (scope-local net aliasing stripped prior to `FlattenedNetlist` per `ARCH-003`) |
 | **REQ-EDIT-002** | Live Editing While Running | §3.4.B, §4.2, §4.3 |
 | **REQ-EDIT-007** | Hybrid Actuator vs. Frame Hit-Testing | §6.1, §6.3, §6.4 |
 | **REQ-REND-001** | 60fps Cached-Geometry Rendering | §5.5, §5.6 |
@@ -1178,8 +1214,19 @@ To enable Phase 2 (Svelte UI) and Phase 3 (PixiJS schematic editor & netlist com
 | **COMP-032** | `gate_xnor` (XNOR Gate) | §3.1, §3.2, §3.4.A–B (`tick 0 -> 1` `0 == 0 -> 1`) |
 | **COMP-033** | `arith_alu_8` (8-Bit ALU) | §3.1, §3.2, §3.4.A–B (12-output combinatorial unit) |
 | **COMP-034** | `io_ascii_display` (ASCII Rolling Display) | §3.1, §3.2, §3.4.A–B, §5.6 (`25×1` `R8_UNORM` VRAM), §7.1–7.2 |
-| **COMP-035** | `mem_rw_64k` (64 KiB R/W Memory) | §3.1 (`MemRw64kParams`), §3.2–3.4, §4.1–4.2 (`ReadMemory`/`WriteMemory`), §7.1 |
-| **COMP-036** | `io_dot_matrix_16` (16×16 Dot Matrix) | §3.1, §3.2 (`color` stripped per `ARCH-003`), §3.4.A–B, §5.6 (`16×16` `R8_UNORM` VRAM), §7.1–7.2 |
+| **COMP-035** | `mem_rw_64k` (64 KiB R/W Memory) | §3.1 (`MemRw64kParams`), §3.2–3.4 (1-tick combinatorial read + rising-edge write-through), §4.1–4.2 (`ReadMemory`/`WriteMemory` `dout` sync), §7.1 |
+| **COMP-036** | `io_dot_matrix_16` (16×16 Dot Matrix) | §3.1, §3.2 (`color`, `pinned` stripped per `ARCH-003`), §3.4.A–B, §5.6 (`16×16` `R8_UNORM` VRAM), §7.1–7.2 |
+| **COMP-037** | `seq_reg_8` (8-Bit Register) | §3.1, §3.2, §3.4.A–B |
+| **COMP-038** | `seq_reg_4` (4-Bit Register) | §3.1, §3.2, §3.4.A–B |
+| **COMP-039** | `seq_pc_8` (8-Bit Program Counter) | §3.1, §3.2, §3.4.A–B (combinatorial `cout` + clocked `load`/`inc`) |
+| **COMP-040** | `seq_regfile_4x8` (4x8 Register File) | §3.1, §3.2, §3.4.A–B (16-output `OutputNodes::from_16`, clocked write / comb. dual read) |
+| **COMP-041** | `seq_ring_4` (4-Phase Ring Counter) | §3.1, §3.2, §3.4.A–B (`Tick(0 → 1)` `t0 = 1`, `halt` freeze) |
+| **COMP-042** | `dec_2to4` (2:4 Decoder) | §3.1, §3.2, §3.4.A–B |
+| **COMP-043** | `dec_3to8` (3:8 Decoder) | §3.1, §3.2, §3.4.A–B |
+| **COMP-044** | `mux_4to1_8` (4:1 MUX 8-Bit) | §3.1, §3.2, §3.4.A–B |
+| **COMP-045** | `mux_8to1_1` (8:1 MUX 1-Bit) | §3.1, §3.2, §3.4.A–B |
+| **COMP-046** | `io_ascii_input` (ASCII Key Input) | §3.1 (`IoInput8Params` default `65`), §3.2 (`pinned` stripped per `ARCH-003`), §3.3, §3.4.A–B, §6.1–6.4 (`ByteSet = 3`), §7.1 |
+| **COMP-047** | `io_const_1` (Constant HIGH `1`) | §3.1, §3.2, §3.4.A–B (`Tick(0 → 1)` `0 -> 1` settling) |
 | **STYLE-RS-001** | Zero Runtime Dependencies in `sim-core` | §1.2, §7.1 |
 | **STYLE-RS-002** | Minimal FFI Dependencies in `sim-wasm` | §1.2, §7.1 |
 | **STYLE-RS-003** | Ubiquitous Semantic Newtypes | §2.1, §2.4, §7.1 |

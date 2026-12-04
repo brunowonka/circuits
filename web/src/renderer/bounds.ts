@@ -267,6 +267,7 @@ const PINNED_DISPLAY_SPECS: Readonly<Record<string, PinnedDisplaySpec>> = {
   io_switch: { dispCx: 22, dispCy: 24, cardW: 46, cardH: 46 },
   io_led: { dispCx: 26, dispCy: 24, cardW: 46, cardH: 46 },
   io_input_8: { dispCx: 52, dispCy: 108, cardW: 96, cardH: 200 },
+  io_ascii_input: { dispCx: 52, dispCy: 108, cardW: 96, cardH: 148 },
   io_7seg: { dispCx: 68, dispCy: 108, cardW: 92, cardH: 200 },
   io_color_led: { dispCx: 56, dispCy: 108, cardW: 68, cardH: 68 },
   io_scope_8: { dispCx: 68, dispCy: 108, cardW: 92, cardH: 196 },
@@ -329,7 +330,7 @@ export type ActuatorHitZone =
       readonly rx: number;
     };
 
-export type ActuatorZoneId = 'button' | 'switch' | 'input8-inc' | 'input8-dec';
+export type ActuatorZoneId = 'button' | 'switch' | 'input8-inc' | 'input8-dec' | 'ascii-capture';
 
 export function pointInActuatorZone(px: number, py: number, zone: ActuatorHitZone): boolean {
   if (zone.kind === 'circle') {
@@ -548,7 +549,10 @@ function getPinnedHudActuatorHit(
   hudScale: number,
   localX: number,
   localY: number,
-): { readonly actuator: ActuatorHitZone; readonly actuatorId: ActuatorZoneId } | null {
+): {
+  readonly actuator: ActuatorHitZone;
+  readonly actuatorId: ActuatorZoneId;
+} | null {
   const { component: comp, spec, cardCenterX, cardCenterY } = card;
 
   if (comp.typeId === 'io_button') {
@@ -645,6 +649,34 @@ function getPinnedHudActuatorHit(
             minY: cardCenterY + decMinY * hudScale,
             maxX: cardCenterX + incMaxX * hudScale,
             maxY: cardCenterY + decMaxY * hudScale,
+          },
+          rx: rx * hudScale,
+        },
+      };
+    }
+  }
+
+  if (comp.typeId === 'io_ascii_input') {
+    const rx = RENDERER_METRICS.icCornerRadiusPx;
+    const minX = 14 - spec.dispCx;
+    const maxX = 90 - spec.dispCx;
+    const minY = 42 - spec.dispCy;
+    const maxY = 148 - spec.dispCy;
+    const keyZone: ActuatorHitZone = {
+      kind: 'rounded-rect',
+      bounds: { minX, minY, maxX, maxY },
+      rx,
+    };
+    if (pointInActuatorZone(localX, localY, keyZone)) {
+      return {
+        actuatorId: 'ascii-capture',
+        actuator: {
+          kind: 'rounded-rect',
+          bounds: {
+            minX: cardCenterX + minX * hudScale,
+            minY: cardCenterY + minY * hudScale,
+            maxX: cardCenterX + maxX * hudScale,
+            maxY: cardCenterY + maxY * hudScale,
           },
           rx: rx * hudScale,
         },

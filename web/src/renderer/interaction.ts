@@ -163,7 +163,11 @@ export type InteractionEffect =
       readonly height: number;
     }
   | { readonly type: 'open-memory-detail'; readonly componentId: ComponentId }
-  | { readonly type: 'open-note-editor'; readonly componentId: ComponentId };
+  | { readonly type: 'open-note-editor'; readonly componentId: ComponentId }
+  | {
+      readonly type: 'toggle-ascii-capture';
+      readonly componentId: ComponentId;
+    };
 
 export interface InteractionHoverState {
   readonly kind: 'none' | 'component' | 'pin' | 'wire' | 'inner-actuator' | 'resize-handle';
@@ -591,6 +595,31 @@ export function createCanvasInteractionController(
         };
       } else if (snap.kind === 'wire') {
         hoverState = { kind: 'wire', wireId: snap.wireId };
+      } else if (wiringState === null) {
+        const worldHit = hitTestCanvasPoint(
+          world.x,
+          world.y,
+          ctx.schematic,
+          ctx.camera.zoom,
+          ctx.customIcs,
+          {
+            selectedComponentIds: ctx.selectedComponentIds,
+            readOnly: ctx.readOnly,
+          },
+        );
+        if (
+          worldHit !== null &&
+          worldHit.kind === 'inner-actuator' &&
+          worldHit.component.typeId === 'io_ascii_input'
+        ) {
+          hoverState = {
+            kind: 'inner-actuator',
+            componentId: worldHit.component.id,
+            ...(worldHit.actuatorId !== undefined ? { actuatorId: worldHit.actuatorId } : {}),
+          };
+        } else {
+          hoverState = NO_HOVER;
+        }
       } else {
         hoverState = NO_HOVER;
       }
@@ -638,7 +667,11 @@ export function createCanvasInteractionController(
     } else if (hit.kind === 'component') {
       hoverState = { kind: 'component', componentId: hit.component.id };
     } else if (hit.kind === 'hud-component') {
-      hoverState = { kind: 'component', componentId: hit.component.id, isHud: true };
+      hoverState = {
+        kind: 'component',
+        componentId: hit.component.id,
+        isHud: true,
+      };
     } else {
       hoverState = { kind: 'wire', wireId: hit.wire.id };
     }
@@ -651,6 +684,7 @@ export function createCanvasInteractionController(
       return resizeCursorForCorner(resizeState.corner);
     }
     if (mode === 'dragging-components') return 'move';
+    if (mode !== 'wiring' && hoverState.kind === 'inner-actuator') return 'pointer';
     if (mode === 'wiring' || mode === 'placing-ghost' || ctx.toolMode === 'wire') {
       return 'crosshair';
     }
@@ -1005,6 +1039,12 @@ export function createCanvasInteractionController(
             componentId: hit.component.id,
             delta,
           });
+        } else if (hit.component.typeId === 'io_ascii_input') {
+          swallowedPointerId = ev.pointerId;
+          effects.push({
+            type: 'toggle-ascii-capture',
+            componentId: hit.component.id,
+          });
         }
       };
 
@@ -1028,6 +1068,32 @@ export function createCanvasInteractionController(
           ctx.customIcs,
         );
         if (wiringState === null) {
+          if (snap.kind !== 'pin' && snap.kind !== 'wire') {
+            const worldHit = hitTestCanvasPoint(
+              world.x,
+              world.y,
+              ctx.schematic,
+              ctx.camera.zoom,
+              ctx.customIcs,
+              {
+                selectedComponentIds: ctx.selectedComponentIds,
+                readOnly: ctx.readOnly,
+              },
+            );
+            if (
+              worldHit !== null &&
+              worldHit.kind === 'inner-actuator' &&
+              worldHit.component.typeId === 'io_ascii_input'
+            ) {
+              swallowedPointerId = ev.pointerId;
+              suppressNextDoubleClick = true;
+              effects.push({
+                type: 'toggle-ascii-capture',
+                componentId: worldHit.component.id,
+              });
+              return effects;
+            }
+          }
           wiringState = {
             start: snap.gridPoint,
             currentEnd: snap.gridPoint,
@@ -1162,6 +1228,12 @@ export function createCanvasInteractionController(
             type: 'step-byte-input',
             componentId: hit.component.id,
             delta,
+          });
+        } else if (hit.component.typeId === 'io_ascii_input') {
+          swallowedPointerId = ev.pointerId;
+          effects.push({
+            type: 'toggle-ascii-capture',
+            componentId: hit.component.id,
           });
         }
         return effects;
@@ -1410,7 +1482,10 @@ export function createCanvasInteractionController(
           const validNote = releaseNoteId !== null && releaseNoteId === finishedPan.openableNoteId;
           if (validNote) {
             if ((ev.detail ?? 1) >= 2) {
-              effects.push({ type: 'open-note-editor', componentId: releaseNoteId });
+              effects.push({
+                type: 'open-note-editor',
+                componentId: releaseNoteId,
+              });
             }
           } else {
             suppressNextDoubleClick = true;
@@ -1538,9 +1613,15 @@ export function createCanvasInteractionController(
             suppressNextDoubleClick = true;
           } else if ((ev.detail ?? 1) >= 2) {
             if (validMem) {
-              effects.push({ type: 'open-memory-detail', componentId: releaseMemId });
+              effects.push({
+                type: 'open-memory-detail',
+                componentId: releaseMemId,
+              });
             } else if (validNote) {
-              effects.push({ type: 'open-note-editor', componentId: releaseNoteId });
+              effects.push({
+                type: 'open-note-editor',
+                componentId: releaseNoteId,
+              });
             }
           }
         }

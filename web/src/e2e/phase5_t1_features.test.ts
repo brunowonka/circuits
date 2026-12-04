@@ -416,6 +416,11 @@ describe('Phase 5 Tier 1: COMP-011..COMP-021 Feature Coverage (56 Tests)', () =>
         'seq_latch_8',
         'seq_counter_8',
         'seq_roll_latch_8',
+        'seq_reg_8',
+        'seq_reg_4',
+        'seq_pc_8',
+        'seq_regfile_4x8',
+        'seq_ring_4',
       ]);
       expect(searchCatalog('D Flip-Flop').some((d) => d.typeId === 'ff_d')).toBe(true);
       expect(partsPaletteSvelteRaw).toContain('Sequential');

@@ -1716,4 +1716,119 @@ describe('core commands & bounded CommandHistory', () => {
     project = history.undo(project) as ProjectDocument;
     expect(project.schematic.components).toHaveLength(5);
   });
+
+  it('supports rotation (0/90/180/270), isolatedPins, duplicate, rubber-banding, and pinned rules for anno_tunnel, io_ascii_input, and io_const_1', () => {
+    const allocator = new ComponentIdAllocator();
+    const history = new CommandHistory();
+    let wireSeq = 0;
+    const nextWireId = () => asWireId(`tun-w-${++wireSeq}`);
+    let project = createEmptyProject('p-tunnel', 'Tunnel & IO', '2026-12-01T00:00:00Z');
+
+    // io_ascii_input retains pinned: true, while io_const_1 and anno_tunnel strip pinned: true
+    const placeAscii = createPlaceComponentCommand(allocator, {
+      typeId: 'io_ascii_input',
+      x: asGridX(0),
+      y: asGridY(0),
+      params: { value: 65, pinned: true },
+    });
+    expect(placeAscii.component.params).toEqual({ value: 65, pinned: true });
+
+    const placeConst1 = createPlaceComponentCommand(allocator, {
+      typeId: 'io_const_1',
+      x: asGridX(8),
+      y: asGridY(0),
+      params: { pinned: true },
+    });
+    expect(Object.hasOwn(placeConst1.component.params, 'pinned')).toBe(false);
+
+    const placeTunnel = createPlaceComponentCommand(allocator, {
+      typeId: 'anno_tunnel',
+      x: asGridX(14),
+      y: asGridY(0),
+      rotation: 90,
+      label: 'CLK',
+      params: { pinned: true },
+    });
+    expect(placeTunnel.component).toMatchObject({
+      typeId: 'anno_tunnel',
+      x: 14,
+      y: 0,
+      rotation: 90,
+      label: 'CLK',
+      params: {},
+    });
+    expect(Object.hasOwn(placeTunnel.component.params, 'pinned')).toBe(false);
+
+    project = history.execute(placeAscii, project);
+    project = history.execute(placeConst1, project);
+    project = history.execute(placeTunnel, project);
+    const tunnelId = placeTunnel.component.id;
+
+    // Rotate anno_tunnel 90 -> 180 -> 270 -> 0 with Undo/Redo
+    project = history.execute(new RotateComponentsCommand([tunnelId], 90), project);
+    expect(project.schematic.components.find((c) => c.id === tunnelId)?.rotation).toBe(180);
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === tunnelId)?.rotation).toBe(90);
+
+    project = history.execute(
+      new UpdateComponentPropsCommand(tunnelId, { rotation: 270, label: 'MEM_WE' }),
+      project,
+    );
+    expect(project.schematic.components.find((c) => c.id === tunnelId)).toMatchObject({
+      rotation: 270,
+      label: 'MEM_WE',
+    });
+    project = history.undo(project) as ProjectDocument;
+    expect(project.schematic.components.find((c) => c.id === tunnelId)).toMatchObject({
+      rotation: 90,
+      label: 'CLK',
+    });
+
+    // Reset tunnel to rotation 0 (io at (14, 1)), wire from io_const_1.out (10,1) -> tunnel.io (14,1)
+    project = history.execute(new RotateComponentsCommand([tunnelId], -90), project);
+    expect(project.schematic.components.find((c) => c.id === tunnelId)?.rotation).toBe(0);
+    project = history.execute(
+      new AddWiresCommand([
+        {
+          id: asWireId('w-c-t'),
+          x1: asGridX(10),
+          y1: asGridY(1),
+          x2: asGridX(14),
+          y2: asGridY(1),
+          bitWidth: 1,
+        },
+      ]),
+      project,
+    );
+
+    // MoveWithRubberBandCommand stretches/doglegs wire attached to anno_tunnel.io cleanly
+    project = history.execute(
+      createMoveWithRubberBandCommand(project.schematic, [tunnelId], 2, 3, undefined, nextWireId),
+      project,
+    );
+    expect(project.schematic.components.find((c) => c.id === tunnelId)).toMatchObject({
+      x: 16,
+      y: 3,
+    });
+    const compiledAfterRb = compileSchematic(project.schematic, { netlistGeneration: 1 });
+    expect(compiledAfterRb.ok).toBe(true);
+    if (compiledAfterRb.ok) {
+      expect(compiledAfterRb.componentNodes.get(placeConst1.component.id)?.out).toBe(
+        compiledAfterRb.componentNodes.get(tunnelId)?.io,
+      );
+    }
+    project = history.undo(project) as ProjectDocument;
+
+    // Duplicate anno_tunnel onto wire (offset -2, 0 -> io at (12,1) overlapping w-c-t) isolates 'io' and keeps rotation
+    project = history.execute(new RotateComponentsCommand([tunnelId], 180), project);
+    const dupTunnel = createDuplicateComponentsCommand(
+      project.schematic,
+      [tunnelId],
+      allocator,
+      nextWireId,
+      { offsetX: -4, offsetY: 0, wireIds: [], isolateOverlappingPins: true },
+    );
+    expect(dupTunnel.duplicatedComponents[0]?.rotation).toBe(180);
+    expect(dupTunnel.duplicatedComponents[0]?.isolatedPins).toEqual(['io']);
+  });
 });

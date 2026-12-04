@@ -273,6 +273,40 @@ function drawDashedRect(
   drawDashedLine(gfx, x, y + h, x, y, dashLen, gapLen);
 }
 
+function formatAsciiKeycapChar(byte: number): string {
+  const b = byte & 0xff;
+  if (b === 0x00) return 'NUL';
+  if (b === 0x08) return 'BS';
+  if (b === 0x0a) return '\\n';
+  if (b === 0x20) return 'SPC';
+  if (b === 0x7f) return 'DEL';
+  if (b >= 0x21 && b <= 0x7e) return String.fromCharCode(b);
+  return `0x${b.toString(16).toUpperCase().padStart(2, '0')}`;
+}
+
+function formatAsciiHexByte(byte: number): string {
+  return `0x${(byte & 0xff).toString(16).toUpperCase().padStart(2, '0')}`;
+}
+
+function readPinByte(
+  pinNodeIds: readonly (NodeId | undefined)[],
+  offset: number,
+  count: number,
+  nodeStates: Uint8Array,
+  activeNodeCount: number,
+): number {
+  let val = 0;
+  for (let bit = 0; bit < count; bit++) {
+    const nid = pinNodeIds[offset + bit];
+    if (nid !== undefined && nid >= 0 && nid < activeNodeCount && nid < nodeStates.length) {
+      if (((nodeStates[nid] ?? 0) & 1) === 1) {
+        val |= 1 << bit;
+      }
+    }
+  }
+  return val;
+}
+
 interface SceneWireEntry {
   readonly id: WireId;
   readonly signature: string;
@@ -338,6 +372,13 @@ interface PinnedHudCardEntry {
   readonly buttonZoneGfx: Graphics | null;
   readonly asciiDisplayText: Text | null;
   lastAsciiString: string;
+  readonly asciiKeyCharText: Text | null;
+  readonly asciiHexText: Text | null;
+  readonly asciiKeycapFillGfx: Graphics | null;
+  readonly asciiKeycapBorderGfx: Graphics | null;
+  readonly asciiArmedRingGfx: Graphics | null;
+  readonly asciiArmedPillBgGfx: Graphics | null;
+  readonly asciiArmedPillText: Text | null;
 }
 
 interface SceneComponentEntry {
@@ -405,6 +446,17 @@ interface SceneComponentEntry {
   lastVramDirtyGen: number;
   readonly isPinned: boolean;
   readonly hudCard: PinnedHudCardEntry | null;
+  readonly asciiKeyCharText: Text | null;
+  readonly asciiHexText: Text | null;
+  readonly asciiKeycapFillGfx: Graphics | null;
+  readonly asciiKeycapBorderGfx: Graphics | null;
+  readonly asciiArmedRingGfx: Graphics | null;
+  readonly asciiArmedPillBgGfx: Graphics | null;
+  readonly asciiArmedPillText: Text | null;
+  isAsciiArmed: boolean;
+  readoutPinNodeIds: readonly (NodeId | undefined)[] | null;
+  readoutPinNodeIdsB: readonly (NodeId | undefined)[] | null;
+  readonly regfileQbText: Text | null;
 }
 
 interface PooledWireEntry {
@@ -439,6 +491,7 @@ export interface SceneSyncInput {
   readonly gridVisible: boolean;
   readonly pinnedEnabled?: boolean;
   readonly hudTopInset?: number;
+  readonly armedAsciiInputId?: ComponentId | null;
 }
 
 export class SchematicScene {
@@ -492,6 +545,7 @@ export class SchematicScene {
   private hoveredComponentId: ComponentId | null = null;
   private hoveredPinKey: string | null = null;
   private snapPinKey: string | null = null;
+  private armedAsciiInputId: ComponentId | null = null;
   private destroyed = false;
 
   constructor(stage: Container, assets: RendererAssets) {
@@ -580,6 +634,7 @@ export class SchematicScene {
     if (this.destroyed) return;
     const nextPinnedEnabled = input.pinnedEnabled ?? true;
     const nextHudTopInset = input.hudTopInset ?? PINNED_HUD_LAYOUT.marginTop;
+    const nextArmedAsciiInputId = input.armedAsciiInputId ?? null;
     const prev = this.lastSyncInput;
     if (
       prev !== null &&
@@ -594,7 +649,8 @@ export class SchematicScene {
       prev.junctionPoints === input.junctionPoints &&
       prev.gridVisible === input.gridVisible &&
       (prev.pinnedEnabled ?? true) === nextPinnedEnabled &&
-      (prev.hudTopInset ?? PINNED_HUD_LAYOUT.marginTop) === nextHudTopInset
+      (prev.hudTopInset ?? PINNED_HUD_LAYOUT.marginTop) === nextHudTopInset &&
+      (prev.armedAsciiInputId ?? null) === nextArmedAsciiInputId
     ) {
       return;
     }
@@ -603,6 +659,7 @@ export class SchematicScene {
     this.gridVisible = input.gridVisible;
     this.pinnedEnabled = nextPinnedEnabled;
     this.hudTopInset = nextHudTopInset;
+    this.armedAsciiInputId = nextArmedAsciiInputId;
     if (prevGridVisible !== this.gridVisible) {
       this.updateGridLayer();
     }
@@ -856,7 +913,10 @@ export class SchematicScene {
         if (pending !== undefined) {
           primaryLevel = pending;
         }
-      } else if (c.typeId === 'io_input_8' && getPendingByteInput !== undefined) {
+      } else if (
+        (c.typeId === 'io_input_8' || c.typeId === 'io_ascii_input') &&
+        getPendingByteInput !== undefined
+      ) {
         pendingByte = getPendingByteInput(c.id);
       }
 
@@ -876,7 +936,7 @@ export class SchematicScene {
           pinLevel = primaryLevel;
         } else if (
           pendingByte !== undefined &&
-          c.typeId === 'io_input_8' &&
+          (c.typeId === 'io_input_8' || c.typeId === 'io_ascii_input') &&
           pin.direction === 'output'
         ) {
           pinLevel = (pendingByte >>> p) & 1;
@@ -1051,6 +1111,35 @@ export class SchematicScene {
             hud.valueReadoutText.text = formatted;
           }
         }
+      } else if (c.typeId === 'io_ascii_input') {
+        const byte =
+          pendingByte !== undefined
+            ? pendingByte & 0xff
+            : anyCompiled
+              ? rawByte
+              : c.defaultByteValue;
+        const worldDirty =
+          worldVisible && c.asciiKeyCharText !== null && byte !== c.lastDisplayedByte;
+        const hudDirty =
+          hudVisible && hud.asciiKeyCharText !== null && byte !== hud.lastDisplayedByte;
+        if (worldDirty || hudDirty) {
+          const charStr = formatAsciiKeycapChar(byte);
+          const hexStr = formatAsciiHexByte(byte);
+          if (worldDirty && c.asciiKeyCharText !== null) {
+            c.lastDisplayedByte = byte;
+            c.asciiKeyCharText.text = charStr;
+            if (c.asciiHexText !== null) {
+              c.asciiHexText.text = hexStr;
+            }
+          }
+          if (hudDirty && hud.asciiKeyCharText !== null) {
+            hud.lastDisplayedByte = byte;
+            hud.asciiKeyCharText.text = charStr;
+            if (hud.asciiHexText !== null) {
+              hud.asciiHexText.text = hexStr;
+            }
+          }
+        }
       } else if (c.typeId === 'io_scope_8') {
         const byte = anyCompiled ? rawByte : 0;
         if (worldVisible) {
@@ -1155,6 +1244,54 @@ export class SchematicScene {
           if (op !== c.lastDisplayedAluOp) {
             c.lastDisplayedAluOp = op;
             c.aluOpText.text = ALU_OPCODE_TABLE[op]?.mnemonic ?? 'ADD';
+          }
+        }
+      } else if (c.readoutPinNodeIds !== null && c.valueReadoutText !== null) {
+        if (worldVisible) {
+          if (c.typeId === 'seq_reg_8' || c.typeId === 'seq_pc_8') {
+            const val = readPinByte(c.readoutPinNodeIds, 0, 8, nodeStates, activeNodeCount);
+            if (val !== c.lastDisplayedByte) {
+              c.lastDisplayedByte = val;
+              c.valueReadoutText.text = formatAsciiHexByte(val);
+            }
+          } else if (c.typeId === 'seq_reg_4') {
+            const val = readPinByte(c.readoutPinNodeIds, 0, 4, nodeStates, activeNodeCount);
+            if (val !== c.lastDisplayedByte) {
+              c.lastDisplayedByte = val;
+              c.valueReadoutText.text = `0x${val.toString(16).toUpperCase()}`;
+            }
+          } else if (c.typeId === 'seq_regfile_4x8' && c.readoutPinNodeIdsB !== null) {
+            const qa = readPinByte(c.readoutPinNodeIds, 0, 8, nodeStates, activeNodeCount);
+            const qb = readPinByte(c.readoutPinNodeIdsB, 0, 8, nodeStates, activeNodeCount);
+            const ra = readPinByte(c.readoutPinNodeIdsB, 8, 2, nodeStates, activeNodeCount);
+            const rb = readPinByte(c.readoutPinNodeIdsB, 10, 2, nodeStates, activeNodeCount);
+            const packed = ((ra << 18) | (rb << 16) | (qa << 8) | qb) >>> 0;
+            if (packed !== c.lastDisplayedByte) {
+              c.lastDisplayedByte = packed;
+              c.valueReadoutText.text = `QA[R${ra}]: ${formatAsciiHexByte(qa)}`;
+              if (c.regfileQbText !== null) {
+                c.regfileQbText.text = `QB[R${rb}]: ${formatAsciiHexByte(qb)}`;
+              }
+            }
+          } else if (c.typeId === 'seq_ring_4') {
+            const mask = readPinByte(c.readoutPinNodeIds, 0, 4, nodeStates, activeNodeCount);
+            const compiledFlag = anyCompiled ? 16 : 0;
+            const packed = compiledFlag | mask;
+            if (packed !== c.lastDisplayedByte) {
+              c.lastDisplayedByte = packed;
+              c.valueReadoutText.text =
+                (mask & 1) !== 0
+                  ? 'T0'
+                  : (mask & 2) !== 0
+                    ? 'T1'
+                    : (mask & 4) !== 0
+                      ? 'T2'
+                      : (mask & 8) !== 0
+                        ? 'T3'
+                        : anyCompiled
+                          ? '--'
+                          : 'T0';
+            }
           }
         }
       } else if (c.asciiDisplayText !== null && c.asciiStagingBuf !== null) {
@@ -1637,6 +1774,51 @@ export class SchematicScene {
         }
         if (existing.typeId === 'arith_alu_8') {
           existing.aluOpNodeIds = [pinNodes?.op0, pinNodes?.op1, pinNodes?.op2];
+        } else if (existing.typeId === 'seq_reg_8' || existing.typeId === 'seq_pc_8') {
+          existing.readoutPinNodeIds = [
+            pinNodes?.q0,
+            pinNodes?.q1,
+            pinNodes?.q2,
+            pinNodes?.q3,
+            pinNodes?.q4,
+            pinNodes?.q5,
+            pinNodes?.q6,
+            pinNodes?.q7,
+          ];
+        } else if (existing.typeId === 'seq_reg_4') {
+          existing.readoutPinNodeIds = [pinNodes?.q0, pinNodes?.q1, pinNodes?.q2, pinNodes?.q3];
+        } else if (existing.typeId === 'seq_regfile_4x8') {
+          existing.readoutPinNodeIds = [
+            pinNodes?.qa0,
+            pinNodes?.qa1,
+            pinNodes?.qa2,
+            pinNodes?.qa3,
+            pinNodes?.qa4,
+            pinNodes?.qa5,
+            pinNodes?.qa6,
+            pinNodes?.qa7,
+          ];
+          existing.readoutPinNodeIdsB = [
+            pinNodes?.qb0,
+            pinNodes?.qb1,
+            pinNodes?.qb2,
+            pinNodes?.qb3,
+            pinNodes?.qb4,
+            pinNodes?.qb5,
+            pinNodes?.qb6,
+            pinNodes?.qb7,
+            pinNodes?.ra0,
+            pinNodes?.ra1,
+            pinNodes?.rb0,
+            pinNodes?.rb1,
+          ];
+        } else if (existing.typeId === 'seq_ring_4') {
+          existing.readoutPinNodeIds = [pinNodes?.t0, pinNodes?.t1, pinNodes?.t2, pinNodes?.t3];
+        } else if (existing.typeId === 'io_ascii_input') {
+          const nextArmed = this.armedAsciiInputId === comp.id;
+          if (existing.isAsciiArmed !== nextArmed) {
+            this.applyAsciiArmedVisuals(existing, nextArmed);
+          }
         }
         nextList.push(existing);
         continue;
@@ -1770,13 +1952,26 @@ export class SchematicScene {
     let input8DecFillGfx: Graphics | null = null;
     let input8DecBorderGfx: Graphics | null = null;
     let valueReadoutText: Text | null = null;
-    const defaultByteValue = (comp.params.value ?? 0) & 0xff;
+    const defaultByteValue =
+      (comp.params.value ?? (comp.typeId === 'io_ascii_input' ? 65 : 0)) & 0xff;
     const displayRadix: DisplayRadix = comp.params.radix ?? 'dec';
     const displaySigned = comp.params.signed === true;
-    const lastDisplayedByte = comp.typeId === 'io_input_8' ? defaultByteValue : 0;
+    const lastDisplayedByte =
+      comp.typeId === 'io_input_8' || comp.typeId === 'io_ascii_input' ? defaultByteValue : 0;
     const lastDisplayedRadix: DisplayRadix | '' =
       comp.typeId === 'io_input_8' || comp.typeId === 'io_scope_8' ? displayRadix : '';
     const lastDisplayedSigned = comp.typeId === 'io_scope_8' ? displaySigned : false;
+    let asciiKeyCharText: Text | null = null;
+    let asciiHexText: Text | null = null;
+    let asciiKeycapFillGfx: Graphics | null = null;
+    let asciiKeycapBorderGfx: Graphics | null = null;
+    let asciiArmedRingGfx: Graphics | null = null;
+    let asciiArmedPillBgGfx: Graphics | null = null;
+    let asciiArmedPillText: Text | null = null;
+    const isAsciiArmed = this.armedAsciiInputId === comp.id;
+    let readoutPinNodeIds: readonly (NodeId | undefined)[] | null = null;
+    let readoutPinNodeIdsB: readonly (NodeId | undefined)[] | null = null;
+    let regfileQbText: Text | null = null;
     let switchThumbGfx: Graphics | null = null;
     let switchBorderGfx: Graphics | null = null;
     const defaultSwitchState: LogicLevel = comp.params.defaultState === 1 ? 1 : 0;
@@ -1878,7 +2073,9 @@ export class SchematicScene {
         comp.typeId === 'mux_2to1_4' ||
         comp.typeId === 'mux_2to1_8' ||
         comp.typeId === 'mux_4to1_1' ||
-        comp.typeId === 'mux_4to1_4') &&
+        comp.typeId === 'mux_4to1_4' ||
+        comp.typeId === 'mux_4to1_8' ||
+        comp.typeId === 'mux_8to1_1') &&
       desc !== undefined
     ) {
       const muxCtx =
@@ -1890,9 +2087,20 @@ export class SchematicScene {
               ? this.assets.mux2to1_8Body
               : comp.typeId === 'mux_4to1_1'
                 ? this.assets.mux4to1_1Body
-                : this.assets.mux4to1_4Body;
+                : comp.typeId === 'mux_4to1_4'
+                  ? this.assets.mux4to1_4Body
+                  : comp.typeId === 'mux_4to1_8'
+                    ? this.assets.mux4to1_8Body
+                    : this.assets.mux8to1_1Body;
       bodyContainer.addChild(new Graphics(muxCtx));
-      const is4to1 = comp.typeId === 'mux_4to1_1' || comp.typeId === 'mux_4to1_4';
+      const badgeLabel =
+        comp.typeId === 'mux_8to1_1'
+          ? '8:1'
+          : comp.typeId === 'mux_4to1_1' ||
+              comp.typeId === 'mux_4to1_4' ||
+              comp.typeId === 'mux_4to1_8'
+            ? '4:1'
+            : '2:1';
       const badgePos =
         comp.typeId === 'mux_2to1_1'
           ? { x: 36, y: 36 }
@@ -1902,9 +2110,13 @@ export class SchematicScene {
               ? { x: 46, y: 228 }
               : comp.typeId === 'mux_4to1_1'
                 ? { x: 38, y: 60 }
-                : { x: 46, y: 252 };
+                : comp.typeId === 'mux_4to1_4'
+                  ? { x: 46, y: 252 }
+                  : comp.typeId === 'mux_4to1_8'
+                    ? { x: 58, y: 444 }
+                    : { x: 46, y: 120 };
       addComponentLayerUprightText(
-        is4to1 ? '4:1' : '2:1',
+        badgeLabel,
         badgePos.x,
         badgePos.y,
         { x: 0.5, y: 0.5 },
@@ -1915,6 +2127,316 @@ export class SchematicScene {
       const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
       for (const pin of desc.inputs) {
         addUprightText(pin.name, 12, pin.localY * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      }
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if ((comp.typeId === 'dec_2to4' || comp.typeId === 'dec_3to8') && desc !== undefined) {
+      bodyContainer.addChild(
+        new Graphics(
+          comp.typeId === 'dec_2to4' ? this.assets.dec2to4Body : this.assets.dec3to8Body,
+        ),
+      );
+      addComponentLayerUprightText(
+        comp.typeId === 'dec_2to4' ? '2:4' : '3:8',
+        bw / 2,
+        bh / 2,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelPrimary,
+        this.assets.icTitleStyle,
+      );
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const label = pin.name === 'en' ? 'EN' : pin.name;
+        addUprightText(label, 12, pin.localY * UNIT_PX, inAnchor, RENDERER_COLORS.labelIcPin);
+      }
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'seq_reg_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.seqReg8Body));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 11 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+      addComponentLayerUprightText(
+        '8-BIT REG',
+        bw / 2,
+        92,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      valueReadoutText = addComponentLayerUprightText(
+        '0x00',
+        bw / 2,
+        120,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.byteReadoutStyle,
+        false,
+      );
+      readoutPinNodeIds = [
+        pinNodes?.q0,
+        pinNodes?.q1,
+        pinNodes?.q2,
+        pinNodes?.q3,
+        pinNodes?.q4,
+        pinNodes?.q5,
+        pinNodes?.q6,
+        pinNodes?.q7,
+      ];
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        const label =
+          pin.name === 'we' || pin.name === 'clk' || pin.name === 'rst'
+            ? pin.name.toUpperCase()
+            : pin.name;
+        addUprightText(
+          label,
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'seq_reg_4' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.seqReg4Body));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 7 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+      addComponentLayerUprightText(
+        '4-BIT REG',
+        bw / 2,
+        46,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      valueReadoutText = addComponentLayerUprightText(
+        '0x0',
+        bw / 2,
+        74,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.byteReadoutStyle,
+        false,
+      );
+      readoutPinNodeIds = [pinNodes?.q0, pinNodes?.q1, pinNodes?.q2, pinNodes?.q3];
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        const label =
+          pin.name === 'we' || pin.name === 'clk' || pin.name === 'rst'
+            ? pin.name.toUpperCase()
+            : pin.name;
+        addUprightText(
+          label,
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'seq_pc_8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.seqPc8Body));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 12 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+      addComponentLayerUprightText(
+        '8-BIT PC',
+        bw / 2,
+        92,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      valueReadoutText = addComponentLayerUprightText(
+        '0x00',
+        bw / 2,
+        120,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.byteReadoutStyle,
+        false,
+      );
+      readoutPinNodeIds = [
+        pinNodes?.q0,
+        pinNodes?.q1,
+        pinNodes?.q2,
+        pinNodes?.q3,
+        pinNodes?.q4,
+        pinNodes?.q5,
+        pinNodes?.q6,
+        pinNodes?.q7,
+      ];
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        const label =
+          pin.name === 'load' || pin.name === 'inc' || pin.name === 'clk' || pin.name === 'rst'
+            ? pin.name.toUpperCase()
+            : pin.name;
+        addUprightText(
+          label,
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+      for (const pin of desc.outputs) {
+        const label = pin.name === 'cout' ? 'COUT' : pin.name;
+        addUprightText(label, bw - 12, pin.localY * UNIT_PX, outAnchor, RENDERER_COLORS.labelIcPin);
+      }
+    } else if (comp.typeId === 'seq_regfile_4x8' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.seqRegfile4x8Body));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 20 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+      addComponentLayerUprightText(
+        'REGFILE 4×8',
+        bw / 2,
+        56,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      valueReadoutText = addComponentLayerUprightText(
+        'QA[R0]: 0x00',
+        bw / 2,
+        104,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.badgeMicroStyle,
+        false,
+      );
+      regfileQbText = addComponentLayerUprightText(
+        'QB[R0]: 0x00',
+        bw / 2,
+        312,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.badgeMicroStyle,
+        false,
+      );
+      readoutPinNodeIds = [
+        pinNodes?.qa0,
+        pinNodes?.qa1,
+        pinNodes?.qa2,
+        pinNodes?.qa3,
+        pinNodes?.qa4,
+        pinNodes?.qa5,
+        pinNodes?.qa6,
+        pinNodes?.qa7,
+      ];
+      readoutPinNodeIdsB = [
+        pinNodes?.qb0,
+        pinNodes?.qb1,
+        pinNodes?.qb2,
+        pinNodes?.qb3,
+        pinNodes?.qb4,
+        pinNodes?.qb5,
+        pinNodes?.qb6,
+        pinNodes?.qb7,
+        pinNodes?.ra0,
+        pinNodes?.ra1,
+        pinNodes?.rb0,
+        pinNodes?.rb1,
+      ];
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        const label =
+          pin.name === 'we' || pin.name === 'clk' || pin.name === 'rst'
+            ? pin.name.toUpperCase()
+            : pin.name;
+        addUprightText(
+          label,
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+      for (const pin of desc.outputs) {
+        addUprightText(
+          pin.name,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'seq_ring_4' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.seqRing4Body));
+      const chevron = new Graphics(this.assets.clkChevron);
+      chevron.position.set(8, 1 * UNIT_PX);
+      bodyContainer.addChild(chevron);
+      addComponentLayerUprightText(
+        '4-STEP',
+        bw / 2,
+        48,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      valueReadoutText = addComponentLayerUprightText(
+        'T0',
+        bw / 2,
+        80,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.byteReadoutStyle,
+        false,
+      );
+      readoutPinNodeIds = [pinNodes?.t0, pinNodes?.t1, pinNodes?.t2, pinNodes?.t3];
+      const inAnchor = getRotatedPinTextAnchor('input', comp.rotation);
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.inputs) {
+        const isClk = pin.name === 'clk';
+        addUprightText(
+          pin.name.toUpperCase(),
+          isClk ? 18 : 12,
+          pin.localY * UNIT_PX,
+          inAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
       }
       for (const pin of desc.outputs) {
         addUprightText(
@@ -2241,6 +2763,35 @@ export class SchematicScene {
       tagText.tint = RENDERER_COLORS.labelSecondary;
       labelContainer.addChild(tagText);
       microObjects.push(tagText);
+    } else if (comp.typeId === 'anno_tunnel') {
+      const unlabeled = trimmedLabel.length === 0;
+      bodyContainer.addChild(new Graphics(this.assets.annoTunnelFill));
+      portOutlineGfx = new Graphics(this.assets.annoTunnelOutline);
+      portOutlineGfx.tint = unlabeled
+        ? RENDERER_COLORS.warningBright
+        : RENDERER_COLORS.symbolStroke;
+      bodyContainer.addChild(portOutlineGfx);
+      const pos = transformLocalPoint(25, 24, 48, 48, comp.rotation);
+      const tagText = new Text({
+        text: 'NET',
+        style: this.assets.microLabelStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      tagText.position.set(baseX + pos.x, baseY + pos.y);
+      tagText.tint = RENDERER_COLORS.labelSecondary;
+      labelContainer.addChild(tagText);
+      microObjects.push(tagText);
+    } else if (comp.typeId === 'io_const_1') {
+      bodyContainer.addChild(new Graphics(this.assets.constOneBody));
+      addUprightText('VCC', 22, 22, { x: 0.5, y: 0.5 }, RENDERER_COLORS.labelSecondary);
+      addUprightText(
+        '1',
+        22,
+        33,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.icTitleStyle,
+      );
     } else if (
       comp.typeId === 'ff_d' ||
       comp.typeId === 'ff_t' ||
@@ -2412,6 +2963,75 @@ export class SchematicScene {
         { x: 0.5, y: 0.5 },
         RENDERER_COLORS.labelPrimary,
         this.assets.byteReadoutStyle,
+        false,
+      );
+
+      const outAnchor = getRotatedPinTextAnchor('output', comp.rotation);
+      for (const pin of desc.outputs) {
+        addUprightText(
+          `o${pin.index}`,
+          bw - 12,
+          pin.localY * UNIT_PX,
+          outAnchor,
+          RENDERER_COLORS.labelIcPin,
+        );
+      }
+    } else if (comp.typeId === 'io_ascii_input' && desc !== undefined) {
+      bodyContainer.addChild(new Graphics(this.assets.asciiInputHousing));
+      asciiArmedRingGfx = new Graphics(this.assets.asciiInputArmedRing);
+      asciiArmedRingGfx.visible = isAsciiArmed;
+      asciiKeycapFillGfx = new Graphics(this.assets.asciiInputKeycapFill);
+      asciiKeycapFillGfx.tint = isAsciiArmed
+        ? RENDERER_COLORS.aluPillFill
+        : RENDERER_COLORS.recessWell;
+      asciiKeycapBorderGfx = new Graphics(this.assets.asciiInputKeycapBorder);
+      asciiKeycapBorderGfx.tint = isAsciiArmed
+        ? RENDERER_COLORS.actuatorActiveStroke
+        : RENDERER_COLORS.ledBezel;
+      asciiArmedPillBgGfx = new Graphics(this.assets.asciiInputArmedPillBg);
+      asciiArmedPillBgGfx.position.set(52, 22);
+      asciiArmedPillBgGfx.visible = isAsciiArmed;
+      bodyContainer.addChild(
+        asciiArmedRingGfx,
+        asciiKeycapFillGfx,
+        asciiKeycapBorderGfx,
+        asciiArmedPillBgGfx,
+      );
+
+      addUprightText(
+        'KEY',
+        52,
+        22,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelSecondary,
+        this.assets.badgeMicroStyle,
+      );
+      asciiArmedPillText = addComponentLayerUprightText(
+        'ARMED',
+        52,
+        22,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelPrimary,
+        this.assets.badgeMicroStyle,
+        false,
+      );
+      asciiArmedPillText.visible = isAsciiArmed;
+      asciiKeyCharText = addComponentLayerUprightText(
+        formatAsciiKeycapChar(defaultByteValue),
+        52,
+        95,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.labelPrimary,
+        this.assets.byteReadoutStyle,
+        false,
+      );
+      asciiHexText = addComponentLayerUprightText(
+        formatAsciiHexByte(defaultByteValue),
+        52,
+        180,
+        { x: 0.5, y: 0.5 },
+        RENDERER_COLORS.accentText,
+        this.assets.icTitleStyle,
         false,
       );
 
@@ -2844,7 +3464,10 @@ export class SchematicScene {
     }
 
     // 3. Primary upright 0-deg label or empty-port warning pill
-    const isPort = comp.typeId === 'port_input' || comp.typeId === 'port_output';
+    const isPort =
+      comp.typeId === 'port_input' ||
+      comp.typeId === 'port_output' ||
+      comp.typeId === 'anno_tunnel';
 
     if (
       comp.typeId !== 'anno_box' &&
@@ -2907,6 +3530,7 @@ export class SchematicScene {
             displaySigned,
             defaultSwitchState,
             dotMatrixTexture,
+            isAsciiArmed,
           )
         : null;
 
@@ -2975,6 +3599,17 @@ export class SchematicScene {
       lastVramDirtyGen,
       isPinned,
       hudCard,
+      asciiKeyCharText,
+      asciiHexText,
+      asciiKeycapFillGfx,
+      asciiKeycapBorderGfx,
+      asciiArmedRingGfx,
+      asciiArmedPillBgGfx,
+      asciiArmedPillText,
+      isAsciiArmed,
+      readoutPinNodeIds,
+      readoutPinNodeIdsB,
+      regfileQbText,
     };
   }
 
@@ -2990,6 +3625,7 @@ export class SchematicScene {
     displaySigned: boolean,
     defaultSwitchState: LogicLevel,
     dotMatrixTexture: Texture | null,
+    isAsciiArmed: boolean,
   ): PinnedHudCardEntry {
     const cardCtxs = getOrCreatePinnedCardContexts(this.assets, spec.cardW, spec.cardH);
     const wrapper = new Container();
@@ -3022,7 +3658,8 @@ export class SchematicScene {
     let input8DecFillGfx: Graphics | null = null;
     let input8DecBorderGfx: Graphics | null = null;
     let valueReadoutText: Text | null = null;
-    const lastDisplayedByte = comp.typeId === 'io_input_8' ? defaultByteValue : 0;
+    const lastDisplayedByte =
+      comp.typeId === 'io_input_8' || comp.typeId === 'io_ascii_input' ? defaultByteValue : 0;
     const lastDisplayedRadix: DisplayRadix | '' =
       comp.typeId === 'io_input_8' || comp.typeId === 'io_scope_8' ? displayRadix : '';
     const lastDisplayedSigned = comp.typeId === 'io_scope_8' ? displaySigned : false;
@@ -3032,6 +3669,13 @@ export class SchematicScene {
     let buttonZoneGfx: Graphics | null = null;
     let asciiDisplayText: Text | null = null;
     let lastAsciiString = '';
+    let asciiKeyCharText: Text | null = null;
+    let asciiHexText: Text | null = null;
+    let asciiKeycapFillGfx: Graphics | null = null;
+    let asciiKeycapBorderGfx: Graphics | null = null;
+    let asciiArmedRingGfx: Graphics | null = null;
+    let asciiArmedPillBgGfx: Graphics | null = null;
+    let asciiArmedPillText: Text | null = null;
 
     if (comp.typeId === 'io_button') {
       displayContainer.addChild(new Graphics(this.assets.buttonHousing));
@@ -3131,14 +3775,54 @@ export class SchematicScene {
         readonly x: number;
         readonly y: number;
       }[] = [
-        { ctx: this.assets.seg7Horiz, haloCtx: this.assets.seg7HorizHalo, x: 64, y: 32 },
-        { ctx: this.assets.seg7Vert, haloCtx: this.assets.seg7VertHalo, x: 84, y: 68 },
-        { ctx: this.assets.seg7Vert, haloCtx: this.assets.seg7VertHalo, x: 84, y: 140 },
-        { ctx: this.assets.seg7Horiz, haloCtx: this.assets.seg7HorizHalo, x: 64, y: 176 },
-        { ctx: this.assets.seg7Vert, haloCtx: this.assets.seg7VertHalo, x: 44, y: 140 },
-        { ctx: this.assets.seg7Vert, haloCtx: this.assets.seg7VertHalo, x: 44, y: 68 },
-        { ctx: this.assets.seg7Horiz, haloCtx: this.assets.seg7HorizHalo, x: 64, y: 104 },
-        { ctx: this.assets.seg7Dp, haloCtx: this.assets.seg7DpHalo, x: 97, y: 178 },
+        {
+          ctx: this.assets.seg7Horiz,
+          haloCtx: this.assets.seg7HorizHalo,
+          x: 64,
+          y: 32,
+        },
+        {
+          ctx: this.assets.seg7Vert,
+          haloCtx: this.assets.seg7VertHalo,
+          x: 84,
+          y: 68,
+        },
+        {
+          ctx: this.assets.seg7Vert,
+          haloCtx: this.assets.seg7VertHalo,
+          x: 84,
+          y: 140,
+        },
+        {
+          ctx: this.assets.seg7Horiz,
+          haloCtx: this.assets.seg7HorizHalo,
+          x: 64,
+          y: 176,
+        },
+        {
+          ctx: this.assets.seg7Vert,
+          haloCtx: this.assets.seg7VertHalo,
+          x: 44,
+          y: 140,
+        },
+        {
+          ctx: this.assets.seg7Vert,
+          haloCtx: this.assets.seg7VertHalo,
+          x: 44,
+          y: 68,
+        },
+        {
+          ctx: this.assets.seg7Horiz,
+          haloCtx: this.assets.seg7HorizHalo,
+          x: 64,
+          y: 104,
+        },
+        {
+          ctx: this.assets.seg7Dp,
+          haloCtx: this.assets.seg7DpHalo,
+          x: 97,
+          y: 178,
+        },
       ];
       for (const item of segmentLayout) {
         const halo = new Graphics(item.haloCtx);
@@ -3260,6 +3944,52 @@ export class SchematicScene {
       nearestBadge.position.set(284, 30);
       nearestBadge.tint = RENDERER_COLORS.accentText;
       displayContainer.addChild(hudMatrixSprite, hudMatrixGrid, titleBadge, nearestBadge);
+    } else if (comp.typeId === 'io_ascii_input') {
+      displayContainer.addChild(new Graphics(this.assets.pinnedAsciiInputHousing));
+      asciiArmedRingGfx = new Graphics(this.assets.asciiInputArmedRing);
+      asciiArmedRingGfx.visible = isAsciiArmed;
+      asciiKeycapFillGfx = new Graphics(this.assets.asciiInputKeycapFill);
+      asciiKeycapFillGfx.tint = isAsciiArmed
+        ? RENDERER_COLORS.aluPillFill
+        : RENDERER_COLORS.recessWell;
+      asciiKeycapBorderGfx = new Graphics(this.assets.asciiInputKeycapBorder);
+      asciiKeycapBorderGfx.tint = isAsciiArmed
+        ? RENDERER_COLORS.actuatorActiveStroke
+        : RENDERER_COLORS.ledBezel;
+      asciiArmedPillBgGfx = new Graphics(this.assets.asciiInputArmedPillBg);
+      asciiArmedPillBgGfx.position.set(52, 54);
+      asciiArmedPillBgGfx.visible = isAsciiArmed;
+      asciiArmedPillText = new Text({
+        text: 'ARMED',
+        style: this.assets.badgeMicroStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      asciiArmedPillText.position.set(52, 54);
+      asciiArmedPillText.tint = RENDERER_COLORS.labelPrimary;
+      asciiArmedPillText.visible = isAsciiArmed;
+      asciiKeyCharText = new Text({
+        text: formatAsciiKeycapChar(defaultByteValue),
+        style: this.assets.byteReadoutStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      asciiKeyCharText.position.set(52, 95);
+      asciiKeyCharText.tint = RENDERER_COLORS.labelPrimary;
+      asciiHexText = new Text({
+        text: formatAsciiHexByte(defaultByteValue),
+        style: this.assets.icTitleStyle,
+        anchor: { x: 0.5, y: 0.5 },
+      });
+      asciiHexText.position.set(52, 165);
+      asciiHexText.tint = RENDERER_COLORS.accentText;
+      displayContainer.addChild(
+        asciiArmedRingGfx,
+        asciiKeycapFillGfx,
+        asciiKeycapBorderGfx,
+        asciiArmedPillBgGfx,
+        asciiArmedPillText,
+        asciiKeyCharText,
+        asciiHexText,
+      );
     }
 
     let labelPillGfx: Graphics | null = null;
@@ -3327,6 +4057,13 @@ export class SchematicScene {
       buttonZoneGfx,
       asciiDisplayText,
       lastAsciiString,
+      asciiKeyCharText,
+      asciiHexText,
+      asciiKeycapFillGfx,
+      asciiKeycapBorderGfx,
+      asciiArmedRingGfx,
+      asciiArmedPillBgGfx,
+      asciiArmedPillText,
     };
   }
 
@@ -3450,8 +4187,16 @@ export class SchematicScene {
               : this.assets.stubWideIn19;
       return { ctx, x: 0, y: localY * UNIT_PX };
     }
-    if (typeId === 'io_button' || typeId === 'io_switch' || typeId === 'io_clock') {
+    if (
+      typeId === 'io_button' ||
+      typeId === 'io_switch' ||
+      typeId === 'io_clock' ||
+      typeId === 'io_const_1'
+    ) {
       return { ctx: this.assets.stubIoOut, x: 0, y: 0 };
+    }
+    if (typeId === 'io_ascii_input') {
+      return { ctx: this.assets.stubAsciiOut, x: 0, y: localY * UNIT_PX };
     }
     if (typeId === 'io_led') {
       return { ctx: this.assets.stubLedIn, x: 0, y: 0 };
@@ -3461,6 +4206,9 @@ export class SchematicScene {
     }
     if (typeId === 'port_output') {
       return { ctx: this.assets.stubPortOutputIn, x: 0, y: 0 };
+    }
+    if (typeId === 'anno_tunnel') {
+      return { ctx: this.assets.stubTunnelIo, x: 0, y: 0 };
     }
     return {
       ctx: this.assets.stubIcPin,
@@ -3750,6 +4498,45 @@ export class SchematicScene {
     }
   }
 
+  private applyAsciiArmedVisuals(c: SceneComponentEntry, armed: boolean): void {
+    c.isAsciiArmed = armed;
+    const borderTint = armed ? RENDERER_COLORS.actuatorActiveStroke : RENDERER_COLORS.ledBezel;
+    const fillTint = armed ? RENDERER_COLORS.aluPillFill : RENDERER_COLORS.recessWell;
+    if (c.asciiArmedRingGfx !== null) {
+      c.asciiArmedRingGfx.visible = armed;
+    }
+    if (c.asciiArmedPillBgGfx !== null) {
+      c.asciiArmedPillBgGfx.visible = armed;
+    }
+    if (c.asciiArmedPillText !== null) {
+      c.asciiArmedPillText.visible = armed;
+    }
+    if (c.asciiKeycapBorderGfx !== null) {
+      c.asciiKeycapBorderGfx.tint = borderTint;
+    }
+    if (c.asciiKeycapFillGfx !== null) {
+      c.asciiKeycapFillGfx.tint = fillTint;
+    }
+    const hud = c.hudCard;
+    if (hud !== null) {
+      if (hud.asciiArmedRingGfx !== null) {
+        hud.asciiArmedRingGfx.visible = armed;
+      }
+      if (hud.asciiArmedPillBgGfx !== null) {
+        hud.asciiArmedPillBgGfx.visible = armed;
+      }
+      if (hud.asciiArmedPillText !== null) {
+        hud.asciiArmedPillText.visible = armed;
+      }
+      if (hud.asciiKeycapBorderGfx !== null) {
+        hud.asciiKeycapBorderGfx.tint = borderTint;
+      }
+      if (hud.asciiKeycapFillGfx !== null) {
+        hud.asciiKeycapFillGfx.tint = fillTint;
+      }
+    }
+  }
+
   private syncInput8ActuatorHighlight(snapshot: InteractionSnapshot): void {
     const hoverCompId =
       snapshot.hover.kind === 'inner-actuator' ? snapshot.hover.componentId : undefined;
@@ -3759,6 +4546,36 @@ export class SchematicScene {
     const pressedActId = snapshot.pressedActuator?.actuatorId;
 
     for (const c of this.componentList) {
+      if (c.typeId === 'io_ascii_input') {
+        const keyHovered =
+          !c.isAsciiArmed && hoverCompId === c.id && hoverActId === 'ascii-capture';
+        const borderTint = c.isAsciiArmed
+          ? RENDERER_COLORS.actuatorActiveStroke
+          : keyHovered
+            ? RENDERER_COLORS.actuatorActiveStroke
+            : RENDERER_COLORS.ledBezel;
+        const fillTint = c.isAsciiArmed
+          ? RENDERER_COLORS.aluPillFill
+          : keyHovered
+            ? RENDERER_COLORS.ctrlHover
+            : RENDERER_COLORS.recessWell;
+        if (c.asciiKeycapBorderGfx !== null) {
+          c.asciiKeycapBorderGfx.tint = borderTint;
+        }
+        if (c.asciiKeycapFillGfx !== null) {
+          c.asciiKeycapFillGfx.tint = fillTint;
+        }
+        const hud = c.hudCard;
+        if (hud !== null) {
+          if (hud.asciiKeycapBorderGfx !== null) {
+            hud.asciiKeycapBorderGfx.tint = borderTint;
+          }
+          if (hud.asciiKeycapFillGfx !== null) {
+            hud.asciiKeycapFillGfx.tint = fillTint;
+          }
+        }
+        continue;
+      }
       if (c.typeId !== 'io_input_8') continue;
       const incPressed = pressedCompId === c.id && pressedActId === 'input8-inc';
       const incHovered = !incPressed && hoverCompId === c.id && hoverActId === 'input8-inc';

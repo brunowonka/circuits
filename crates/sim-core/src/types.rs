@@ -255,7 +255,7 @@ pub enum PokeOutcome {
     Ignored,
 }
 
-/// Discriminant identifying each built-in component kind (`COMP-001`–`036`).
+/// Discriminant identifying each built-in component kind (`COMP-001`–`047`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ComponentKindId {
     GateNot,
@@ -294,6 +294,17 @@ pub enum ComponentKindId {
     IoScope8,
     IoAsciiDisplay,
     IoDotMatrix16,
+    SeqReg8,
+    SeqReg4,
+    SeqPc8,
+    SeqRegfile4x8,
+    SeqRing4,
+    Dec2To4,
+    Dec3To8,
+    Mux4To1_8,
+    Mux8To1_1,
+    IoAsciiInput,
+    IoConst1,
 }
 
 impl ComponentKindId {
@@ -337,11 +348,22 @@ impl ComponentKindId {
             "io_scope_8" => Some(Self::IoScope8),
             "io_ascii_display" => Some(Self::IoAsciiDisplay),
             "io_dot_matrix_16" => Some(Self::IoDotMatrix16),
+            "seq_reg_8" => Some(Self::SeqReg8),
+            "seq_reg_4" => Some(Self::SeqReg4),
+            "seq_pc_8" => Some(Self::SeqPc8),
+            "seq_regfile_4x8" => Some(Self::SeqRegfile4x8),
+            "seq_ring_4" => Some(Self::SeqRing4),
+            "dec_2to4" => Some(Self::Dec2To4),
+            "dec_3to8" => Some(Self::Dec3To8),
+            "mux_4to1_8" => Some(Self::Mux4To1_8),
+            "mux_8to1_1" => Some(Self::Mux8To1_1),
+            "io_ascii_input" => Some(Self::IoAsciiInput),
+            "io_const_1" => Some(Self::IoConst1),
             _ => None,
         }
     }
 
-    /// Returns the canonical wire `typeId` string (`COMPONENTS.md` `COMP-001`–`036`).
+    /// Returns the canonical wire `typeId` string (`COMPONENTS.md` `COMP-001`–`047`).
     #[must_use]
     pub const fn as_type_id(self) -> &'static str {
         match self {
@@ -381,6 +403,17 @@ impl ComponentKindId {
             Self::IoScope8 => "io_scope_8",
             Self::IoAsciiDisplay => "io_ascii_display",
             Self::IoDotMatrix16 => "io_dot_matrix_16",
+            Self::SeqReg8 => "seq_reg_8",
+            Self::SeqReg4 => "seq_reg_4",
+            Self::SeqPc8 => "seq_pc_8",
+            Self::SeqRegfile4x8 => "seq_regfile_4x8",
+            Self::SeqRing4 => "seq_ring_4",
+            Self::Dec2To4 => "dec_2to4",
+            Self::Dec3To8 => "dec_3to8",
+            Self::Mux4To1_8 => "mux_4to1_8",
+            Self::Mux8To1_1 => "mux_8to1_1",
+            Self::IoAsciiInput => "io_ascii_input",
+            Self::IoConst1 => "io_const_1",
         }
     }
 
@@ -388,7 +421,12 @@ impl ComponentKindId {
     #[must_use]
     pub const fn input_arity(self) -> u8 {
         match self {
-            Self::IoButton | Self::IoSwitch | Self::IoClock | Self::IoInput8 => 0,
+            Self::IoButton
+            | Self::IoSwitch
+            | Self::IoClock
+            | Self::IoInput8
+            | Self::IoAsciiInput
+            | Self::IoConst1 => 0,
             Self::GateNot | Self::IoLed => 1,
             Self::GateAnd
             | Self::GateNand
@@ -399,18 +437,21 @@ impl ComponentKindId {
             | Self::FfD
             | Self::FfT
             | Self::SeqCounter8 => 2,
-            Self::Mux2To1_1 | Self::FfSr | Self::FfJk => 3,
-            Self::GateAnd4 | Self::GateNor4 => 4,
+            Self::Mux2To1_1 | Self::FfSr | Self::FfJk | Self::SeqRing4 | Self::Dec2To4 => 3,
+            Self::GateAnd4 | Self::GateNor4 | Self::Dec3To8 => 4,
             Self::Mux4To1_1 => 6,
+            Self::SeqReg4 => 7,
             Self::GateAnd8 | Self::GateNor8 | Self::Io7Seg | Self::IoColorLed | Self::IoScope8 => 8,
             Self::Mux2To1_4 | Self::SeqLatch8 => 9,
             Self::IoAsciiDisplay => 10,
-            Self::IoDotMatrix16 => 11,
+            Self::IoDotMatrix16 | Self::SeqReg8 | Self::Mux8To1_1 => 11,
+            Self::SeqPc8 => 12,
             Self::SeqRollLatch8 => 14,
-            Self::Mux2To1_8 | Self::ArithAdder8 => 17,
+            Self::Mux2To1_8 | Self::ArithAdder8 | Self::SeqRegfile4x8 => 17,
             Self::Mux4To1_4 => 18,
             Self::ArithAlu8 => 19,
             Self::MemRw64k => 26,
+            Self::Mux4To1_8 => 34,
         }
     }
 
@@ -437,18 +478,25 @@ impl ComponentKindId {
             | Self::GateXnor
             | Self::Mux2To1_1
             | Self::Mux4To1_1
+            | Self::Mux8To1_1
             | Self::IoButton
             | Self::IoSwitch
-            | Self::IoClock => 1,
+            | Self::IoClock
+            | Self::IoConst1 => 1,
             Self::FfD | Self::FfSr | Self::FfJk | Self::FfT => 2,
-            Self::Mux2To1_4 | Self::Mux4To1_4 => 4,
+            Self::Mux2To1_4 | Self::Mux4To1_4 | Self::SeqReg4 | Self::SeqRing4 | Self::Dec2To4 => 4,
             Self::Mux2To1_8
             | Self::SeqLatch8
             | Self::SeqCounter8
             | Self::MemRw64k
-            | Self::IoInput8 => 8,
-            Self::SeqRollLatch8 | Self::ArithAdder8 => 9,
+            | Self::IoInput8
+            | Self::SeqReg8
+            | Self::Dec3To8
+            | Self::Mux4To1_8
+            | Self::IoAsciiInput => 8,
+            Self::SeqRollLatch8 | Self::ArithAdder8 | Self::SeqPc8 => 9,
             Self::ArithAlu8 => 12,
+            Self::SeqRegfile4x8 => 16,
         }
     }
 
@@ -478,6 +526,16 @@ impl ComponentKindId {
                 "a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3", "c0", "c1", "c2", "c3", "d0", "d1",
                 "d2", "d3", "sel0", "sel1",
             ],
+            Self::Mux4To1_8 => &[
+                "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "b0", "b1", "b2", "b3", "b4", "b5",
+                "b6", "b7", "c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "d0", "d1", "d2", "d3",
+                "d4", "d5", "d6", "d7", "sel0", "sel1",
+            ],
+            Self::Mux8To1_1 => &[
+                "in0", "in1", "in2", "in3", "in4", "in5", "in6", "in7", "sel0", "sel1", "sel2",
+            ],
+            Self::Dec2To4 => &["sel0", "sel1", "en"],
+            Self::Dec3To8 => &["sel0", "sel1", "sel2", "en"],
             Self::FfD => &["d", "clk"],
             Self::FfSr => &["s", "clk", "r"],
             Self::FfJk => &["j", "clk", "k"],
@@ -488,6 +546,18 @@ impl ComponentKindId {
                 "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "load", "dir", "cin", "thru_c",
                 "clk", "rst",
             ],
+            Self::SeqReg8 => &[
+                "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "we", "clk", "rst",
+            ],
+            Self::SeqReg4 => &["d0", "d1", "d2", "d3", "we", "clk", "rst"],
+            Self::SeqPc8 => &[
+                "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "load", "inc", "clk", "rst",
+            ],
+            Self::SeqRegfile4x8 => &[
+                "din0", "din1", "din2", "din3", "din4", "din5", "din6", "din7", "wa0", "wa1", "we",
+                "ra0", "ra1", "rb0", "rb1", "clk", "rst",
+            ],
+            Self::SeqRing4 => &["clk", "halt", "rst"],
             Self::ArithAdder8 => &[
                 "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "b0", "b1", "b2", "b3", "b4", "b5",
                 "b6", "b7", "cin",
@@ -507,7 +577,12 @@ impl ComponentKindId {
             Self::IoDotMatrix16 => &[
                 "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "val", "clk", "rst",
             ],
-            Self::IoButton | Self::IoSwitch | Self::IoClock | Self::IoInput8 => &[],
+            Self::IoButton
+            | Self::IoSwitch
+            | Self::IoClock
+            | Self::IoInput8
+            | Self::IoAsciiInput
+            | Self::IoConst1 => &[],
         }
     }
 
@@ -528,18 +603,30 @@ impl ComponentKindId {
             | Self::GateXnor
             | Self::Mux2To1_1
             | Self::Mux4To1_1
+            | Self::Mux8To1_1
             | Self::IoButton
             | Self::IoSwitch
-            | Self::IoClock => &["out"],
+            | Self::IoClock
+            | Self::IoConst1 => &["out"],
             Self::Mux2To1_4 | Self::Mux4To1_4 => &["out0", "out1", "out2", "out3"],
-            Self::Mux2To1_8 => &[
+            Self::Mux2To1_8 | Self::Mux4To1_8 => &[
                 "out0", "out1", "out2", "out3", "out4", "out5", "out6", "out7",
             ],
+            Self::Dec2To4 => &["y0", "y1", "y2", "y3"],
+            Self::Dec3To8 => &["y0", "y1", "y2", "y3", "y4", "y5", "y6", "y7"],
             Self::FfD | Self::FfSr | Self::FfJk | Self::FfT => &["q", "q_bar"],
-            Self::SeqLatch8 | Self::SeqCounter8 => {
+            Self::SeqReg4 => &["q0", "q1", "q2", "q3"],
+            Self::SeqRing4 => &["t0", "t1", "t2", "t3"],
+            Self::SeqLatch8 | Self::SeqCounter8 | Self::SeqReg8 => {
                 &["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7"]
             }
-            Self::SeqRollLatch8 => &["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "cout"],
+            Self::SeqRollLatch8 | Self::SeqPc8 => {
+                &["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "cout"]
+            }
+            Self::SeqRegfile4x8 => &[
+                "qa0", "qa1", "qa2", "qa3", "qa4", "qa5", "qa6", "qa7", "qb0", "qb1", "qb2", "qb3",
+                "qb4", "qb5", "qb6", "qb7",
+            ],
             Self::ArithAdder8 => &[
                 "sum0", "sum1", "sum2", "sum3", "sum4", "sum5", "sum6", "sum7", "cout",
             ],
@@ -550,7 +637,7 @@ impl ComponentKindId {
             Self::MemRw64k => &[
                 "dout0", "dout1", "dout2", "dout3", "dout4", "dout5", "dout6", "dout7",
             ],
-            Self::IoInput8 => &[
+            Self::IoInput8 | Self::IoAsciiInput => &[
                 "out0", "out1", "out2", "out3", "out4", "out5", "out6", "out7",
             ],
             Self::IoLed
@@ -563,10 +650,10 @@ impl ComponentKindId {
     }
 }
 
-/// Maximum number of discrete 1-bit output pins on any built-in component (`arith_alu_8` has 12).
-pub const MAX_COMPONENT_OUTPUTS: usize = 12;
+/// Maximum number of discrete 1-bit output pins on any built-in component (`seq_regfile_4x8` has 16).
+pub const MAX_COMPONENT_OUTPUTS: usize = 16;
 
-/// Zero-allocation stack container holding up to 12 component output `NodeId`s in pin-index order.
+/// Zero-allocation stack container holding up to 16 component output `NodeId`s in pin-index order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OutputNodes {
     nodes: [NodeId; MAX_COMPONENT_OUTPUTS],
@@ -635,13 +722,19 @@ impl OutputNodes {
         out
     }
 
+    /// Constructs an `OutputNodes` containing 16 output `NodeId`s in pin-index order.
+    #[must_use]
+    pub const fn from_16(n: [NodeId; 16]) -> Self {
+        Self { nodes: n, len: 16 }
+    }
+
     /// Returns the populated output `NodeId`s in pin-index order.
     #[must_use]
     pub fn as_slice(&self) -> &[NodeId] {
         self.nodes.get(..usize::from(self.len)).unwrap_or(&[])
     }
 
-    /// Returns the number of output `NodeId`s (`0..=12`).
+    /// Returns the number of output `NodeId`s (`0..=16`).
     #[must_use]
     pub const fn len(&self) -> usize {
         self.len as usize
@@ -975,6 +1068,77 @@ pub enum ComponentKind {
         clk: NodeId,
         rst: NodeId,
     },
+    SeqReg8 {
+        d: [NodeId; 8],
+        we: NodeId,
+        clk: NodeId,
+        rst: NodeId,
+        q: [NodeId; 8],
+    },
+    SeqReg4 {
+        d: [NodeId; 4],
+        we: NodeId,
+        clk: NodeId,
+        rst: NodeId,
+        q: [NodeId; 4],
+    },
+    SeqPc8 {
+        d: [NodeId; 8],
+        load: NodeId,
+        inc: NodeId,
+        clk: NodeId,
+        rst: NodeId,
+        q: [NodeId; 8],
+        cout: NodeId,
+    },
+    SeqRegfile4x8 {
+        din: [NodeId; 8],
+        wa: [NodeId; 2],
+        we: NodeId,
+        ra: [NodeId; 2],
+        rb: [NodeId; 2],
+        clk: NodeId,
+        rst: NodeId,
+        qa: [NodeId; 8],
+        qb: [NodeId; 8],
+    },
+    SeqRing4 {
+        clk: NodeId,
+        halt: NodeId,
+        rst: NodeId,
+        t: [NodeId; 4],
+    },
+    Dec2To4 {
+        sel: [NodeId; 2],
+        en: NodeId,
+        y: [NodeId; 4],
+    },
+    Dec3To8 {
+        sel: [NodeId; 3],
+        en: NodeId,
+        y: [NodeId; 8],
+    },
+    Mux4To1_8 {
+        a: [NodeId; 8],
+        b: [NodeId; 8],
+        c: [NodeId; 8],
+        d: [NodeId; 8],
+        sel0: NodeId,
+        sel1: NodeId,
+        outputs: [NodeId; 8],
+    },
+    Mux8To1_1 {
+        ins: [NodeId; 8],
+        sel: [NodeId; 3],
+        output: NodeId,
+    },
+    IoAsciiInput {
+        outputs: [NodeId; 8],
+        default_value: ByteValue,
+    },
+    IoConst1 {
+        output: NodeId,
+    },
 }
 
 impl ComponentKind {
@@ -1018,6 +1182,17 @@ impl ComponentKind {
             Self::IoScope8 { .. } => ComponentKindId::IoScope8,
             Self::IoAsciiDisplay { .. } => ComponentKindId::IoAsciiDisplay,
             Self::IoDotMatrix16 { .. } => ComponentKindId::IoDotMatrix16,
+            Self::SeqReg8 { .. } => ComponentKindId::SeqReg8,
+            Self::SeqReg4 { .. } => ComponentKindId::SeqReg4,
+            Self::SeqPc8 { .. } => ComponentKindId::SeqPc8,
+            Self::SeqRegfile4x8 { .. } => ComponentKindId::SeqRegfile4x8,
+            Self::SeqRing4 { .. } => ComponentKindId::SeqRing4,
+            Self::Dec2To4 { .. } => ComponentKindId::Dec2To4,
+            Self::Dec3To8 { .. } => ComponentKindId::Dec3To8,
+            Self::Mux4To1_8 { .. } => ComponentKindId::Mux4To1_8,
+            Self::Mux8To1_1 { .. } => ComponentKindId::Mux8To1_1,
+            Self::IoAsciiInput { .. } => ComponentKindId::IoAsciiInput,
+            Self::IoConst1 { .. } => ComponentKindId::IoConst1,
         }
     }
 
@@ -1043,9 +1218,11 @@ impl ComponentKind {
             | Self::GateXnor { output, .. }
             | Self::Mux2To1_1 { output, .. }
             | Self::Mux4To1_1 { output, .. }
+            | Self::Mux8To1_1 { output, .. }
             | Self::IoButton { output }
             | Self::IoSwitch { output, .. }
-            | Self::IoClock { output, .. } => visit(output),
+            | Self::IoClock { output, .. }
+            | Self::IoConst1 { output } => visit(output),
             Self::FfD { q, q_bar, .. }
             | Self::FfSr { q, q_bar, .. }
             | Self::FfJk { q, q_bar, .. }
@@ -1053,21 +1230,29 @@ impl ComponentKind {
                 visit(q);
                 visit(q_bar);
             }
-            Self::Mux2To1_4 { outputs, .. } | Self::Mux4To1_4 { outputs, .. } => {
-                for node in outputs {
-                    visit(node);
-                }
-            }
-            Self::Mux2To1_8 { outputs: nodes, .. }
-            | Self::SeqLatch8 { q: nodes, .. }
-            | Self::SeqCounter8 { q: nodes, .. }
-            | Self::MemRw64k { dout: nodes, .. }
-            | Self::IoInput8 { outputs: nodes, .. } => {
+            Self::Mux2To1_4 { outputs: nodes, .. }
+            | Self::Mux4To1_4 { outputs: nodes, .. }
+            | Self::SeqReg4 { q: nodes, .. }
+            | Self::SeqRing4 { t: nodes, .. }
+            | Self::Dec2To4 { y: nodes, .. } => {
                 for node in nodes {
                     visit(node);
                 }
             }
-            Self::SeqRollLatch8 { q, cout, .. } => {
+            Self::Mux2To1_8 { outputs: nodes, .. }
+            | Self::Mux4To1_8 { outputs: nodes, .. }
+            | Self::SeqLatch8 { q: nodes, .. }
+            | Self::SeqCounter8 { q: nodes, .. }
+            | Self::SeqReg8 { q: nodes, .. }
+            | Self::Dec3To8 { y: nodes, .. }
+            | Self::MemRw64k { dout: nodes, .. }
+            | Self::IoInput8 { outputs: nodes, .. }
+            | Self::IoAsciiInput { outputs: nodes, .. } => {
+                for node in nodes {
+                    visit(node);
+                }
+            }
+            Self::SeqRollLatch8 { q, cout, .. } | Self::SeqPc8 { q, cout, .. } => {
                 for node in q {
                     visit(node);
                 }
@@ -1095,6 +1280,14 @@ impl ComponentKind {
                 visit(neg);
                 visit(ovf);
             }
+            Self::SeqRegfile4x8 { qa, qb, .. } => {
+                for node in qa {
+                    visit(node);
+                }
+                for node in qb {
+                    visit(node);
+                }
+            }
             Self::IoLed { .. }
             | Self::Io7Seg { .. }
             | Self::IoColorLed { .. }
@@ -1121,22 +1314,32 @@ impl ComponentKind {
             | Self::GateXnor { output, .. }
             | Self::Mux2To1_1 { output, .. }
             | Self::Mux4To1_1 { output, .. }
+            | Self::Mux8To1_1 { output, .. }
             | Self::IoButton { output }
             | Self::IoSwitch { output, .. }
-            | Self::IoClock { output, .. } => OutputNodes::from_1(output),
+            | Self::IoClock { output, .. }
+            | Self::IoConst1 { output } => OutputNodes::from_1(output),
             Self::FfD { q, q_bar, .. }
             | Self::FfSr { q, q_bar, .. }
             | Self::FfJk { q, q_bar, .. }
             | Self::FfT { q, q_bar, .. } => OutputNodes::from_2(q, q_bar),
-            Self::Mux2To1_4 { outputs, .. } | Self::Mux4To1_4 { outputs, .. } => {
-                OutputNodes::from_4(outputs)
-            }
+            Self::Mux2To1_4 { outputs: nodes, .. }
+            | Self::Mux4To1_4 { outputs: nodes, .. }
+            | Self::SeqReg4 { q: nodes, .. }
+            | Self::SeqRing4 { t: nodes, .. }
+            | Self::Dec2To4 { y: nodes, .. } => OutputNodes::from_4(nodes),
             Self::Mux2To1_8 { outputs: nodes, .. }
+            | Self::Mux4To1_8 { outputs: nodes, .. }
             | Self::SeqLatch8 { q: nodes, .. }
             | Self::SeqCounter8 { q: nodes, .. }
+            | Self::SeqReg8 { q: nodes, .. }
+            | Self::Dec3To8 { y: nodes, .. }
             | Self::MemRw64k { dout: nodes, .. }
-            | Self::IoInput8 { outputs: nodes, .. } => OutputNodes::from_8(nodes),
-            Self::SeqRollLatch8 { q, cout, .. } => OutputNodes::from_9(q, cout),
+            | Self::IoInput8 { outputs: nodes, .. }
+            | Self::IoAsciiInput { outputs: nodes, .. } => OutputNodes::from_8(nodes),
+            Self::SeqRollLatch8 { q, cout, .. } | Self::SeqPc8 { q, cout, .. } => {
+                OutputNodes::from_9(q, cout)
+            }
             Self::ArithAdder8 { sum, cout, .. } => OutputNodes::from_9(sum, cout),
             Self::ArithAlu8 {
                 out,
@@ -1146,6 +1349,10 @@ impl ComponentKind {
                 ovf,
                 ..
             } => OutputNodes::from_12(out, zero, carry, neg, ovf),
+            Self::SeqRegfile4x8 { qa, qb, .. } => OutputNodes::from_16([
+                qa[0], qa[1], qa[2], qa[3], qa[4], qa[5], qa[6], qa[7], qb[0], qb[1], qb[2], qb[3],
+                qb[4], qb[5], qb[6], qb[7],
+            ]),
             Self::IoLed { .. }
             | Self::Io7Seg { .. }
             | Self::IoColorLed { .. }

@@ -1438,7 +1438,8 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
     pulseClk('push H + redundant px0');
     expect(h.takeAndAssertDirtyVram('only ascii dirty')).toEqual([0]);
 
-    // Mem write wrote 0x48 to addr 0 while holding dout unchanged; now read addr 0 (rw=0) with data=0x00 (ASCII no-op)
+    // Mem write wrote 0x48 to addr 0 with write-through onto dout; verify dout=0x48 immediately and under rw=0
+    expect(readByteFromNodes(h.snapshotWasm(), 27)).toBe(0x48);
     h.poke(asComponentId(1), INPUT_KIND_BYTE_SET, 0x00);
     h.poke(asComponentId(5), INPUT_KIND_SWITCH_SET, 0);
     pulseClk('mem read addr 0');
@@ -1477,13 +1478,15 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
     // Live RAM[0] still 0x48 from earlier write
     expect([...h.copyMemorySlice(asComponentId(8), 0, 1).data]).toEqual([0x48]);
 
-    // Now readOnly=true: sim write on rw=1 ignored, while writeMemorySlice succeeds!
+    // Now readOnly=true: sim write on rw=1 ignored, while writeMemorySlice succeeds and syncs dout on next tick!
     h.poke(asComponentId(1), INPUT_KIND_BYTE_SET, 0x99);
     h.poke(asComponentId(2), INPUT_KIND_BYTE_SET, 0x00);
     pulseClk('rom ignores sim write');
     expect([...h.copyMemorySlice(asComponentId(8), 0, 1).data]).toEqual([0x48]);
     h.writeMemorySlice(asComponentId(8), 0, new Uint8Array([0xaa]));
     expect([...h.copyMemorySlice(asComponentId(8), 0, 1).data]).toEqual([0xaa]);
+    h.stepTick('sync dout after writeMemorySlice');
+    expect(readByteFromNodes(h.snapshotWasm(), 27)).toBe(0xaa);
 
     // Reset restores updated initialChunks (0xee) and clears displays
     h.reset([], 'reset after preserveState');
@@ -1491,15 +1494,16 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
     expect([...h.copyMemorySlice(asComponentId(8), 0, 1).data]).toEqual([0xee]);
   });
 
-  it('matches mini SAMPLE-05 (Hello World Memory Loop) and mini SAMPLE-06 (MUX Dot Matrix Scanner) traces', () => {
+  it('matches mini SAMPLE-05 (5-primitive combinatorial ROM loop) and mini SAMPLE-06 (MUX Dot Matrix Scanner) traces', () => {
     const h = makeHarness();
 
-    // Mini SAMPLE-05: io_clock -> seq_counter_8 + io_ascii_display; !clock -> mem_rw_64k; gate_and_8(dout) -> counter.rst
-    // Nodes: 0 clk, 1 !clk, 2..9 counter q, 10..17 mem dout, 18 and8 out, 19..26 unused addrHi(0), 27..34 unused din(0), 35 unused rw(0), 36 unused ascii rst(0)
+    // Mini SAMPLE-05: io_clock -> seq_counter_8 + io_ascii_display; combinatorial mem_rw_64k; gate_and_8(dout) -> counter.rst & ascii.rst
+    // Nodes: 0 clk, 2..9 counter q, 10..17 mem dout, 18 and8 out (rst), 19..26 unused addrHi(0), 27..34 unused din(0), 35 unused rw(0), 36 unused clk(0)
     const helloBytes = new TextEncoder().encode('Hello World     ');
-    const msg = new Uint8Array(helloBytes.length + 1);
+    const msg = new Uint8Array(helloBytes.length + 2);
     msg.set(helloBytes, 0);
-    msg[helloBytes.length] = 0xff;
+    msg[helloBytes.length] = 0x00;
+    msg[helloBytes.length + 1] = 0xff;
 
     const sample05Net: FlattenedNetlist = {
       schemaVersion: 1,
@@ -1514,13 +1518,6 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
           params: { halfPeriodTicks: 10 },
         },
         {
-          id: asComponentId(2),
-          typeId: 'gate_not',
-          inputs: [pin(0)],
-          outputs: [pin(1)],
-          params: {},
-        },
-        {
           id: asComponentId(3),
           typeId: 'seq_counter_8',
           inputs: [pin(0), pin(18)],
@@ -1530,7 +1527,7 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
         {
           id: asComponentId(4),
           typeId: 'mem_rw_64k',
-          inputs: [...pins(2, 8), ...pins(19, 8), ...pins(27, 8), pin(35), pin(1)],
+          inputs: [...pins(2, 8), ...pins(19, 8), ...pins(27, 8), pin(35), pin(36)],
           outputs: pins(10, 8),
           params: {
             readOnly: true,
@@ -1547,7 +1544,7 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
         {
           id: asComponentId(6),
           typeId: 'io_ascii_display',
-          inputs: [...pins(10, 8), pin(0), pin(36)],
+          inputs: [...pins(10, 8), pin(0), pin(18)],
           outputs: [],
           params: {},
         },
@@ -1555,14 +1552,22 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
     };
 
     h.load(sample05Net, 'coldReset');
-    // Advance across full Hello World + 0xFF clear + wrap back to 'H' (edge 34 pushes 'H', edge 36 pushes 'e')
-    for (let i = 0; i < 37; i++) {
-      h.stepClockEdge(1000n, `s05 edge ${i}`);
-      h.stepTick(`s05 settle ${i}`);
+    // T=15 -> 'H' shifted in; T=315 -> full "Hello World     "; T=335 -> cleared; T=355 -> 'H'
+    h.advanceTicks(15n, 's05 T=15');
+    for (let t = 15; t < 315; t += 20) {
+      h.advanceTicks(20n, `s05 T=${t + 20}`);
     }
-    const asciiOut = new Uint8Array(25);
-    h.wasm.copyAllVramTo([asciiOut]);
-    expect(String.fromCharCode(asciiOut[23] ?? 0, asciiOut[24] ?? 0)).toBe('He');
+    const asciiMid = new Uint8Array(25);
+    h.wasm.copyAllVramTo([asciiMid]);
+    expect(new TextDecoder().decode(asciiMid)).toBe('         Hello World     ');
+
+    h.advanceTicks(20n, 's05 T=335 cleared');
+    h.wasm.copyAllVramTo([asciiMid]);
+    expect(new TextDecoder().decode(asciiMid)).toBe(' '.repeat(25));
+
+    h.advanceTicks(20n, 's05 T=355 restart H');
+    h.wasm.copyAllVramTo([asciiMid]);
+    expect(new TextDecoder().decode(asciiMid)).toBe(`${' '.repeat(24)}H`);
 
     // Mini SAMPLE-06: 4 switches -> mux_4to1_1 <- seq_counter_8 -> io_dot_matrix_16 (!clock)
     // Nodes: 0 clk, 1 !clk, 2..9 counter q, 10..13 switches (1,0,1,0), 14 mux out, 15..16 unused
@@ -1648,5 +1653,231 @@ describe('WasmSimBackend vs MockSimBackend differential parity (COMP-011..COMP-0
     expect(dmOut[1]).toBe(0x00);
     expect(dmOut[2]).toBe(0xff);
     expect(dmOut[3]).toBe(0x00);
+  });
+
+  it('matches COMP-037..047 across WasmSimBackend and MockSimEngine including io_ascii_input default 65, io_const_1, PreserveState, and Reset', () => {
+    const h = makeHarness();
+
+    // Nodes:
+    // 0..7: ascii_in (default 65), 8: const_1, 9: clk, 10: rst, 11: we/load/en, 12: inc/halt, 13: sel0, 14: sel1, 15: sel2
+    // 16..23: reg8 q, 24..27: reg4 q, 28..35: pc8 q, 36: pc8 cout
+    // 37..44: rf qa, 45..52: rf qb, 53..56: ring4 t, 57..60: dec2to4 y, 61..68: dec3to8 y
+    // 69..76: mux4to1_8 out, 77: mux8to1_1 out, 78..85: alt_b (0xF0), 86..93: alt_c (0x0F), 94..101: alt_d (0xAA)
+    const net: FlattenedNetlist = {
+      schemaVersion: 1,
+      netlistGeneration: 1,
+      nodeCount: 102,
+      components: [
+        {
+          id: asComponentId(1),
+          typeId: 'io_ascii_input',
+          inputs: [],
+          outputs: pins(0, 8),
+          params: {},
+        },
+        {
+          id: asComponentId(2),
+          typeId: 'io_const_1',
+          inputs: [],
+          outputs: [pin(8)],
+          params: {},
+        },
+        {
+          id: asComponentId(3),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(9)], // clk
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(4),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(10)], // rst
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(5),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(11)], // we / load / en
+          params: { defaultState: 1 },
+        },
+        {
+          id: asComponentId(6),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(12)], // inc / halt
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(7),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(13)], // sel0
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(8),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(14)], // sel1
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(9),
+          typeId: 'io_switch',
+          inputs: [],
+          outputs: [pin(15)], // sel2
+          params: { defaultState: 0 },
+        },
+        {
+          id: asComponentId(10),
+          typeId: 'io_input_8',
+          inputs: [],
+          outputs: pins(78, 8),
+          params: { value: 0xf0 },
+        },
+        {
+          id: asComponentId(11),
+          typeId: 'io_input_8',
+          inputs: [],
+          outputs: pins(86, 8),
+          params: { value: 0x0f },
+        },
+        {
+          id: asComponentId(12),
+          typeId: 'io_input_8',
+          inputs: [],
+          outputs: pins(94, 8),
+          params: { value: 0xaa },
+        },
+        {
+          id: asComponentId(37),
+          typeId: 'seq_reg_8',
+          inputs: [...pins(0, 8), pin(11), pin(9), pin(10)],
+          outputs: pins(16, 8),
+          params: {},
+        },
+        {
+          id: asComponentId(38),
+          typeId: 'seq_reg_4',
+          inputs: [...pins(0, 4), pin(11), pin(9), pin(10)],
+          outputs: pins(24, 4),
+          params: {},
+        },
+        {
+          id: asComponentId(39),
+          typeId: 'seq_pc_8',
+          inputs: [...pins(0, 8), pin(11), pin(12), pin(9), pin(10)],
+          outputs: [...pins(28, 8), pin(36)],
+          params: {},
+        },
+        {
+          id: asComponentId(40),
+          typeId: 'seq_regfile_4x8',
+          inputs: [
+            ...pins(0, 8),
+            pin(13),
+            pin(14),
+            pin(11),
+            pin(13),
+            pin(14),
+            pin(15),
+            pin(8),
+            pin(9),
+            pin(10),
+          ],
+          outputs: [...pins(37, 8), ...pins(45, 8)],
+          params: {},
+        },
+        {
+          id: asComponentId(41),
+          typeId: 'seq_ring_4',
+          inputs: [pin(9), pin(12), pin(10)],
+          outputs: pins(53, 4),
+          params: {},
+        },
+        {
+          id: asComponentId(42),
+          typeId: 'dec_2to4',
+          inputs: [pin(13), pin(14), pin(11)],
+          outputs: pins(57, 4),
+          params: {},
+        },
+        {
+          id: asComponentId(43),
+          typeId: 'dec_3to8',
+          inputs: [pin(13), pin(14), pin(15), pin(11)],
+          outputs: pins(61, 8),
+          params: {},
+        },
+        {
+          id: asComponentId(44),
+          typeId: 'mux_4to1_8',
+          inputs: [...pins(0, 8), ...pins(78, 8), ...pins(86, 8), ...pins(94, 8), pin(13), pin(14)],
+          outputs: pins(69, 8),
+          params: {},
+        },
+        {
+          id: asComponentId(45),
+          typeId: 'mux_8to1_1',
+          inputs: [...pins(0, 8), pin(13), pin(14), pin(15)],
+          outputs: [pin(77)],
+          params: {},
+        },
+      ],
+    };
+
+    const pulseClk = (label: string) => {
+      h.poke(asComponentId(3), INPUT_KIND_SWITCH_SET, 1, `${label} rise`);
+      h.stepTick(`${label} rise eval`);
+      h.poke(asComponentId(3), INPUT_KIND_SWITCH_SET, 0, `${label} fall`);
+      h.stepTick(`${label} fall eval`);
+    };
+
+    h.load(net, 'coldReset');
+    // Tick 0->1 settles io_const_1=1, seq_ring_4 t0=1, decoders, muxes
+    h.stepTick('tick 1 settle');
+    expect(readByteFromNodes(h.snapshotWasm(), 0)).toBe(65);
+    expect(h.snapshotWasm()[8]).toBe(1);
+    expect(h.snapshotWasm()[53]).toBe(1); // ring t0=1
+    expect(h.snapshotWasm()[57]).toBe(1); // dec2to4 y0=1
+    expect(h.snapshotWasm()[61]).toBe(1); // dec3to8 y0=1
+    expect(readByteFromNodes(h.snapshotWasm(), 69)).toBe(65);
+    expect(h.snapshotWasm()[77]).toBe(1); // bit 0 of 65
+
+    // Clock rising captures 65 into reg8, 1 into reg4, 65 into pc8 & rf[0], advances ring -> t1
+    pulseClk('capture 65');
+    expect(readByteFromNodes(h.snapshotWasm(), 16)).toBe(65);
+    expect(readByteFromNodes(h.snapshotWasm(), 28)).toBe(65);
+    expect(readByteFromNodes(h.snapshotWasm(), 37)).toBe(65);
+    expect(h.snapshotWasm()[54]).toBe(1); // ring t1=1
+
+    // Load 0xff into pc8, then load=0, inc=1 -> cout=1 combinatorially in 1 tick!
+    h.poke(asComponentId(1), INPUT_KIND_BYTE_SET, 0xff);
+    h.poke(asComponentId(7), INPUT_KIND_SWITCH_SET, 1); // sel0=1
+    h.poke(asComponentId(8), INPUT_KIND_SWITCH_SET, 1); // sel1=1 -> mux4to1_8=0xAA
+    pulseClk('load 0xff into pc8 & rf[3]');
+    expect(readByteFromNodes(h.snapshotWasm(), 28)).toBe(0xff);
+    expect(readByteFromNodes(h.snapshotWasm(), 69)).toBe(0xaa);
+
+    h.poke(asComponentId(5), INPUT_KIND_SWITCH_SET, 0); // load=0
+    h.poke(asComponentId(6), INPUT_KIND_SWITCH_SET, 1); // inc=1, halt=1
+    h.stepTick('pc8 cout combinatorial');
+    expect(h.snapshotWasm()[36]).toBe(1); // cout=1
+
+    // PreserveState keeps live values & io_ascii_input poked value
+    h.load({ ...net, netlistGeneration: 2 }, 'preserveState');
+    expect(readByteFromNodes(h.snapshotWasm(), 0)).toBe(0xff);
+    expect(readByteFromNodes(h.snapshotWasm(), 28)).toBe(0xff);
+    expect(h.snapshotWasm()[36]).toBe(1);
+
+    // Reset restores io_ascii_input to 65 and resets io_const_1 -> tick 1 settles 1
+    h.reset([], 'reset comp 037..047');
+    expect(readByteFromNodes(h.snapshotWasm(), 0)).toBe(65);
+    h.stepTick('post-reset settle');
+    expect(h.snapshotWasm()[8]).toBe(1);
+    expect(h.snapshotWasm()[53]).toBe(1);
   });
 });

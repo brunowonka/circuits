@@ -14,6 +14,7 @@ import {
   isCustomComponentTypeId,
   isPinnableIoType,
   isPortMarkerTypeId,
+  isTunnelTypeId,
   rotateRotationDeg,
 } from './schematic';
 
@@ -164,11 +165,52 @@ describe('core schematic helpers & pin rotations', () => {
     }
   });
 
-  it('allows zoom pinning exclusively for the 9 interactive IO types via PINNABLE_IO_TYPE_IDS / isPinnableIoType', () => {
+  it('classifies anno_tunnel exclusively via isTunnelTypeId and all 11 COMP-037..047 via isBuiltinComponentTypeId', () => {
+    expect(isTunnelTypeId('anno_tunnel')).toBe(true);
+    for (const nonTunnel of [
+      'anno_box',
+      'anno_label',
+      'anno_note',
+      'anno_inline_note',
+      'port_input',
+      'port_output',
+      'gate_not',
+      'custom_tunnel',
+      '',
+    ]) {
+      expect(isTunnelTypeId(nonTunnel)).toBe(false);
+    }
+
+    expect(isAnnotationTypeId('anno_tunnel')).toBe(false);
+    expect(isBuiltinComponentTypeId('anno_tunnel')).toBe(false);
+    expect(isPortMarkerTypeId('anno_tunnel')).toBe(false);
+    expect(isCustomComponentTypeId('anno_tunnel')).toBe(false);
+
+    for (const newBuiltin of [
+      'seq_reg_8',
+      'seq_reg_4',
+      'seq_pc_8',
+      'seq_regfile_4x8',
+      'seq_ring_4',
+      'dec_2to4',
+      'dec_3to8',
+      'mux_4to1_8',
+      'mux_8to1_1',
+      'io_ascii_input',
+      'io_const_1',
+    ] as const) {
+      expect(isBuiltinComponentTypeId(newBuiltin)).toBe(true);
+      expect(isTunnelTypeId(newBuiltin)).toBe(false);
+      expect(isAnnotationTypeId(newBuiltin)).toBe(false);
+    }
+  });
+
+  it('allows zoom pinning exclusively for the 10 interactive IO types via PINNABLE_IO_TYPE_IDS / isPinnableIoType', () => {
     const expectedEligible = [
       'io_button',
       'io_switch',
       'io_input_8',
+      'io_ascii_input',
       'io_led',
       'io_7seg',
       'io_color_led',
@@ -176,13 +218,15 @@ describe('core schematic helpers & pin rotations', () => {
       'io_ascii_display',
       'io_dot_matrix_16',
     ] as const;
-    expect(PINNABLE_IO_TYPE_IDS.size).toBe(9);
+    expect(PINNABLE_IO_TYPE_IDS.size).toBe(10);
     for (const typeId of expectedEligible) {
       expect(PINNABLE_IO_TYPE_IDS.has(typeId)).toBe(true);
       expect(isPinnableIoType(typeId)).toBe(true);
     }
     for (const excluded of [
       'io_clock',
+      'io_const_1',
+      'anno_tunnel',
       'port_input',
       'port_output',
       'mem_rw_64k',
