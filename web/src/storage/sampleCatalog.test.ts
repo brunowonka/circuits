@@ -101,7 +101,7 @@ describe('resolvePublicAssetUrl', () => {
 });
 
 describe('parseSampleManifest', () => {
-  it('parses valid 7-sample and empty manifests while omitting undefined docPath keys', () => {
+  it('parses valid 8-sample and empty manifests while omitting undefined docPath keys', () => {
     const raw = JSON.stringify({
       schemaVersion: SAMPLE_MANIFEST_SCHEMA_VERSION,
       samples: [
@@ -151,12 +151,20 @@ describe('parseSampleManifest', () => {
           path: '/samples/simple-8-bit-alu.json',
           docPath: 'docs/samples/simple-8-bit-alu.md',
         },
+        {
+          id: 'simple-cpu-ascii-dot-matrix',
+          title: 'Simple 8-Bit CPU: ASCII Glyph Renderer',
+          description:
+            'Executes a stored 16-bit machine-code program from 64 KiB ROM on a 4-phase 8-bit CPU.',
+          path: '/samples/simple-cpu-ascii-dot-matrix.json',
+          docPath: 'docs/samples/simple-cpu-ascii-dot-matrix.md',
+        },
       ],
     });
 
     const parsed: SampleManifestV1 = parseSampleManifest(raw);
     expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.samples).toHaveLength(7);
+    expect(parsed.samples).toHaveLength(8);
     expect(parsed.samples[0]).toEqual({
       id: '8-bit-adder-with-gates',
       title: '8-Bit Adder with Gates',

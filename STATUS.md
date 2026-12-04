@@ -1,6 +1,6 @@
 # Implementation Status Tracker (`STATUS.md`)
 
-**Last Verified**: `2026-12-04` (`Phase 12` M1–M6 & Tech Lead Final Audit `PASS` Complete — `audit-status.sh` `134` tracked items: `134` `[x]`, `0` `[~]`, `0` `[ ]`; `7/7` samples `[x]`; `./scripts/check.sh` `85/85` Rust, `1,405/1,405` Vitest across `68` files, `validate-wireframes.py` `16` specs/`15` SVGs PASS, `audit-codebase.sh` `PASS` `0` violations; `ID 004` permanently retired per [decision-log/009](decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md))
+**Last Verified**: `2026-12-04` (`Phase 13` M1–M5 Complete — `audit-status.sh` `135` tracked items: `135` `[x]`, `0` `[~]`, `0` `[ ]`; `8/8` samples `[x]`; `phase13_cpu_sample.test.ts` `7/7`, `69/69` Vitest / `1,412/1,412` tests, `85/85` Rust, `validate-wireframes.py` `16` specs/`15` SVGs/`50/50` core IDs PASS, `audit-codebase.sh` `PASS`, `node scripts/generate-cpu-sample.mjs --check` `PASS`; `ID 004` permanently retired per [decision-log/009](decision-log/009-storage-zoom-pinning-placement-and-alu-sample.md))
 
 **Companion Documents**:
 - [PLAN.md](PLAN.md) — Active roadmap, milestones, and next steps
@@ -10,7 +10,7 @@
 - [IPC_PROTOCOL.md](IPC_PROTOCOL.md) — Normative UI ↔ Simulation Worker wire & `SharedArrayBuffer` protocol
 - [COMPONENTS.md](COMPONENTS.md) — Built-in component specifications (`COMP-*`)
 - [CODE_STYLE.md](CODE_STYLE.md) — Coding style, lint & test standards (`STYLE-*`)
-- [docs/samples/README.md](docs/samples/README.md) — Curated sample circuit specifications (`SAMPLE-01`–`SAMPLE-07`)
+- [docs/samples/README.md](docs/samples/README.md) — Curated sample circuit specifications (`SAMPLE-01`–`SAMPLE-08`)
 
 **Status Legend**:
 - `[ ]` **Missing** — Not yet implemented
@@ -29,13 +29,13 @@
 | Schematic Editing (`REQ-EDIT-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 10 | 10 | 0 | 0 |
 | Rendering (`REQ-REND-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 6 | 6 | 0 | 0 |
 | UI Chrome (`REQ-UI-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 7 | 7 | 0 | 0 |
-| Persistence (`REQ-STOR-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 8 | 8 | 0 | 0 |
+| Persistence (`REQ-STOR-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 9 | 9 | 0 | 0 |
 | Component Rules (`REQ-COMP-*`) | [REQUIREMENTS.md](REQUIREMENTS.md) | 4 | 4 | 0 | 0 |
 | Architecture (`ARCH-*`) | [ARCHITECTURE.md](ARCHITECTURE.md) | 6 | 6 | 0 | 0 |
 | Worker & IPC (`IPC-*`) | [ARCHITECTURE.md](ARCHITECTURE.md) | 7 | 7 | 0 | 0 |
 | Built-In Components (`COMP-*`) | [COMPONENTS.md](COMPONENTS.md) | 47 | 47 | 0 | 0 |
 | Engineering & Style (`STYLE-*`) | [CODE_STYLE.md](CODE_STYLE.md) | 16 | 16 | 0 | 0 |
-| **Total** | **All Specs** | **134** | **134** | **0** | **0** |
+| **Total** | **All Specs** | **135** | **135** | **0** | **0** |
 
 ---
 
@@ -124,6 +124,7 @@
 | `[x]` | **REQ-STOR-007** | Compact Memory Image Persistence | Phase 8 | `web/src/core/memory.ts` (`encodeMemoryChunks`, `validateMemoryChunks`, `decodeMemoryChunks`), `web/src/core/compiler.ts` (`{ requireOrdered: true }`), `web/src/storage/codec.ts` (`readOnly`, sparse RFC 4648 base64 `initialChunks` splitting on `>= 16` zero bytes), `crates/sim-core/src/netlist.rs`, `crates/sim-wasm/src/dto.rs`, [IPC_PROTOCOL.md](IPC_PROTOCOL.md) (`§3.1`, `§3.3`); `memory.test.ts`, `codec.test.ts`, `compiler.test.ts`, `domain_and_netlist.rs` (`mem_rw_64k_strict_rfc4648_base64_and_initial_chunks_validation`), `engine_proptest.rs` (`prop_rfc4648_base64_initial_chunks_roundtrip`), `e2e/phase8_t1..t5_*.test.ts` |
 | `[x]` | **REQ-STOR-008** | Expanded Curated Sample Circuits | Phase 9, 10, 12 | [docs/samples/hello-world-memory-display.md](docs/samples/hello-world-memory-display.md) (`SAMPLE-05`, reworked to `5` active primitives without `gate_not`, combinatorial-read `mem_rw_64k` `"Hello World     \x00\xFF"`, `gate_and_8.out -> Addr Counter.rst + ASCII Display.rst` per [decision-log/012](decision-log/012-cpu-components-library-and-ram-timing.md) §1.2), [docs/samples/dot-matrix-switch-scanner.md](docs/samples/dot-matrix-switch-scanner.md) (`SAMPLE-06`), `web/public/samples/{manifest,hello-world-memory-display,dot-matrix-switch-scanner}.json`; `storage/sampleCatalog.test.ts`, `e2e/phase7_t5_adversarial.test.ts`, `e2e/phase9_samples.test.ts` (`8/8`), `e2e/phase10_r1_r5.test.ts`, `e2e/phase12_cpu_components.test.ts` (`10/10`) |
 | `[x]` | **REQ-STOR-009** | Simple 8-Bit ALU Curated Sample Circuit | Phase 10, 11 | [docs/samples/simple-8-bit-alu.md](docs/samples/simple-8-bit-alu.md), `web/public/samples/simple-8-bit-alu.json` (`3 × io_input_8`, `arith_alu_8`, `io_scope_8`, `4u`-pitched LEDs per [decision-log/010](decision-log/010-pinned-hud-global-toggle-and-sample-layout.md), Opcode Reference consolidated into `18 × 10` `anno_inline_note` `id: 4` per [decision-log/011](decision-log/011-multiline-note-elements.md)); `sampleCatalog.test.ts`, `e2e/phase7_t5_adversarial.test.ts`, `e2e/phase9_samples.test.ts` (`8/8`), `e2e/phase10_r1_r5.test.ts`, `e2e/phase11_multiline_notes.test.ts` (`78/78`) |
+| `[x]` | **REQ-STOR-010** | Simple 8-Bit CPU Curated Sample Circuit | Phase 13 | [decision-log/013](decision-log/013-cpu-sample-circuit.md), [docs/samples/simple-cpu-ascii-dot-matrix.md](docs/samples/simple-cpu-ascii-dot-matrix.md), `scripts/generate-cpu-sample.mjs` (`--check` PASS, `170,802` B), `web/public/samples/{simple-cpu-ascii-dot-matrix,manifest}.json` (`8` entries, `38` active primitives, 4-phase `halfPeriodTicks: 5` CPU, 16-bit 8-instruction ISA, Harvard `PROG_FONT_ROM` + `DATA_RAM`, `anno_tunnel`, `io_ascii_input` + `io_dot_matrix_16` `pinned: true`); `web/src/e2e/phase13_cpu_sample.test.ts` (`7/7`: `T1-P13-01`, `T2-P13-02`, `T3-P13-03`, `T4-P13-04`, `T5-P13-05`, `T5-P13-06`, `T1-P13-07`), `e2e/phase7_t1..t5_*.test.ts`, `e2e/phase9_samples.test.ts`, `e2e/phase10_r1_r5.test.ts`, `storage/sampleCatalog.test.ts` |
 
 ### 1.8 Component Library Rules (`REQ-COMP-*`)
 | Status | ID | Title | Target Phase | Implementation & Test Evidence |
@@ -252,6 +253,7 @@
 | `[x]` | **SAMPLE-05** | `hello-world-memory-display` | Hello World Memory Display | `[x]` | `[x]` | `[x]` | Docs (Phase 12 M5): [docs/samples/hello-world-memory-display.md](docs/samples/hello-world-memory-display.md) & [decision-log/012](decision-log/012-cpu-components-library-and-ram-timing.md) §1.2; Bundle (Phase 12 M5): `web/public/samples/hello-world-memory-display.json` (`5` active primitives without `gate_not`, combinatorial-read `mem_rw_64k` `"Hello World     \x00\xFF"`, `gate_and_8.out -> Addr Counter.rst + ASCII Display.rst`); E2E (Phase 12 M5): `e2e/phase9_samples.test.ts` (`8/8`), `e2e/phase7_t5_adversarial.test.ts`, `storage/sampleCatalog.test.ts` |
 | `[x]` | **SAMPLE-06** | `dot-matrix-switch-scanner` | Dot Matrix Switch Scanner | `[x]` | `[x]` | `[x]` | Docs (Follow-Up M1): [docs/samples/dot-matrix-switch-scanner.md](docs/samples/dot-matrix-switch-scanner.md) & [decision-log/010](decision-log/010-pinned-hud-global-toggle-and-sample-layout.md); Bundle (Follow-Up Track B3): `web/public/samples/dot-matrix-switch-scanner.json` (`360` components, `1,780` wires, `pinned: true` solely on `io_dot_matrix_16` `id: 366`, all `256 × io_switch` unpinned); E2E (Follow-Up Track B3/M6): `e2e/phase7_t5_adversarial.test.ts` (`T5-P7-13`, `T5-P7-14`), `e2e/phase9_samples.test.ts` (`T1-P9-01`, `T2-P9-04`, `T4-P9-05`, `T3-P9-06`), `e2e/phase10_r1_r5.test.ts` (`P10-R3-04`), `storage/sampleCatalog.test.ts` |
 | `[x]` | **SAMPLE-07** | `simple-8-bit-alu` | Simple 8-Bit ALU | `[x]` | `[x]` | `[x]` | Docs (Phase 11 M1): [docs/samples/simple-8-bit-alu.md](docs/samples/simple-8-bit-alu.md) & [decision-log/011](decision-log/011-multiline-note-elements.md); Bundle (Phase 11 M2): `web/public/samples/simple-8-bit-alu.json` (`4u`-pitched status LEDs + Opcode Reference `anno_inline_note` `id: 4`, `18 × 10`); E2E (Phase 10–11): `storage/sampleCatalog.test.ts`, `e2e/phase7_t5_adversarial.test.ts`, `e2e/phase9_samples.test.ts` (`8/8`), `e2e/phase10_r1_r5.test.ts`, `e2e/phase11_multiline_notes.test.ts` (`78/78`) |
+| `[x]` | **SAMPLE-08** | `simple-cpu-ascii-dot-matrix` | Simple 8-Bit CPU: ASCII Glyph Renderer | `[x]` | `[x]` | `[x]` | Docs (M1/M3): [docs/samples/simple-cpu-ascii-dot-matrix.md](docs/samples/simple-cpu-ascii-dot-matrix.md) & [decision-log/013](decision-log/013-cpu-sample-circuit.md); Bundle (M3): `scripts/generate-cpu-sample.mjs` (`--check` PASS), `web/public/samples/{simple-cpu-ascii-dot-matrix,manifest}.json` (`8` entries, `38` active primitives, `16×16` ASCII font ROM + `DATA_RAM` + `anno_tunnel`, `ASCII_KEY` + `DOT_MATRIX` `pinned: true`); E2E (M4): `web/src/e2e/phase13_cpu_sample.test.ts` (`7/7`: `T1-P13-01`, `T2-P13-02`, `T3-P13-03`, `T4-P13-04`, `T5-P13-05`, `T5-P13-06`, `T1-P13-07`), `e2e/phase7_t1..t5_*.test.ts`, `e2e/phase9_samples.test.ts`, `e2e/phase10_r1_r5.test.ts`, `storage/sampleCatalog.test.ts` |
 
 ---
 
@@ -315,3 +317,15 @@
   - **`[x]` M6 (Tech Lead Audit & PM Closure)**: Complete —
     - **Tech Lead Final Audit Verdict**: **`PASS`** (`0` blockers, `0` majors, `0` minors).
     - **Verified Gates**: `audit-codebase.sh` `PASS` (`0` violations), `./scripts/check.sh` `PASS` (`85/85` Rust tests, `68/68` Vitest files / `1,405/1,405` tests, Biome/svelte-check/tsc `0` errors), `validate-wireframes.py` `PASS` (`16` specs/`15` SVGs), and `audit-status.sh` `PASS` (`134/134` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`).
+
+---
+
+## 10. Phase 13 Tracking (Simple 8-Bit CPU Curated Sample `SAMPLE-08` — `2026-12-04`)
+
+- **Milestone Status (`M1–M5` Complete)**:
+  - **`[x]` M1 (PM Specs, Decision Log `013` & Heap Cap Update)**: Complete — Authored [decision-log/013-cpu-sample-circuit.md](decision-log/013-cpu-sample-circuit.md), updated [decision-log/README.md](decision-log/README.md), added **REQ-STOR-010** in [REQUIREMENTS.md](REQUIREMENTS.md), added `SAMPLE-08` & Phase 13 tracking in [PLAN.md](PLAN.md) and [STATUS.md](STATUS.md), and bumped default `NODE_OPTIONS` heap cap `512 -> 1024` MB in `scripts/check.sh` and [DEVELOPMENT.md](DEVELOPMENT.md).
+  - **`[x]` M2 (Visual Layout & Picker Wireframes)**: Complete — Updated [docs/wireframes/09-sample-project-picker.md](docs/wireframes/09-sample-project-picker.md) & `docs/wireframes/assets/09-sample-project-picker.svg`, [docs/wireframes/README.md](docs/wireframes/README.md), and `.agents/skills/designer/scripts/validate-wireframes.py` (`7 -> 8` samples, `REQ-STOR-010`, `50/50` core UI/COMP IDs; `16` specs, `15` SVGs — `PASS`), specifying the 5-region `anno_box` layout, `anno_label` callouts, `anno_inline_note` ISA/memory/port card, and Corner HUD pinning.
+  - **`[x]` M3 (CPU Generator, Bundle, Manifest & Sample Doc)**: Complete — Implemented deterministic ESM generator `scripts/generate-cpu-sample.mjs` (`--check` PASS, `170,802` bytes), emitted `web/public/samples/simple-cpu-ascii-dot-matrix.json` (`38` active primitives, `0` diagnostics, `0` wire overlaps, `0` mid-wire pin crossings), updated `web/public/samples/manifest.json` (`8` entries), authored [docs/samples/simple-cpu-ascii-dot-matrix.md](docs/samples/simple-cpu-ascii-dot-matrix.md), and registered `SAMPLE-08` in [docs/samples/README.md](docs/samples/README.md).
+  - **`[x]` M4 (E2E & Catalog Verification Suite)**: Complete — Updated `7 -> 8` manifest assertions (`web/src/storage/sampleCatalog.test.ts`, `phase7_t1..t5`, `phase9_samples`, `phase10_r1_r5`), bumped `web/src/e2e/` file cap `42 -> 43` (`tier1_features.test.ts`, `tier4_scenarios.test.ts`), and added `web/src/e2e/phase13_cpu_sample.test.ts` (`7/7` PASS: `T1-P13-01`, `T2-P13-02`, `T3-P13-03`, `T4-P13-04`, `T5-P13-05`, `T5-P13-06`, `T1-P13-07`) covering clean load, geometry invariants, boot `'A'` render + RAM writes, live `'A'->'Z'->' '->'?'->'7'->'@'->'a'->'~'` pokes, mid-render preemption & burst recovery, idle stability, `workspace.reset()`, canvas `RESET` button, export/import round-trip, and `WasmSimBackend` vs `MockSimBackend` byte-identical parity.
+  - **`[x]` M5 (Final Audit & PM Closure)**: Complete —
+    - **Verified Gates**: `node scripts/generate-cpu-sample.mjs --check` `PASS`, `./scripts/check.sh` `PASS` (`85/85` Rust tests, `69/69` Vitest files / `1,412/1,412` tests incl. `phase13_cpu_sample.test.ts` `7/7`, Biome/svelte-check/tsc `0` errors), `npm --prefix web run build` `PASS`, `audit-codebase.sh` `PASS`, `validate-wireframes.py` `PASS` (`16` specs/`15` SVGs/`50/50` core IDs), and `audit-status.sh` `PASS` (`135/135` `[x]`, `0` `[~]`, `0` `[ ]`, `8/8` samples `[x]`, `100%` parity).

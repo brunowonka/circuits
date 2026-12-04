@@ -1159,7 +1159,7 @@ describe('Phase 10 R1–R5 Acceptance E2E Suite', () => {
   // =========================================================================
   it('P10-R5-01: Simple 8-Bit ALU manifest entry and bundle load cleanly with 3 inputs, 1 scope, 4 status LEDs, and zero wire crossings', async () => {
     const manifest = parseSampleManifest(SAMPLE_MANIFEST_RAW);
-    expect(manifest.samples).toHaveLength(7);
+    expect(manifest.samples).toHaveLength(8);
     expect(manifest.samples[6]).toMatchObject({
       id: 'simple-8-bit-alu',
       title: 'Simple 8-Bit ALU',

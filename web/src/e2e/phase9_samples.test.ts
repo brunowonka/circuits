@@ -215,7 +215,7 @@ afterEach(() => {
 describe('Phase 9 Curated Sample Projects E2E Suite (SAMPLE-05 & SAMPLE-06, REQ-STOR-008)', () => {
   it('T1-P9-01: manifest lists SAMPLE-05, SAMPLE-06, and SAMPLE-07 at indices 4, 5, and 6 with clean picker isolation & annotations', async () => {
     const manifest = parseSampleManifest(SAMPLE_MANIFEST_RAW);
-    expect(manifest.samples).toHaveLength(7);
+    expect(manifest.samples).toHaveLength(8);
     expect(manifest.samples[4]?.id).toBe('hello-world-memory-display');
     expect(manifest.samples[4]?.docPath).toBe('docs/samples/hello-world-memory-display.md');
     expect(manifest.samples[5]?.id).toBe('dot-matrix-switch-scanner');

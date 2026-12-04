@@ -727,6 +727,7 @@ describe('Tier 4: Real-World End-to-End Application Scenarios (T4-01 .. T4-10)',
       './phase10_r1_r5.test.ts',
       './phase11_multiline_notes.test.ts',
       './phase12_cpu_components.test.ts',
+      './phase13_cpu_sample.test.ts',
     ]);
     const actualTestFiles = Object.keys(e2eTestSources).sort();
     for (const file of actualTestFiles) {

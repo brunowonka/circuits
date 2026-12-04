@@ -1,15 +1,15 @@
 # Project Roadmap & Execution Plan (`PLAN.md`)
 
 **Companion Documents**:
-- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`134` tracked items)
-- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8/10/11/12 follow-ups
+- [STATUS.md](STATUS.md) — Live requirement implementation checklist (`135` tracked items)
+- [decision-log/README.md](decision-log/README.md) — Chronological decision log, resolved ambiguities & Phase 3/4/5/7/8/10/11/12/13 follow-ups
 - [REQUIREMENTS.md](REQUIREMENTS.md) | [ARCHITECTURE.md](ARCHITECTURE.md) | [IPC_PROTOCOL.md](IPC_PROTOCOL.md) | [COMPONENTS.md](COMPONENTS.md) | [CODE_STYLE.md](CODE_STYLE.md)
 
 ---
 
 ## Current Focus
 
-- **Active Phase**: **Phase 12 — CPU Components Library Expansion (`COMP-037`–`COMP-047`), Combinatorial `COMP-035`, `SAMPLE-05` Rework & `anno_tunnel` (`REQ-NET-008`)** *(COMPLETED — Milestones M1–M6 & Tech Lead Final Audit Sign-Off Complete; `134` tracked items: `134` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`)*
+- **Active Phase**: **Phase 13 — Simple 8-Bit CPU Curated Sample (`SAMPLE-08`, `REQ-STOR-010`, `decision-log/013`)** *(COMPLETED — Milestones M1–M5 Complete; `135/135` `[x]`, `0` `[~]`, `0` `[ ]`, `8/8` samples `[x]`)*
 - **Completed in Active / Recent Slices**:
   1. **Phase 1 Complete (`IPC_PROTOCOL.md`, `web/src/core/netlist.ts`, `web/src/worker/`)**: Finalized [IPC_PROTOCOL.md](IPC_PROTOCOL.md), scaffolded Rust/TS workspaces with COOP/COEP headers (`ARCH-006`), and implemented Phase 1 Step 3 (`protocol.ts`, 64B-aligned `arena.ts` with `Atomics` SPSC input ring + overflow coalescer + 2x SAB growth cutover, deterministic `mockSimEngine.ts`, `sim.worker.ts`, and `SimulationClient` supporting `'worker-sab'` + `'degraded-mock'`).
   2. **Phase 2 + Headless Compiler Core Complete (`web/src/core/`, `web/src/storage/`, `web/src/ui/`)**:
@@ -81,7 +81,13 @@
       - **M4 (PixiJS v8 Renderer & Svelte 5 UI)**: Implemented cached symbols, reverse-tapered decoders, `anno_tunnel` net-tag + warning pill, dirty-checked live readouts, `io_ascii_input` world & HUD `ascii-capture` actuator + focus ring, `PINNED_DISPLAY_SPECS.io_ascii_input`, `WorkspaceLogic` `armedAsciiInputId` capture/disarm lifecycle, `65` default-byte fallbacks, and Inspector/Palette UI (`web/src/renderer/*.test.ts`, `web/src/ui/state/workspaceLogic.test.ts` PASS).
       - **M5 (`SAMPLE-05` Rework & E2E Suites)**: Reworked `web/public/samples/hello-world-memory-display.json` and [docs/samples/hello-world-memory-display.md](docs/samples/hello-world-memory-display.md) to `5` active primitives (`"Hello World     \x00\xFF"`, no `gate_not`), updated Phase 8/9/10 & Tier 1/2 suites, and added `web/src/e2e/phase12_cpu_components.test.ts` (`10/10` PASS; `phase9_samples.test.ts` `8/8` PASS).
       - **M6 (Tech Lead Audit & PM Closure)**: Passed Tech Lead Final Audit (**`PASS`**, `0` blockers, `0` majors, `0` minors), `audit-codebase.sh` (`0` violations), `./scripts/check.sh` (`85/85` Rust tests, `68/68` Vitest files / `1,405/1,405` tests, Biome/svelte-check/tsc `0` errors), `validate-wireframes.py` (`16` specs/`15` SVGs PASS), and `audit-status.sh` (`134/134` `[x]`, `0` `[~]`, `0` `[ ]`, `7/7` samples `[x]`).
-- **Next Actionable Step**: None — **Phase 12 Complete** (`134/134` `[x]`, `7/7` curated samples `[x]`, all verification gates green). Ready for user review or next roadmap phase.
+  20. **Phase 13 Complete — Milestones M1–M5 (`decision-log/013-cpu-sample-circuit.md`, `SAMPLE-08`, `REQ-STOR-010`)**:
+      - **M1 (PM Specs, Decision Log `013` & Verification Heap Cap)**: Authored [decision-log/013-cpu-sample-circuit.md](decision-log/013-cpu-sample-circuit.md) and indexed it in [decision-log/README.md](decision-log/README.md), added `REQ-STOR-010` and `SAMPLE-08`, and set `NODE_OPTIONS=--max-old-space-size=1024` in `scripts/check.sh` and [DEVELOPMENT.md](DEVELOPMENT.md).
+      - **M2 (Designer Picker Wireframes & Layout Spec)**: Updated `docs/wireframes/09-sample-project-picker.{md,svg}`, `docs/wireframes/README.md`, and `.agents/skills/designer/scripts/validate-wireframes.py` (`7 -> 8` samples, `REQ-STOR-010`, `50/50` core UI/COMP IDs; `16` specs, `15` SVGs — `PASS`).
+      - **M3 (CPU Generator, Bundle, Manifest & Sample Doc)**: Shipped deterministic `scripts/generate-cpu-sample.mjs` (`--check` PASS, `170,802` B), `web/public/samples/simple-cpu-ascii-dot-matrix.json` (`38` active primitives, `0` diagnostics, `0` wire overlaps, `0` pin crossings), `web/public/samples/manifest.json` (`8` entries), [docs/samples/simple-cpu-ascii-dot-matrix.md](docs/samples/simple-cpu-ascii-dot-matrix.md), and [docs/samples/README.md](docs/samples/README.md).
+      - **M4 (E2E & Catalog Verification Suite)**: Updated `7 -> 8` manifest assertions (`sampleCatalog.test.ts`, `phase7_t1..t5`, `phase9_samples`, `phase10_r1_r5`), bumped `web/src/e2e/` file cap `42 -> 43` (`tier1_features.test.ts`, `tier4_scenarios.test.ts`), and added `web/src/e2e/phase13_cpu_sample.test.ts` (`7/7`: `T1-P13-01`..`T5-P13-06`, `T1-P13-07`) covering clean load, zero crossings/overlaps, boot `'A'` + RAM, live `'A'->'Z'->' '->'?'->'7'->'@'->'a'->'~'`, mid-render preemption & burst recovery, idle stability, `workspace.reset()`, canvas `RESET` button, export/import round-trip, and `WasmSimBackend` vs `MockSimBackend` byte-identical parity.
+      - **M5 (Final Audit & PM Closure)**: Verified `node scripts/generate-cpu-sample.mjs --check`, `./scripts/check.sh` (`85/85` Rust, `69/69` Vitest / `1,412/1,412` tests, Biome/svelte-check/tsc `0` errors), `npm --prefix web run build`, `audit-codebase.sh`, `validate-wireframes.py` (`16` specs/`15` SVGs/`50/50` core IDs PASS), and `audit-status.sh` (`135/135 [x]`, `0 [~]`, `0 [ ]`, `8/8` samples `[x]`), transitioning `REQ-STOR-010` and `SAMPLE-08` to `[x]` in [STATUS.md](STATUS.md) and closing Phase 13 in [PLAN.md](PLAN.md).
+- **Next Actionable Step**: **Phase 13 Complete** — all `135/135` tracked requirements, components, architecture/IPC invariants, and style gates and all `8/8` curated sample circuits are `[x]` verified; ready for next feature phase or maintenance task.
 
 ---
 
@@ -102,6 +108,7 @@ We build **outside-in from a rock-solid boundary contract**:
 11. **Phase 10 Follow-Up — Corner Pinned HUD, Global `Pinned` Toggle, `SAMPLE-06` Display-Only Pinning & `SAMPLE-07` ALU LED Layout** *(Completed — Milestones M1–M6 & PM Closure M6.5 Complete)*
 12. **Phase 11 — Multiline Note & Inline Note Annotations** *(Completed — Milestones M1–M5 & Tech Lead Final Audit Complete)*
 13. **Phase 12 — CPU Components Library Expansion (`COMP-037`–`COMP-047`), Combinatorial `COMP-035`, `SAMPLE-05` Rework & `anno_tunnel` (`REQ-NET-008`)** *(Completed — Milestones M1–M6 & Tech Lead Final Audit Complete)*
+14. **Phase 13 — Simple 8-Bit CPU Curated Sample (`SAMPLE-08`, `REQ-STOR-010`, `decision-log/013`)** *(Completed — Milestones M1–M5 Complete)*
 
 **Why this sequence works cleanly**: Locking down the JSON netlist schema, Worker control messages, `SharedArrayBuffer` byte offsets, and `Atomics` input ring buffer in Phase 1 (paired with a deterministic TypeScript mock Worker responder) lets us build, see, click, and test the entire Svelte UI (Phase 2) and PixiJS schematic editor/renderer (Phase 3) at 60fps before swapping in the real `sim-core` / `sim-wasm` engine in Phase 4.
 
@@ -514,3 +521,29 @@ We build **outside-in from a rock-solid boundary contract**:
 #### Exit Criteria *(Met)*
 - All `COMP-037`–`COMP-047` rows `[x]` across `Catalog`, `Render/UX`, and `Sim Engine`, plus `COMP-035`, `REQ-NET-008`, `REQ-REND-006`, `REQ-STOR-008`, and `SAMPLE-05` `[x]` in [STATUS.md](STATUS.md).
 - `bash .agents/skills/pm/scripts/audit-status.sh` exits `0` (`134/134 [x]`, `100%` parity), `validate-wireframes.py` passes, `audit-codebase.sh` passes, and `./scripts/check.sh` passes with zero errors/warnings.
+
+---
+
+### Phase 13: Simple 8-Bit CPU Curated Sample (`SAMPLE-08`, `REQ-STOR-010`) *(Completed — Milestones M1–M5 Complete)*
+**Objective**: Design, deterministically generate, document, and E2E-verify the **`SAMPLE-08` (`simple-cpu-ascii-dot-matrix`)** curated sample project per [decision-log/013-cpu-sample-circuit.md](decision-log/013-cpu-sample-circuit.md): a stored-program 4-phase (`seq_ring_4`, `io_clock` `halfPeriodTicks: 5`) 8-bit CPU built from `38` active primitives + `anno_tunnel`, executing a 16-bit 8-instruction ISA from Harvard `PROG_FONT_ROM` (`0x0000..0x0063` program + `0x2000..0x7E1F` 95-glyph `16×16` ASCII font), caching `last_char`/`render_count` in `DATA_RAM` (`0x0000..0x0001`), and rendering live keystrokes from pinned `io_ascii_input` onto pinned `io_dot_matrix_16`.
+
+#### Milestones
+1. **Milestone M1 — Specs, Decision Log `013` & Verification Heap Cap** *(Completed)*:
+   - **PM**: Authored [decision-log/013-cpu-sample-circuit.md](decision-log/013-cpu-sample-circuit.md) and indexed it in [decision-log/README.md](decision-log/README.md); added `REQ-STOR-010` to [REQUIREMENTS.md](REQUIREMENTS.md), `SAMPLE-08` and Phase 13 tracking to [STATUS.md](STATUS.md) and [PLAN.md](PLAN.md); bumped default `NODE_OPTIONS` heap cap `512 -> 1024` MB in `scripts/check.sh` and [DEVELOPMENT.md](DEVELOPMENT.md).
+2. **Milestone M2 — Visual Layout & Sample Picker Wireframes** *(Completed)*:
+   - **Designer**: Updated `docs/wireframes/09-sample-project-picker.{md,svg}`, `docs/wireframes/README.md`, and `.agents/skills/designer/scripts/validate-wireframes.py` (`7 -> 8` samples, `REQ-STOR-010`, `49 -> 50` core UI IDs; `16` specs, `15` SVGs — `PASS`), and specified the 5-region `anno_box` layout, `anno_label` callouts, `anno_inline_note` ISA/memory/port card, and `io_ascii_input` / `io_dot_matrix_16` Corner HUD pinning.
+3. **Milestone M3 — CPU Generator, Bundle, Manifest & Sample Documentation** *(Completed)*:
+   - **Coder**: Implemented pure Node ESM generator/assembler `scripts/generate-cpu-sample.mjs` (supporting `--check`, `170,802` B), emitted `web/public/samples/simple-cpu-ascii-dot-matrix.json` (`38` active primitives, `0` compiler diagnostics, `0` wire overlaps, `0` mid-wire pin crossings), appended `SAMPLE-08` to `web/public/samples/manifest.json` (`8` entries), authored `docs/samples/simple-cpu-ascii-dot-matrix.md`, and registered `SAMPLE-08` in `docs/samples/README.md`.
+4. **Milestone M4 — E2E & Catalog Verification Suite** *(Completed)*:
+   - **Test Writer**: Updated `7 -> 8` manifest assertions (`web/src/storage/sampleCatalog.test.ts`, `phase7_t1..t5`, `phase9_samples`, `phase10_r1_r5`), bumped `web/src/e2e/` cap `42 -> 43` in `tier1_features.test.ts` & `tier4_scenarios.test.ts`, and added `web/src/e2e/phase13_cpu_sample.test.ts` (`7/7`: `T1-P13-01`..`T5-P13-06`, `T1-P13-07`) verifying clean load, geometry invariants, boot `'A'` render + RAM writes, live `'A' -> 'Z' -> ' ' -> '?' -> '7' -> '@' -> 'a' -> '~'` updates, mid-render preemption & rapid burst recovery, idle stability, `workspace.reset()`, canvas `RESET` `io_button`, import/export round-trip, and `WasmSimBackend` vs `MockSimBackend` byte-identical parity.
+5. **Milestone M5 — Final Audit & PM Closure** *(Completed)*:
+   - **Tech Lead & PM**: Verified `./scripts/check.sh` (`85/85` Rust, `69/69` Vitest / `1,412/1,412` tests, Biome/svelte-check/tsc `0` errors), `npm --prefix web run build`, `bash .agents/skills/tech-lead/scripts/audit-codebase.sh`, `python3 .agents/skills/designer/scripts/validate-wireframes.py` (`16` specs/`15` SVGs/`50/50` core IDs PASS), `node scripts/generate-cpu-sample.mjs --check`, and `bash .agents/skills/pm/scripts/audit-status.sh` (`135/135 [x]`, `0 [~]`, `0 [ ]`, `8/8` samples `[x]`); transitioned `REQ-STOR-010` and `SAMPLE-08` to `[x]` in [STATUS.md](STATUS.md) and closed Phase 13 in [PLAN.md](PLAN.md).
+
+#### Targeted Requirements
+- `REQ-STOR-010`, `SAMPLE-08` *(Verified `[x]`)*
+- `REQ-STOR-003`, `REQ-STOR-005`, `REQ-STOR-007`, `REQ-NET-002`, `REQ-NET-008`, `REQ-EDIT-004`, `REQ-EDIT-009`, `REQ-EDIT-010`, `REQ-REND-004`, `REQ-REND-006`, `REQ-UI-005`, `REQ-UI-006`, `COMP-035`, `COMP-037`–`047`, `STYLE-TEST-003` *(Verified `[x]`)*
+
+#### Exit Criteria *(Met)*
+- `node scripts/generate-cpu-sample.mjs --check` passes and `web/public/samples/manifest.json` contains `8` valid curated samples ending with `simple-cpu-ascii-dot-matrix`.
+- `web/src/e2e/phase13_cpu_sample.test.ts` (`7/7`) passes all acceptance checks against both `WasmSimBackend` and `MockSimBackend` with zero compiler diagnostics, zero wire overlaps, and zero mid-wire pin crossings.
+- `./scripts/check.sh`, `npm --prefix web run build`, `audit-codebase.sh`, `validate-wireframes.py`, and `audit-status.sh` (`135/135 [x]`, `8/8` samples `[x]`) all exit `0`.

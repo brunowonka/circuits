@@ -445,7 +445,7 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     await hEmpty.workspace.openProjectManagerModal();
     hEmpty.workspace.setProjectManagerTab('samples');
     await vi.waitFor(() => expect(hEmpty.workspace.samplesManifestStatus).toBe('ready'));
-    expect(hEmpty.workspace.samplesList).toHaveLength(7);
+    expect(hEmpty.workspace.samplesList).toHaveLength(8);
 
     // 2) dispose() mid-save during resolvePendingUnsavedAction('save') emits zero post-dispose notifications
     let releaseSave: (() => void) | undefined;
@@ -986,7 +986,7 @@ describe('Phase 7 Tier 5: Sample Project Picker & Curated Samples Adversarial Ha
     expect(readLedLevel(h4.workspace, gt9Led.id)).toBe(0);
   });
 
-  it('T5-P7-13: all 7 sample circuits have 0 compiler diagnostics and 0 mid-wire unconnected pin pass-throughs', async () => {
+  it('T5-P7-13: all 8 sample circuits have 0 compiler diagnostics and 0 mid-wire unconnected pin pass-throughs', async () => {
     const h = await makeHarness();
     for (const slug of SAMPLE_SLUGS) {
       await loadSampleSlug(h, slug);

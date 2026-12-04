@@ -550,11 +550,11 @@ describe('Phase 7 Tier 2: Sample Project Picker & Curated Samples Boundary & Neg
 
       await hRace.workspace.retryLoadSamplesManifest();
       expect(hRace.workspace.samplesManifestStatus).toBe('ready');
-      expect(hRace.workspace.samplesList).toHaveLength(7);
+      expect(hRace.workspace.samplesList).toHaveLength(8);
 
       releaseFirst();
       await Promise.resolve();
-      expect(hRace.workspace.samplesList).toHaveLength(7);
+      expect(hRace.workspace.samplesList).toHaveLength(8);
       expect(hRace.workspace.samplesList.some((s) => s.id === 'stale-sample')).toBe(false);
     });
   });

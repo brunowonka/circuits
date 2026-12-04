@@ -37,6 +37,7 @@ EXPECTED_UI_IDS = {
     "REQ-STOR-002",
     "REQ-STOR-003",
     "REQ-STOR-009",
+    "REQ-STOR-010",
     # Netlist & Subcircuits UX
     "REQ-NET-002",
     "REQ-NET-004",

@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tests)', () => {
-  it('T4-P7-01: Full sample explorer journey — manifest error -> retry -> clean browse all 7 samples with zero storage pollution', async () => {
+  it('T4-P7-01: Full sample explorer journey — manifest error -> retry -> clean browse all 8 samples with zero storage pollution', async () => {
     let failManifest = true;
     const baseFetch = createSampleFetchFn();
     const h = await makeHarness({
@@ -105,7 +105,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
     failManifest = false;
     await h.workspace.retryLoadSamplesManifest();
     expect(h.workspace.samplesManifestStatus).toBe('ready');
-    expect(h.workspace.samplesList).toHaveLength(7);
+    expect(h.workspace.samplesList).toHaveLength(8);
 
     for (const slug of SAMPLE_SLUGS) {
       const entry = h.workspace.samplesList.find((s) => s.id === slug);
@@ -122,7 +122,7 @@ describe('Phase 7 Tier 4: End-to-End Realistic User Application Scenarios (7 Tes
       expect(h.workspace.lastSavedAt).toBeNull();
     }
 
-    expect(fitCount).toBe(7);
+    expect(fitCount).toBe(8);
     expect(await h.storageService.listProjects()).toEqual([]);
     const projectKeysAfter = [...h.storage.snapshot().keys()].filter(
       (k) => k !== UI_PREFERENCES_STORAGE_KEY,

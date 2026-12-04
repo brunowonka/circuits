@@ -49,6 +49,13 @@
       "description": "Demonstrates the 8-bit combinational ALU with three 8-bit inputs (A, B, Opcode [2:0]), an 8-bit output scope, and four status flag LEDs (ZERO, CARRY, NEG, OVF).",
       "path": "/samples/simple-8-bit-alu.json",
       "docPath": "docs/samples/simple-8-bit-alu.md"
+    },
+    {
+      "id": "simple-cpu-ascii-dot-matrix",
+      "title": "Simple 8-Bit CPU: ASCII Glyph Renderer",
+      "description": "Executes a stored 16-bit machine-code program from 64 KiB ROM on a 4-phase 8-bit CPU, caching keystrokes in Data RAM and blitting 16×16 ASCII font bitmaps onto the dot matrix.",
+      "path": "/samples/simple-cpu-ascii-dot-matrix.json",
+      "docPath": "docs/samples/simple-cpu-ascii-dot-matrix.md"
     }
   ]
 }

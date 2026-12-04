@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 900" width="1280" height="900" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 960" width="1280" height="960" role="img" aria-labelledby="title desc">
   <title id="title">09 — Sample Project Picker Tab &amp; Loading States Low-Fi Wireframe</title>
-  <desc id="desc">Multi-state low-fidelity wireframe for the Project Manager Sample Projects tab, showing State A (7-sample scrollable catalog with hidden sidebar, including dot-matrix-switch-scanner and simple-8-bit-alu) and State B (dirty unsaved confirmation banner, manifest alert with Retry, bundle failure modalError, and in-flight Loading state).</desc>
+  <desc id="desc">Multi-state low-fidelity wireframe for the Project Manager Sample Projects tab, showing State A (8-sample scrollable catalog with hidden sidebar, including dot-matrix-switch-scanner, simple-8-bit-alu, and simple-cpu-ascii-dot-matrix) and State B (dirty unsaved confirmation banner, manifest alert with Retry, bundle failure modalError, and in-flight Loading state).</desc>
   <defs>
     <style>
       .bg-canvas { fill: #F1F3F5; }
@@ -37,17 +37,17 @@
     </style>
   </defs>
 
-  <rect x="0" y="0" width="1280" height="900" class="bg-canvas" />
+  <rect x="0" y="0" width="1280" height="960" class="bg-canvas" />
 
   <!-- ========================================================================= -->
-  <!-- STATE A: DEFAULT LOADED SAMPLE PROJECTS TAB (x=24, y=20, w=1232, h=466)  -->
+  <!-- STATE A: DEFAULT LOADED SAMPLE PROJECTS TAB (x=24, y=20, w=1232, h=516)  -->
   <!-- ========================================================================= -->
   <g transform="translate(24, 20)">
-    <rect x="0" y="0" width="1232" height="466" rx="8" class="modal" />
+    <rect x="0" y="0" width="1232" height="516" rx="8" class="modal" />
 
     <!-- Modal Header -->
     <text x="20" y="25" class="txt-title">State A — Project Manager &amp; Persistence: Sample Projects Tab (REQ-UI-005)</text>
-    <text x="20" y="42" class="txt-muted">Create, open, duplicate, rename, exchange .json bundles, or load any of 7 curated sample circuits.</text>
+    <text x="20" y="42" class="txt-muted">Create, open, duplicate, rename, exchange .json bundles, or load any of 8 curated sample circuits.</text>
     <rect x="1184" y="12" width="32" height="28" rx="4" class="ctrl" />
     <text x="1200" y="30" text-anchor="middle" class="txt-body">✕</text>
     <line x1="0" y1="54" x2="1232" y2="54" class="divider" />
@@ -63,7 +63,7 @@
     <!-- Tab 2: Sample Projects (Active) -->
     <rect x="172" y="61" width="164" height="30" rx="4" class="tab-active" />
     <line x1="173" y1="90" x2="335" y2="90" class="accent-line" />
-    <text x="254" y="80" text-anchor="middle" class="txt-accent">Sample Projects (7)</text>
+    <text x="254" y="80" text-anchor="middle" class="txt-accent">Sample Projects (8)</text>
 
     <text x="356" y="80" class="txt-mono-sm">role="tablist" • ArrowLeft/ArrowRight/Home/End • activeTab = "samples"</text>
 
@@ -76,7 +76,7 @@
     <!-- Full-Width .modal-body (grid-template-columns: 1fr; .modal-sidebar hidden) -->
     <g transform="translate(20, 102)">
       <rect x="0" y="0" width="1192" height="24" rx="4" class="banner-info" />
-      <text x="14" y="16" class="txt-mono-sm">.modal-body (grid-template-columns: 1fr) — .modal-sidebar hidden on Sample Projects tab; .sample-list scrolls 7 entries</text>
+      <text x="14" y="16" class="txt-mono-sm">.modal-body (grid-template-columns: 1fr) — .modal-sidebar hidden on Sample Projects tab; .sample-list scrolls 8 entries</text>
 
       <!-- Callout 2: Sidebar Hidden / Full Width -->
       <g transform="translate(1176, 12)">
@@ -86,13 +86,13 @@
 
       <!-- Sample Card 1: 8-Bit Adder with Gates -->
       <g transform="translate(0, 32)">
-        <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
-        <text x="16" y="23" class="txt-body">8-Bit Adder with Gates</text>
-        <rect x="172" y="10" width="162" height="18" rx="3" class="panel-subtle" />
-        <text x="253" y="23" text-anchor="middle" class="txt-mono-sm">8-bit-adder-with-gates</text>
-        <text x="16" y="44" class="txt-muted">Wires two 8-bit inputs through 37 basic logic gates (15-tick ripple carry) alongside a built-in 8-bit Adder IC, scopes, and overflow LEDs.</text>
-        <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
-        <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
+        <rect x="0" y="0" width="1192" height="58" rx="6" class="card" />
+        <text x="16" y="22" class="txt-body">8-Bit Adder with Gates</text>
+        <rect x="172" y="9" width="162" height="18" rx="3" class="panel-subtle" />
+        <text x="253" y="22" text-anchor="middle" class="txt-mono-sm">8-bit-adder-with-gates</text>
+        <text x="16" y="43" class="txt-muted">Wires two 8-bit inputs through 37 basic logic gates (15-tick ripple carry) alongside a built-in 8-bit Adder IC, scopes, and overflow LEDs.</text>
+        <rect x="1086" y="14" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="33" text-anchor="middle" class="txt-accent">Load</text>
       </g>
 
       <!-- Callout 3: Sample Cards -->
@@ -102,42 +102,55 @@
       </g>
 
       <!-- Scrollable middle samples summary indicator (Samples 2-5) -->
-      <g transform="translate(0, 100)">
-        <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
-        <text x="16" y="23" class="txt-body">ASCII Marquee &amp; 64 KiB RAM (plus Samples #2–#4: Counter, Flip-Flops, 7-Segment)</text>
-        <rect x="572" y="10" width="168" height="18" rx="3" class="panel-subtle" />
-        <text x="656" y="23" text-anchor="middle" class="txt-mono-sm">ascii-marquee-64k-ram</text>
-        <text x="16" y="44" class="txt-muted">Streams ASCII ROM bytes from preloaded 64 KiB memory into the 25x1 rolling display (REQ-STOR-006; vertical scroll shows all 7 cards).</text>
-        <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
-        <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
+      <g transform="translate(0, 96)">
+        <rect x="0" y="0" width="1192" height="58" rx="6" class="card" />
+        <text x="16" y="22" class="txt-body">Hello World ASCII Memory Loop (plus Samples #2–#4: Counter, Flip-Flops, 7-Segment)</text>
+        <rect x="572" y="9" width="194" height="18" rx="3" class="panel-subtle" />
+        <text x="669" y="22" text-anchor="middle" class="txt-mono-sm">hello-world-memory-display</text>
+        <text x="16" y="43" class="txt-muted">Streams ASCII ROM bytes from preloaded 64 KiB memory into the 25x1 rolling display (REQ-STOR-006; vertical scroll shows all 8 cards).</text>
+        <rect x="1086" y="14" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="33" text-anchor="middle" class="txt-accent">Load</text>
       </g>
 
       <!-- Sample Card 6: Dot Matrix Switch Scanner (Zoom-Pinned) -->
-      <g transform="translate(0, 168)">
-        <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
-        <text x="16" y="23" class="txt-body">16x16 Dot-Matrix Switch Scanner</text>
-        <rect x="234" y="10" width="204" height="18" rx="3" class="panel-subtle" />
-        <text x="336" y="23" text-anchor="middle" class="txt-mono-sm">dot-matrix-switch-scanner</text>
-        <text x="16" y="44" class="txt-muted">Scans 256 zoom-pinned toggle switches through 85 4:1 MUXes onto a zoom-pinned 16x16 VRAM dot-matrix display (REQ-REND-006).</text>
-        <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
-        <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
+      <g transform="translate(0, 160)">
+        <rect x="0" y="0" width="1192" height="58" rx="6" class="card" />
+        <text x="16" y="22" class="txt-body">16x16 Dot-Matrix Switch Scanner</text>
+        <rect x="234" y="9" width="204" height="18" rx="3" class="panel-subtle" />
+        <text x="336" y="22" text-anchor="middle" class="txt-mono-sm">dot-matrix-switch-scanner</text>
+        <text x="16" y="43" class="txt-muted">Scans 256 zoom-pinned toggle switches through 85 4:1 MUXes onto a zoom-pinned 16x16 VRAM dot-matrix display (REQ-REND-006).</text>
+        <rect x="1086" y="14" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="33" text-anchor="middle" class="txt-accent">Load</text>
       </g>
 
       <!-- Sample Card 7: Simple 8-Bit ALU (REQ-STOR-009) -->
-      <g transform="translate(0, 236)">
-        <rect x="0" y="0" width="1192" height="60" rx="6" class="card" />
-        <text x="16" y="23" class="txt-body">Simple 8-Bit ALU</text>
-        <rect x="140" y="10" width="136" height="18" rx="3" class="panel-subtle" />
-        <text x="208" y="23" text-anchor="middle" class="txt-mono-sm">simple-8-bit-alu</text>
-        <rect x="284" y="10" width="104" height="18" rx="3" class="ctrl-primary" />
-        <text x="336" y="23" text-anchor="middle" class="txt-accent">REQ-STOR-009</text>
-        <text x="16" y="44" class="txt-muted">Three 8-bit inputs (A, B, Opcode [2:0]) drive arith_alu_8 into an 8-bit output scope and 4 status LEDs (ZERO, CARRY, NEG, OVF).</text>
-        <rect x="1086" y="15" width="90" height="30" rx="5" class="ctrl-primary" />
-        <text x="1131" y="34" text-anchor="middle" class="txt-accent">Load</text>
+      <g transform="translate(0, 224)">
+        <rect x="0" y="0" width="1192" height="58" rx="6" class="card" />
+        <text x="16" y="22" class="txt-body">Simple 8-Bit ALU</text>
+        <rect x="140" y="9" width="136" height="18" rx="3" class="panel-subtle" />
+        <text x="208" y="22" text-anchor="middle" class="txt-mono-sm">simple-8-bit-alu</text>
+        <rect x="284" y="9" width="104" height="18" rx="3" class="ctrl-primary" />
+        <text x="336" y="22" text-anchor="middle" class="txt-accent">REQ-STOR-009</text>
+        <text x="16" y="43" class="txt-muted">Three 8-bit inputs (A, B, Opcode [2:0]) drive arith_alu_8 into an 8-bit output scope and 4 status LEDs (ZERO, CARRY, NEG, OVF).</text>
+        <rect x="1086" y="14" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="33" text-anchor="middle" class="txt-accent">Load</text>
+      </g>
+
+      <!-- Sample Card 8: Simple 8-Bit CPU: ASCII Glyph Renderer (REQ-STOR-010) -->
+      <g transform="translate(0, 288)">
+        <rect x="0" y="0" width="1192" height="58" rx="6" class="card" />
+        <text x="16" y="22" class="txt-body">Simple 8-Bit CPU: ASCII Glyph Renderer</text>
+        <rect x="286" y="9" width="206" height="18" rx="3" class="panel-subtle" />
+        <text x="389" y="22" text-anchor="middle" class="txt-mono-sm">simple-cpu-ascii-dot-matrix</text>
+        <rect x="500" y="9" width="104" height="18" rx="3" class="ctrl-primary" />
+        <text x="552" y="22" text-anchor="middle" class="txt-accent">REQ-STOR-010</text>
+        <text x="16" y="43" class="txt-muted">Executes a stored 16-bit program from 64 KiB ROM on a 4-phase 8-bit CPU, caching keys in Data RAM and blitting 16x16 ASCII font bitmaps.</text>
+        <rect x="1086" y="14" width="90" height="30" rx="5" class="ctrl-primary" />
+        <text x="1131" y="33" text-anchor="middle" class="txt-accent">Load</text>
       </g>
 
       <!-- In-Memory Footnote -->
-      <g transform="translate(0, 306)">
+      <g transform="translate(0, 356)">
         <rect x="0" y="0" width="1192" height="40" rx="5" class="panel-subtle" />
         <text x="14" y="24" class="txt-muted">Loaded samples open as clean in-memory schematics (isDirty = false, lastSavedAt = null) — zero writes to IndexedDB until explicit Save (⌘S).</text>
 
@@ -151,10 +164,10 @@
   </g>
 
   <!-- ========================================================================= -->
-  <!-- STATE B: DIRTY UNSAVED CONFIRMATION, ERRORS & IN-FLIGHT LOADING (y=504)  -->
+  <!-- STATE B: DIRTY UNSAVED CONFIRMATION, ERRORS & IN-FLIGHT LOADING (y=556)  -->
   <!-- ========================================================================= -->
-  <g transform="translate(24, 504)">
-    <rect x="0" y="0" width="1232" height="376" rx="8" class="modal" />
+  <g transform="translate(24, 556)">
+    <rect x="0" y="0" width="1232" height="384" rx="8" class="modal" />
 
     <!-- Modal Header -->
     <text x="20" y="24" class="txt-title">State B — Dirty Unsaved Confirmation, Manifest/Bundle Error &amp; Loading States</text>

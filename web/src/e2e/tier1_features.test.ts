@@ -1828,6 +1828,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
         './phase10_r1_r5.test.ts',
         './phase11_multiline_notes.test.ts',
         './phase12_cpu_components.test.ts',
+        './phase13_cpu_sample.test.ts',
       ]);
       const actualE2eSources = Object.keys(allE2eSources).sort();
       for (const file of actualE2eSources) {
@@ -1850,7 +1851,7 @@ describe('Tier 1: Feature Happy-Path Tests (F1..F17)', () => {
       const allE2eSources = { ...e2eSources, ...e2eTestSources };
       const fileCount = Object.keys(allE2eSources).length;
       expect(fileCount).toBeGreaterThanOrEqual(16);
-      expect(fileCount).toBeLessThanOrEqual(42);
+      expect(fileCount).toBeLessThanOrEqual(43);
       for (const [path, src] of Object.entries(allE2eSources)) {
         const importLines = src.match(/from\s+['"]\.\.\/[^'"]+['"]/g) ?? [];
         for (const imp of importLines) {

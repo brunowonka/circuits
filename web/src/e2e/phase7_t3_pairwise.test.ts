@@ -104,7 +104,7 @@ describe('Phase 7 Tier 3: Pairwise Feature Interaction Tests (14 Tests)', () => 
     await expect(service.fetchManifest()).rejects.toMatchObject({ code: 'SAMPLE_FETCH_FAILED' });
     failFirstManifest = false;
     const manifest = await service.fetchManifest();
-    expect(manifest.samples).toHaveLength(7);
+    expect(manifest.samples).toHaveLength(8);
     const first = manifest.samples[0];
     expect(first).toBeDefined();
     if (!first) return;
