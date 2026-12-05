@@ -3,12 +3,12 @@
 **Document Status**: Normative Phase 1 Specification  
 **Protocol & Layout Version**: `1`  
 **Companion Specifications**:
-- [PLAN.md](file:///home/agy/projects/circuits/PLAN.md) — Project roadmap & phased execution plan
-- [STATUS.md](file:///home/agy/projects/circuits/STATUS.md) — Requirement implementation & verification tracker
-- [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Normative functional & product requirements (`REQ-*`)
-- [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — System stack, repository boundaries & IPC architecture (`ARCH-*`, `IPC-*`)
-- [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) — Built-in component catalog, pinouts & tick behaviors (`COMP-*`)
-- [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) — Rust & TypeScript semantic typing, lints & testing standards (`STYLE-*`)
+- [PLAN.md](PLAN.md) — Project roadmap & phased execution plan
+- [STATUS.md](STATUS.md) — Requirement implementation & verification tracker
+- [REQUIREMENTS.md](REQUIREMENTS.md) — Normative functional & product requirements (`REQ-*`)
+- [ARCHITECTURE.md](ARCHITECTURE.md) — System stack, repository boundaries & IPC architecture (`ARCH-*`, `IPC-*`)
+- [COMPONENTS.md](COMPONENTS.md) — Built-in component catalog, pinouts & tick behaviors (`COMP-*`)
+- [CODE_STYLE.md](CODE_STYLE.md) — Rust & TypeScript semantic typing, lints & testing standards (`STYLE-*`)
 
 **Normative Conventions**: The keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are to be interpreted as normative requirements per RFC 2119. All multi-byte binary fields in the `SharedArrayBuffer` arena are **little-endian** (matching WebAssembly linear memory and modern desktop architectures).
 

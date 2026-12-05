@@ -2,8 +2,8 @@
 
 **Document Status**: Active Specification (`COMP-001`–`COMP-047`, plus Non-Simulation Schematic Annotations & Net Tunnels)  
 **Companion Specifications**:
-- [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Normative functional requirements (`REQ-*`)
-- [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — System architecture & `SharedArrayBuffer` IPC (`ARCH-*`, `IPC-*`)
+- [REQUIREMENTS.md](REQUIREMENTS.md) — Normative functional requirements (`REQ-*`)
+- [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture & `SharedArrayBuffer` IPC (`ARCH-*`, `IPC-*`)
 
 **Conventions**:
 - Every supported built-in component has a permanent requirement ID (`COMP-NNN`) for implementation and test tracking, and a unique `snake_case` **Code Identifier (`typeId`)** shared across TypeScript schemas, serialized project JSON, and the Rust/Wasm netlist compiler.
@@ -253,7 +253,7 @@
   - **Outputs**: `out` (index `0`, East, 1-bit)
 - **Internal Signal Behavior**:
   - Default / unpressed output: `0`.
-  - On `pointerdown` inside the inner plunger hit-zone: enqueues `state = 1` into the `SharedArrayBuffer` `Atomics` input ring buffer (**IPC-006** in [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md)), driving `out = 1` on the next processed tick.
+  - On `pointerdown` inside the inner plunger hit-zone: enqueues `state = 1` into the `SharedArrayBuffer` `Atomics` input ring buffer (**IPC-006** in [ARCHITECTURE.md](ARCHITECTURE.md)), driving `out = 1` on the next processed tick.
   - On `pointerup`, `pointercancel`, or window blur: enqueues `state = 0`, returning `out = 0`.
   - On simulation **Reset**: resets `out = 0` (unless physically held down).
 - **Configurable Properties**:
@@ -271,7 +271,7 @@
   - **Inputs**: None
   - **Outputs**: `out` (index `0`, East, 1-bit)
 - **Internal Signal Behavior**:
-  - Clicking the inner actuator flips stored switch state (`0 → 1` or `1 → 0`) and pushes the new value into the `Atomics` input ring buffer (**IPC-006** in [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md)).
+  - Clicking the inner actuator flips stored switch state (`0 → 1` or `1 → 0`) and pushes the new value into the `Atomics` input ring buffer (**IPC-006** in [ARCHITECTURE.md](ARCHITECTURE.md)).
   - State persists across live schematic edits (**REQ-SIM-011**).
   - On simulation **Reset**: restores `out` to `defaultState` (default `0`).
 - **Configurable Properties**:
@@ -310,7 +310,7 @@
   - **Outputs**: `out0`..`out7` (indices `0..7`, East at `(5, 1)`..`(5, 8)`, 1-bit each, LSB-first: `out[i] = (value >> i) & 1`)
 - **Internal Signal Behavior**:
   - Initial load & simulation **Reset**: initializes live byte to `value` (default `0`).
-  - Clicking canvas **`▲`** increments `(live + 1) & 0xFF` (wrapping `255 → 0`) and clicking **`▼`** decrements `(live + 255) & 0xFF` (wrapping `0 → 255`), pushing an atomic `ByteSet` event into the `SharedArrayBuffer` `Atomics` input ring buffer (**IPC-006** in [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md)) with 0-delay live update and **no** Undo history entry.
+  - Clicking canvas **`▲`** increments `(live + 1) & 0xFF` (wrapping `255 → 0`) and clicking **`▼`** decrements `(live + 255) & 0xFF` (wrapping `0 → 255`), pushing an atomic `ByteSet` event into the `SharedArrayBuffer` `Atomics` input ring buffer (**IPC-006** in [ARCHITECTURE.md](ARCHITECTURE.md)) with 0-delay live update and **no** Undo history entry.
   - Live runtime byte persists across unrelated live schematic edits (**REQ-SIM-011**).
   - Editing `value` in the Property Inspector executes an undoable property command (**REQ-EDIT-008**, **REQ-UI-003**) and updates both `value` and the live runtime byte.
   - Canvas text formatting: `'bin'` zero-padded 8 bits (e.g. `10101100` with `BIN` badge), `'dec'` unsigned decimal (`0`..`255`, e.g. `172`), `'hex'` `0x`-prefixed 2-digit uppercase (e.g. `0xAC`).

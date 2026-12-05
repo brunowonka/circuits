@@ -2,9 +2,9 @@
 
 **Document Status**: Active Baseline  
 **Companion Specifications**:
-- [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — Technology stack, system data-flow, repository layout, and Worker/`SharedArrayBuffer` IPC (`ARCH-*`, `IPC-*`)
-- [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) — Built-in component visuals, `typeId`s, pinouts, behaviors, and properties (`COMP-*`)
-- [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) — Rust & TypeScript coding conventions, semantic typing, lints, and testing gates (`STYLE-*`)
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Technology stack, system data-flow, repository layout, and Worker/`SharedArrayBuffer` IPC (`ARCH-*`, `IPC-*`)
+- [COMPONENTS.md](COMPONENTS.md) — Built-in component visuals, `typeId`s, pinouts, behaviors, and properties (`COMP-*`)
+- [CODE_STYLE.md](CODE_STYLE.md) — Rust & TypeScript coding conventions, semantic typing, lints, and testing gates (`STYLE-*`)
 
 **Requirement Conventions**: Keywords **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are to be interpreted as normative requirements per RFC 2119. Every atomic requirement carries a permanent, unique identifier (`REQ-<DOMAIN>-<NNN>`) for implementation and verification tracking.
 
@@ -15,9 +15,9 @@
 | ID | Title | Specification |
 | :--- | :--- | :--- |
 | **REQ-SYS-001** | **Browser-Native Operation** | The simulator **MUST** run entirely client-side in modern desktop web browsers with no remote server required for editing, simulation, or project persistence. |
-| **REQ-SYS-002** | **Architecture Compliance** | The system implementation **MUST** conform to the technology stack, thread isolation, and `SharedArrayBuffer` IPC design specified in [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md). |
-| **REQ-SYS-003** | **Component Catalog Compliance** | All built-in components **MUST** conform to the specifications in [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md). |
-| **REQ-SYS-004** | **Engineering & Style Compliance** | All source code, module boundaries, lints, and automated test suites **MUST** conform to [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md). |
+| **REQ-SYS-002** | **Architecture Compliance** | The system implementation **MUST** conform to the technology stack, thread isolation, and `SharedArrayBuffer` IPC design specified in [ARCHITECTURE.md](ARCHITECTURE.md). |
+| **REQ-SYS-003** | **Component Catalog Compliance** | All built-in components **MUST** conform to the specifications in [COMPONENTS.md](COMPONENTS.md). |
+| **REQ-SYS-004** | **Engineering & Style Compliance** | All source code, module boundaries, lints, and automated test suites **MUST** conform to [CODE_STYLE.md](CODE_STYLE.md). |
 
 ---
 
@@ -88,9 +88,9 @@
 
 | ID | Title | Specification |
 | :--- | :--- | :--- |
-| **REQ-UI-001** | **Searchable Parts Palette** | The UI **MUST** provide a categorized, searchable parts palette listing all built-in primitives ([COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md)) and user-packaged custom ICs. |
+| **REQ-UI-001** | **Searchable Parts Palette** | The UI **MUST** provide a categorized, searchable parts palette listing all built-in primitives ([COMPONENTS.md](COMPONENTS.md)) and user-packaged custom ICs. |
 | **REQ-UI-002** | **Simulation Transport & Telemetry Bar** | The UI **MUST** provide controls for Run/Pause, Step 1 Gate Tick, Step Next Clock Edge, Reset, target simulation speed control, and a live achieved tick-rate (Hz/kHz/MHz) and tick-count readout. |
-| **REQ-UI-003** | **Property Inspector** | Selecting a component **MUST** display an inspector panel allowing live viewing and editing of its `label` (**REQ-COMP-004**), `pinned` state (`Pin to corner HUD`) on eligible IO types (**REQ-REND-006**), plain-text note previews and **`Edit Note Text...`** / **`View Note Text...`** modal access on note annotations (**REQ-EDIT-010**, **REQ-UI-007**), and any component-specific properties defined in [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md), without any storage backend preference selector (**REQ-STOR-001**). |
+| **REQ-UI-003** | **Property Inspector** | Selecting a component **MUST** display an inspector panel allowing live viewing and editing of its `label` (**REQ-COMP-004**), `pinned` state (`Pin to corner HUD`) on eligible IO types (**REQ-REND-006**), plain-text note previews and **`Edit Note Text...`** / **`View Note Text...`** modal access on note annotations (**REQ-EDIT-010**, **REQ-UI-007**), and any component-specific properties defined in [COMPONENTS.md](COMPONENTS.md), without any storage backend preference selector (**REQ-STOR-001**). |
 | **REQ-UI-004** | **Project Manager** | The UI **MUST** provide a project switcher/dialog to create, open, save, rename, duplicate, delete, export, and import circuit projects in `IndexedDB` (**REQ-STOR-001**). |
 | **REQ-UI-005** | **Sample Project Picker Tab & Loading Flow** | The Project Manager modal (**REQ-UI-004**) **MUST** provide a WAI-ARIA `tablist` switching between **Saved Projects** and **Sample Projects** (`ArrowLeft`/`ArrowRight`/`Home`/`End` keyboard navigation, hiding the storage sidebar while **Sample Projects** is active, and preserving modal focus trapping and `Escape` handling). The **Sample Projects** tab **MUST** display each sample's `title` and `description` from the static manifest (**REQ-STOR-005**) with a **Load** action, clear loading (`role="status"`), empty, and error-with-**Retry** states, an unsaved-changes confirmation prompt (`Save & Continue` / `Discard Edits` / `Cancel`) evaluated before fetching when the active workspace is dirty, validation of the fetched bundle before resetting the active canvas, and automatic viewport fit (`fitToView()`) upon successful sample load. |
 | **REQ-UI-006** | **Memory Detail View Modal** | Selecting or double-clicking `mem_rw_64k` on the canvas (in Select mode outside Custom IC Peek) or clicking **`Inspect / Edit Memory...`** in the Property Inspector (**REQ-UI-003**) **MUST** open a focus-trapped Memory Detail View modal (`role="dialog"`, `aria-modal="true"`) rendering all `65,536` bytes (`16,384` × `32`-bit words) in a virtualized **4 × 32-bit words (`16` bytes) per row** (`4,096` rows) hybrid Hex/ASCII table defaulting to Byte-Order (`BE`) with an optional Little-Endian (`LE`) toggle, `Jump to Address` (`0x0000`–`0xFFFF`), live `Tick` / `ADDR` readout with on-demand `ReadMemory`/`WriteMemory` Worker RPCs (zero per-frame `postMessage` polling when closed), direct inline 32-bit Hex word and byte-by-byte ASCII editing, a **`Save edits to Initial Image`** toggle (default `true`, syncing live RAM and undoable `initialChunks`), 2-step `Clear Memory...` and `Restore Initial` actions, ROM protection lock (`Unlock ROM Editing`) when `readOnly === true` (strictly read-only under Custom IC Peek), and layered `Escape` cancellation. |
@@ -120,7 +120,7 @@
 
 | ID | Title | Specification |
 | :--- | :--- | :--- |
-| **REQ-COMP-001** | **Normative Component Catalog** | Every built-in component **MUST** implement the `typeId`, visual style, pinout, tick-level signal behavior, and configurable properties specified in [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md). |
+| **REQ-COMP-001** | **Normative Component Catalog** | Every built-in component **MUST** implement the `typeId`, visual style, pinout, tick-level signal behavior, and configurable properties specified in [COMPONENTS.md](COMPONENTS.md). |
 | **REQ-COMP-002** | **Shared `typeId` Identity** | Each component's `typeId` **MUST** serve as its canonical identifier across UI catalog entries, saved project JSON, and simulation netlists. |
-| **REQ-COMP-003** | **Backward-Compatible Catalog Growth** | Adding new `COMP-NNN` definitions to [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) **MUST NOT** break compatibility with saved projects using existing `typeId`s. |
+| **REQ-COMP-003** | **Backward-Compatible Catalog Growth** | Adding new `COMP-NNN` definitions to [COMPONENTS.md](COMPONENTS.md) **MUST NOT** break compatibility with saved projects using existing `typeId`s. |
 | **REQ-COMP-004** | **Common Component Properties** | Every component instance **MUST** support a common `label: string` property (default `""`) rendered adjacent to the component on the canvas and editable in the Property Inspector (**REQ-UI-003**), without repeating `label` in per-component schemas. |

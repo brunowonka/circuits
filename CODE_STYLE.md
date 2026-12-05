@@ -1,9 +1,9 @@
 # Coding Style & Engineering Standards (`CODE_STYLE.md`)
 
 **Companion Documents**:
-- [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Normative product & functional requirements
-- [ARCHITECTURE.md](file:///home/agy/projects/circuits/ARCHITECTURE.md) — System architecture, repository layout & IPC design
-- [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) — Built-in component specifications
+- [REQUIREMENTS.md](REQUIREMENTS.md) — Normative product & functional requirements
+- [ARCHITECTURE.md](ARCHITECTURE.md) — System architecture, repository layout & IPC design
+- [COMPONENTS.md](COMPONENTS.md) — Built-in component specifications
 
 ---
 
@@ -43,7 +43,7 @@
 ## 3. Testing & Verification Standards
 
 - **`STYLE-TEST-001` — Rust Unit & Timing Suites**: `crates/sim-core` **MUST** include unit and multi-tick waveform tests covering:
-  - Every `COMP-NNN` component in [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md).
+  - Every `COMP-NNN` component in [COMPONENTS.md](COMPONENTS.md).
   - Asynchronous feedback loops (cross-coupled `NAND`/`NOR` SR latches, `NOT` ring oscillators).
   - Engine clock scheduling and $O(1)$ idle fast-forwarding.
   - Live hot-reload state preservation for unchanged `ComponentId`s and state reset for changed/removed components.

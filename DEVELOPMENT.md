@@ -52,7 +52,7 @@ cargo check --package sim-wasm --target wasm32-unknown-unknown
 
 ## 4. Targeted Frontend Commands (`web/`)
 
-Run from `/home/agy/projects/circuits/web` (or pass `--prefix web` from the root):
+Run from `web/` (or pass `--prefix web` from the root):
 
 ```bash
 # Install dependencies (first-time setup or after package.json changes)

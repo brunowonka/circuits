@@ -1,10 +1,10 @@
 # System Architecture (`ARCHITECTURE.md`)
 
 **Companion Documents**:
-- [REQUIREMENTS.md](file:///home/agy/projects/circuits/REQUIREMENTS.md) — Normative product & functional requirements
-- [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md) — Normative UI ↔ Simulation Worker wire schema, `SharedArrayBuffer` byte layout & `Atomics` SPSC protocol
-- [COMPONENTS.md](file:///home/agy/projects/circuits/COMPONENTS.md) — Built-in component specifications
-- [CODE_STYLE.md](file:///home/agy/projects/circuits/CODE_STYLE.md) — Coding standards, semantic typing, lints & testing gates
+- [REQUIREMENTS.md](REQUIREMENTS.md) — Normative product & functional requirements
+- [IPC_PROTOCOL.md](IPC_PROTOCOL.md) — Normative UI ↔ Simulation Worker wire schema, `SharedArrayBuffer` byte layout & `Atomics` SPSC protocol
+- [COMPONENTS.md](COMPONENTS.md) — Built-in component specifications
+- [CODE_STYLE.md](CODE_STYLE.md) — Coding standards, semantic typing, lints & testing gates
 
 ---
 
@@ -109,7 +109,7 @@ circuits/
 
 ## 5. Worker Execution & Zero-Copy IPC Design (`IPC`)
 
-*(Normative byte-level offsets, control message unions, and `Atomics` memory-ordering sequences are specified in [IPC_PROTOCOL.md](file:///home/agy/projects/circuits/IPC_PROTOCOL.md).)*
+*(Normative byte-level offsets, control message unions, and `Atomics` memory-ordering sequences are specified in [IPC_PROTOCOL.md](IPC_PROTOCOL.md).)*
 
 | ID | Title | Specification |
 | :--- | :--- | :--- |

@@ -11,7 +11,6 @@ BASE_URL="${BASE_URL:-./}"
 
 usage() {
   echo "Usage: $0 <user@host:/remote/path/> [rsync-options...]" >&2
-  echo "Example: $0 root@brunodalbo.com:/www/circuits/" >&2
   echo "Environment: BASE_URL (default: ./)" >&2
 }
 
